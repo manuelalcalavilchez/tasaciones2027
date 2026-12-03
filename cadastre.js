@@ -249,6 +249,7 @@ export async function fetchCadastralData(input) {
     parcel: compact({
       reference: geometry.parcelReference || parcelReference,
       areaM2: geometry.areaM2 ?? property.landSurfaceM2 ?? null,
+      areaSource: geometry.areaM2 != null ? 'Catastro INSPIRE WFS GetParcel' : property.landSurfaceM2 != null ? 'Catastro Consulta_DNPRC' : null,
       geometryBeginDate: geometry.beginDate,
       bbox: geometry.bbox || null,
     }),

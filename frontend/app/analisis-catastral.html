@@ -16,6 +16,7 @@
       <a class="item" href="/app/expedientes.html">Expedientes</a>
       <a class="item" href="/app/parcelas.html">Parcelas</a>
       <a class="item" href="/app/valoraciones.html">Valoraciones</a>
+      <a class="item" href="/pages/fuentes-datos.html">Fuentes y metodología ↗</a>
       <a class="item" href="/">Web pública ↗</a>
     </aside>
     <main class="app-main">
@@ -59,7 +60,7 @@
           <div><p class="eyebrow">RESULTADO DE CONSULTA</p><h2 id="result-reference">—</h2><p id="result-location" class="muted"></p></div>
         </div>
         <div class="stat-grid cadastral-stats">
-          <div class="stat">Superficie de parcela<strong id="result-area">—</strong><span>m² · dato catastral</span></div>
+          <div class="stat">Superficie de parcela<strong id="result-area">—</strong><span>m² · <span id="result-area-source">Fuente: INSPIRE / Catastro</span></span></div>
           <div class="stat">Bienes asociados<strong id="result-units">—</strong><span>Unidades catastrales</span></div>
           <div class="stat">Construcciones<strong id="result-buildings">—</strong><span>Unidades constructivas</span></div>
           <div class="stat">Subparcelas<strong id="result-subparcels">—</strong><span>Cultivos y aprovechamientos</span></div>
@@ -86,11 +87,11 @@
             </div>
           </div>
           <div id="parcel-map" role="application" aria-label="Mapa interactivo de la parcela catastral"></div>
-          <p id="map-coordinates" class="map-attribution">Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. La disponibilidad varía según cobertura.</p>
+          <p id="map-coordinates" class="map-attribution">Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. La disponibilidad varía según cobertura. <a href="/pages/fuentes-datos.html#cartografia">Procedencia de las capas ↗</a></p>
         </section>
         <div class="analysis-columns">
-          <section class="panel"><h2>Identificación y finca</h2><dl id="property-details" class="detail-list"></dl></section>
-          <section class="panel"><h2>Fuentes consultadas</h2><div id="source-list" class="source-list"></div></section>
+          <section class="panel"><h2>Identificación y finca</h2><p class="muted">Los datos descriptivos proceden de la consulta oficial no protegida de Catastro.</p><dl id="property-details" class="detail-list"></dl></section>
+          <section class="panel"><div class="list-heading"><div><h2>Fuentes consultadas</h2><p class="muted">Origen y estado de los servicios utilizados en esta consulta.</p></div><a href="/pages/fuentes-datos.html">Ver metodología completa ↗</a></div><div id="source-list" class="source-list"></div></section>
         </div>
         <section class="panel"><h2>Unidades constructivas</h2><div class="table-scroll"><table class="data-table"><thead><tr><th>Uso</th><th>Tipología</th><th>Superficie</th></tr></thead><tbody id="construction-rows"></tbody></table></div></section>
         <section class="panel"><h2>Subparcelas y cultivos</h2><div class="table-scroll"><table class="data-table"><thead><tr><th>Código</th><th>Clase / cultivo</th><th>Intensidad</th><th>Superficie</th></tr></thead><tbody id="subparcel-rows"></tbody></table></div></section>
