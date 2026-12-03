@@ -13,6 +13,9 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentReference = null;
   let currentArea = null;
   let currentPlace = null;
+  let currentGeometrySource = 'Catastro INSPIRE WFS GetParcel';
+  let currentGeometryKind = 'parcela_catastral';
+  let currentMemberAnalysisIds = [];
   let currentAnalysisId = null;
   let currentLotId = null;
   const selectedAnalysisIds = new Set();
@@ -73,7 +76,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let body = '';
     if (geometry.type === 'Polygon') body = polygonToKml(geometry.coordinates);
     else if (geometry.type === 'MultiPolygon') body = `<MultiGeometry>${geometry.coordinates.map(polygonToKml).join('')}</MultiGeometry>`;
-    return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xmlEscape(reference)}</name><Placemark><name>${xmlEscape(reference)}</name><description>Geometría catastral INSPIRE · ${xmlEscape(currentPlace || '')}</description>${body}</Placemark></Document></kml>`;
+    return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xmlEscape(reference)}</name><Placemark><name>${xmlEscape(reference)}</name><description>${xmlEscape(currentGeometrySource)} · ${xmlEscape(currentPlace || '')}</description>${body}</Placemark></Document></kml>`;
   }
 
   function createMap(geometry, reference, area, place, province) {
@@ -156,13 +159,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function exportGeoJSON() {
     if (!currentGeometry) return;
-    const feature = { type: 'Feature', geometry: currentGeometry, properties: { referenceCatastral: currentReference, municipality: currentPlace, areaM2: currentArea, generatedAt: new Date().toISOString(), source: 'Catastro INSPIRE WFS GetParcel' } };
-    downloadFile(`parcela-${currentReference}.geojson`, JSON.stringify(feature, null, 2), 'application/geo+json;charset=utf-8');
+    const properties = currentGeometryKind === 'parcela_catastral'
+      ? { referenceCatastral: currentReference, municipality: currentPlace, areaM2: currentArea }
+      : { lotName: currentReference, lotType: currentGeometryKind, memberAnalysisIds: currentMemberAnalysisIds, areaM2: currentArea, areaMethod: 'Geometría unificada; las intersecciones se cuentan una sola vez' };
+    const feature = { type: 'Feature', geometry: currentGeometry, properties: { ...properties, generatedAt: new Date().toISOString(), source: currentGeometrySource } };
+    const prefix = currentGeometryKind === 'parcela_catastral' ? 'parcela' : currentGeometryKind === 'lote_sigpac' ? 'lote-sigpac' : 'lote-catastral';
+    downloadFile(`${prefix}-${String(currentReference).replace(/[^a-zA-Z0-9_-]/g, '-')}.geojson`, JSON.stringify(feature, null, 2), 'application/geo+json;charset=utf-8');
   }
 
   function exportKML() {
     if (!currentGeometry) return;
-    downloadFile(`parcela-${currentReference}.kml`, geometryToKml(currentGeometry, currentReference), 'application/vnd.google-earth.kml+xml;charset=utf-8');
+    const prefix = currentGeometryKind === 'parcela_catastral' ? 'parcela' : currentGeometryKind === 'lote_sigpac' ? 'lote-sigpac' : 'lote-catastral';
+    downloadFile(`${prefix}-${String(currentReference).replace(/[^a-zA-Z0-9_-]/g, '-')}.kml`, geometryToKml(currentGeometry, currentReference), 'application/vnd.google-earth.kml+xml;charset=utf-8');
   }
 
   document.querySelector('#export-geojson')?.addEventListener('click', exportGeoJSON);
@@ -265,6 +273,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const warnings = document.querySelector('#analysis-warnings');
     if (data.warnings?.length) { warnings.hidden = false; warnings.textContent = data.warnings.join(' '); } else { warnings.hidden = true; }
     result.hidden = false;
+    currentGeometryKind = 'parcela_catastral';
+    currentGeometrySource = 'Catastro INSPIRE WFS GetParcel; consulta descriptiva Catastro cuando corresponda';
+    currentMemberAnalysisIds = payload.id ? [payload.id] : [];
     createMap(data.geometry, reference, area, place, primary.province);
     renderTerritorial(data.territorial || null);
     renderSigpac(data.sigpac || null);
@@ -454,7 +465,12 @@ document.addEventListener('DOMContentLoaded', () => {
     result.hidden = false;
     document.querySelector('#result-reference').textContent = lot.name;
     document.querySelector('#result-area').textContent = number(lot.areaM2);
-    createMap(lot.geometry, lot.name, lot.areaM2, `${lot.memberCount || lot.memberAnalysisIds?.length || 0} elementos agrupados`, null);
+    currentGeometryKind = lot.type === 'sigpac' ? 'lote_sigpac' : 'lote_catastral';
+    currentGeometrySource = lot.type === 'sigpac'
+      ? 'FEGA SIGPAC OGC API Features · recintos disueltos por referencia SIGPAC compuesta'
+      : 'Catastro INSPIRE WFS GetParcel · unión geométrica de parcelas seleccionadas';
+    currentMemberAnalysisIds = lot.memberAnalysisIds || lot.data?.sourceAnalysisIds || [];
+    createMap(lot.geometry, lot.name, lot.areaM2, `${lot.memberCount || lot.memberAnalysisIds?.length || 0} elementos agrupados`, lot.data?.sourceProvinces?.join(', ') || null);
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
