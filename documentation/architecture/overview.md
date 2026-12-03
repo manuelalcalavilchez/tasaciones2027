@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-Convertir una referencia catastral en un expediente territorial estructurado y verificable, y generar un dossier PDF de calidad. La identidad visual, el modelo de producto y los flujos son nuevos; los desarrollos técnicos previos se aprovechan como inventario de capacidades, no como interfaz que deba reproducirse.
+Convertir una referencia catastral en un expediente territorial estructurado y verificable,. La identidad visual, el modelo de producto y los flujos son nuevos; los desarrollos técnicos previos se aprovechan como inventario de capacidades, no como interfaz que deba reproducirse.
 
 ## Componentes
 
@@ -10,7 +10,7 @@ Convertir una referencia catastral en un expediente territorial estructurado y v
 - **API:** Node.js 22 + Express. Gestiona sesión, orquesta consultas externas, persiste resultados y entrega PDF.
 - **Datos:** PostgreSQL 18. Los análisis se almacenan en `cadastral_analyses`; geometría en GeoJSON JSONB y procedencia en `source_metadata`.
 - **Cartografía:** visor Leaflet con PNOA actual e histórico, IGN raster, IGN Base, Esri, OpenStreetMap, Catastro WMS, SIU nacional y planeamiento GVA/Murcia según la provincia obtenida de Catastro. Las coordenadas se normalizan a EPSG:4326 para GeoJSON y se proyectan a EPSG:3857 para WMS.
-- **Documentos:** PDFKit, con diseño editorial, tablas, mapa PNOA, mapa de planeamiento/clasificación del suelo, fuentes, fecha de consulta y límites del documento. Exportación de geometría a GeoJSON y KML desde el visor.
+- **Exportación geográfica:** geometría parcelaria a GeoJSON y KML desde el visor.
 - **Motor económico futuro:** módulos desacoplados de comparación, rentas, coste, ajustes y conciliación.
 
 ## Flujo de datos
@@ -22,7 +22,7 @@ Convertir una referencia catastral en un expediente territorial estructurado y v
 5. Persistencia del resultado, GeoJSON y fuentes en PostgreSQL.
 6. Recuperación de PNOA actual e imagen de contexto urbanístico nacional o regional.
 7. Visor multicapa con vuelos PNOA históricos y exportación KML/GeoJSON.
-8. Generación y registro del dossier PDF.
+8. Consulta y persistencia de capas territoriales y agrícolas.
 
 ## Compatibilidad y evolución
 

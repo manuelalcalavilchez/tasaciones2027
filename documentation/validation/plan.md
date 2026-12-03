@@ -9,7 +9,6 @@
 - WMS GetMap validados: Catastro, IGN raster, SIU nacional, planeamiento GVA y capas IDERM de Murcia.
 - PNOA histórico: capas 2024, 2021, SIGPAC, OLISTAT y vuelos históricos respondieron; algunas capas devuelven imagen vacía fuera de su cobertura.
 - Visor Leaflet: controles de capas, selección histórica, contorno parcelario y exportación KML/GeoJSON.
-- PDFKit: dossier con mapa PNOA y mapa de planeamiento generado; cabecera PDF verificada.
 - Validación sintáctica Node.js de `server.js`, `cadastre.js` y `report.js`.
 - `npm audit --omit=dev`: cero vulnerabilidades tras actualizar Express a 4.22.3.
 

@@ -31,7 +31,7 @@ No se generará un valor de mercado automático por el mero hecho de disponer de
 
 ## Fase D — Documento
 
-El dossier catastral actual documenta identificación, datos de fuente, ortofotografía y contexto urbanístico disponible. Los futuros informes de valoración añadirán metodología, evidencia económica, hipótesis, ajustes, conciliación y revisión técnica. Un dossier informativo no se presentará como certificación ni como tasación homologada.
+La plataforma conserva los datos catastrales, la geometría y los resultados de análisis territorial y agrícola. Las hojas de valoración documentan entradas, evidencias, hipótesis y cálculos; no generan informes PDF ni constituyen tasación homologada.
 
 ### Fase C — primera implementación técnica
 

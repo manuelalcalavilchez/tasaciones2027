@@ -11,7 +11,7 @@ Cada ejecución registra proveedor, servicio, URL, fecha de consulta, cobertura,
 | Geovisores Geotasalia | Capas catastrales y territoriales | Inventariados; pendiente de selección | No se asume que todas las capas sean adecuadas para cada informe |
 | Consultor Catastro / usos | Clasificación y datos territoriales | Inventariado; pendiente de integración | Verificar procedencia y actualización de las bases de datos |
 | CAD Geotasalia / CADCraft | Edición y revisión geométrica | Inventariado; integración futura | Se utilizará solo donde aporte una operación CAD necesaria |
-| BentoPDF | Utilidades de manipulación PDF | Inventariado; no es el motor de informes | El informe propio se genera con PDFKit; BentoPDF puede servir para operaciones posteriores |
+| BentoPDF | Utilidades de manipulación PDF | Inventariado; no integrado en el flujo actual | No se generan informes PDF desde la plataforma |
 
 ## Servicios oficiales integrados
 

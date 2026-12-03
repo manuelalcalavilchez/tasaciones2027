@@ -30,17 +30,6 @@ test('geometry bbox is returned in longitude-latitude order',()=>{
   assert.deepEqual(geometryBbox(square(-2.5,36.8,-2.4,36.9)),[-2.5,36.8,-2.4,36.9]);
 });
 
-test('cadastral PDF includes territorial context and remains a valid PDF',async()=>{
-  const { buildCadastralPdf }=await import('../report.js');
-  const pdf=await buildCadastralPdf({
-    id:'test',reference_catastral:'TEST-REFERENCE',parcel_reference:'TEST-REFERENCE',
-    data:{cadastralUnits:[{municipality:'Almería',province:'Almería'}],parcel:{areaM2:500},territorial:{
-      terrain:{status:'ok',resolutionM:5,sampledCells:25,elevationM:{min:10,mean:12,max:15},slopeDegrees:{mean:2,max:4},aspectDegrees:180,aspectDirection:'S',source:{name:'IGN MDT',service:'WCS MDT05',status:'ok',accessedAt:new Date().toISOString(),license:'CC BY 4.0',verticalReference:'Alturas ortométricas',metadataWarning:'Advertencia de unidad del WCS'}},
-      protectedAreas:{status:'ok',intersections:[{category:'Red Natura 2000',name:'Espacio de prueba',designation:'ZEC',scope:'Terrestre',areaHa:100,designationYear:2020}],layers:[]}
-    }},geometry_geojson:null,
-  });
-  assert.ok(Buffer.isBuffer(pdf));assert.equal(pdf.subarray(0,4).toString(),'%PDF');assert.ok(pdf.length>1500);
-});
 
 
 test('parcel intersection supports protected-area line geometries such as livestock tracks',()=>{

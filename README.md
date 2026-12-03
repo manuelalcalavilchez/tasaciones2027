@@ -8,9 +8,8 @@ Producto independiente, todavía sin denominación comercial. El objetivo es par
 2. Consultar los datos catastrales no protegidos (`Consulta_DNPRC`) y la geometría INSPIRE (`GetParcel`).
 3. Normalizar localización, naturaleza, usos, superficies, bienes asociados, unidades constructivas y subparcelas que devuelva la fuente.
 4. Guardar la geometría como GeoJSON junto con los datos, fuente, servicio y fecha de consulta.
-5. Generar un dossier PDF con identificación, datos descriptivos, tablas, cartografía y ortofotografía PNOA cuando esté disponible.
 
-El dossier es informativo: no es certificación catastral ni tasación homologada. Los servicios públicos consultados no incluyen titularidad ni valor de mercado. El motor económico se desarrollará separadamente y no inventará comparables, rentas ni precios.
+Los resultados son informativos y trazables: no constituyen certificación catastral ni tasación homologada. Los servicios públicos consultados no incluyen titularidad ni valor de mercado. El motor económico no inventa comparables, rentas ni precios.
 
 ## Arquitectura desplegada
 
@@ -18,7 +17,6 @@ El dossier es informativo: no es certificación catastral ni tasación homologad
 - API Node.js 22 + Express en `server.js`, detrás de Nginx en `/api`.
 - PostgreSQL con sesiones persistentes (`connect-pg-simple`), bcrypt y auditoría.
 - Catastro JSON + INSPIRE WFS; PNOA WMS para el mapa.
-- PDFKit para el dossier documental.
 - `backend/` conserva un prototipo FastAPI anterior, no forma parte del contenedor API desplegado.
 - `valuation-engine/` queda reservado para comparación, rentas, coste, ajustes y conciliación.
 
@@ -41,7 +39,6 @@ La base de producción actual es el servicio compartido `bbdd_db`, con base lóg
 - `POST /api/cadastre/analyses` — consulta y guarda un análisis.
 - `GET /api/cadastre/analyses` — historial.
 - `GET /api/cadastre/analyses/:id` — detalle.
-- `GET /api/cadastre/analyses/:id/report.pdf` — genera y registra el dossier.
 
 ## Fuentes
 
@@ -79,7 +76,6 @@ La referencia de ejemplo publicada por Catastro `2749704YJ0624N0001DI` ha devuel
 
 - La importación por lotes admite hasta 20 referencias por solicitud, procesa como máximo dos consultas simultáneas y conserva los errores por referencia.
 - Las hojas de valoración se vinculan a análisis catastrales existentes y registran comparables, parámetros, cálculos, estado de revisión y valor adoptado manualmente.
-- Los informes económicos PDF documentan los datos de entrada y las fórmulas aplicadas. No constituyen tasación homologada ni certifican la evidencia aportada.
 
 ## Contexto territorial avanzado
 

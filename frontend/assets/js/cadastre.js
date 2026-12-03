@@ -109,10 +109,6 @@ document.addEventListener('DOMContentLoaded', () => {
       overlays['GVA · Clasificación'] = L.tileLayer.wms('https://terramapas.icv.gva.es/0702_Planeamiento', { layers: 'Planeamiento.Clasificacion', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© Institut Cartogràfic Valencià' });
       overlays['GVA · Zonificación'] = L.tileLayer.wms('https://terramapas.icv.gva.es/0702_Planeamiento', { layers: 'Planeamiento.Zonificacion', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© Institut Cartogràfic Valencià' });
     }
-    if (normalizedProvince === 'murcia' || normalizedProvince === 'region de murcia') {
-      overlays['Murcia · Clasificación'] = L.tileLayer.wms('https://mapas-gis-inter.carm.es/geoserver/SIT_USU_PLA_URB_CARM/wms', { layers: 'clases_plu_ze_37mun', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© IDERM · Región de Murcia' });
-      overlays['Murcia · Usos del suelo'] = L.tileLayer.wms('https://mapas-gis-inter.carm.es/geoserver/SIT_USU_PLA_URB_CARM/wms', { layers: 'plu_ze_37_mun_uso_suelo', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© IDERM · Región de Murcia' });
-    }
     pnoa.addTo(mapInstance);
     L.control.layers(baseLayers, overlays, { collapsed: true, position: 'topright' }).addTo(mapInstance);
     L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(mapInstance);
@@ -233,8 +229,6 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#subparcel-rows').innerHTML = subparcels.length ? subparcels.map((item) => `<tr><td>${esc(item.code)}</td><td>${esc([item.cadastralClassification, item.crop].filter(Boolean).join(' · '))}</td><td>${esc(item.productiveIntensity)}</td><td>${item.surfaceM2 == null ? '—' : `${number(item.surfaceM2)} m²`}</td></tr>`).join('') : '<tr><td colspan="4">Sin subparcelas devueltas por Catastro.</td></tr>';
     const warnings = document.querySelector('#analysis-warnings');
     if (data.warnings?.length) { warnings.hidden = false; warnings.textContent = data.warnings.join(' '); } else { warnings.hidden = true; }
-    const pdf = document.querySelector('#pdf-link');
-    pdf.href = `/api/cadastre/analyses/${encodeURIComponent(payload.id)}/report.pdf`;
     result.hidden = false;
     createMap(data.geometry, reference, area, place, primary.province);
     renderTerritorial(data.territorial || null);
@@ -298,7 +292,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'No se pudo completar el análisis.');
-      status.textContent = 'Análisis guardado. Ya puedes generar el dossier PDF.';
+      status.textContent = 'Análisis guardado. Ya puedes consultar el relieve, las afecciones y SIGPAC.';
       status.className = 'analysis-status success';
       renderAnalysis(data);
       await loadRecent();

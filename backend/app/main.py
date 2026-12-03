@@ -225,7 +225,7 @@ def change_password(payload: ChangePasswordPayload, user=Depends(current_user)):
 
 @app.get("/api", tags=["system"])
 def api_info():
-    return {"name": "API de Tasaciones", "status": "active", "modules": ["expedientes", "parcelas", "valoraciones", "informes"]}
+    return {"name": "API de Tasaciones", "status": "active", "modules": ["expedientes", "parcelas", "valoraciones"]}
 
 
 @app.get("/api/admin/users", tags=["administration"])
@@ -259,4 +259,4 @@ def create_user(payload: CreateUserPayload, user=Depends(current_user)):
 
 @app.get("/api/dashboard/summary", tags=["dashboard"])
 def dashboard_summary(user=Depends(current_user)):
-    return {"expedientes": 0, "parcelas": 0, "valoraciones": 0, "informes": 0}
+    return {"expedientes": 0, "parcelas": 0, "valoraciones": 0}

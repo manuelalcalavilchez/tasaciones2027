@@ -7,7 +7,6 @@
 - Lectura de geometría INSPIRE WFS `GetParcel` y conversión a GeoJSON EPSG:4326. Para respuestas geográficas EPSG:4258/4326 se respeta el orden de ejes devuelto por el WFS; para UTM se aplica transformación CRS.
 - Cálculo de extensión geográfica (bbox) a partir de la geometría.
 - Reproyección EPSG:4326 → EPSG:3857 para encuadrar ortofotografía PNOA.
-- Generación de dossier PDF con tablas, mapa y procedencia.
 
 ## Pendientes
 

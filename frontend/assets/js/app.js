@@ -99,11 +99,70 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!r.ok) throw new Error('API error');
       return r.json();
     }).then(data => {
-      for (const key of ['expedientes', 'parcelas', 'valoraciones', 'informes']) {
+      for (const key of ['expedientes', 'parcelas', 'valoraciones']) {
         const node = document.querySelector('[data-stat="' + key + '"]');
         if (node) node.textContent = data[key] ?? '—';
       }
     }).catch(() => {});
+  }
+
+
+  const adminUsersPanel = document.querySelector('[data-admin-users]');
+  if (adminUsersPanel) {
+    const userForm = document.querySelector('[data-admin-user-form]');
+    const userList = document.querySelector('[data-admin-users-list]');
+    const userMessage = document.querySelector('[data-admin-user-message]');
+    const escapeAdminHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[char]));
+    const loadAdminUsers = async () => {
+      const response = await fetch('/api/admin/users', { credentials: 'same-origin' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'No se pudieron cargar los usuarios.');
+      userList.innerHTML = data.length ? data.map(user =>
+        '<tr><td><strong>' + escapeAdminHtml(user.email) + '</strong></td><td>' +
+        escapeAdminHtml(user.role) + '</td><td>' + (user.active ? 'Activo' : 'Desactivado') +
+        '</td><td>' + escapeAdminHtml(new Date(user.createdAt).toLocaleDateString('es-ES')) + '</td></tr>'
+      ).join('') : '<tr><td colspan="4">No hay usuarios.</td></tr>';
+    };
+    fetch('/api/auth/me', { credentials: 'same-origin' }).then(async response => {
+      if (!response.ok) throw new Error('Sesión no válida.');
+      const user = await response.json();
+      if (user.role !== 'admin') {
+        adminUsersPanel.remove();
+        return;
+      }
+      adminUsersPanel.hidden = false;
+      await loadAdminUsers();
+    }).catch(() => adminUsersPanel.remove());
+    if (userForm) {
+      userForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const submit = userForm.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        if (userMessage) userMessage.textContent = 'Creando usuario…';
+        try {
+          const response = await fetch('/api/admin/users', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: userForm.elements.email.value,
+              password: userForm.elements.password.value,
+              role: userForm.elements.role.value
+            })
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || 'No se pudo crear el usuario.');
+          userForm.reset();
+          if (userMessage) userMessage.textContent = 'Usuario creado correctamente.';
+          await loadAdminUsers();
+        } catch (error) {
+          if (userMessage) userMessage.textContent = error.message;
+        } finally {
+          submit.disabled = false;
+        }
+      });
+    }
   }
 
   const expedientesPage = document.querySelector('[data-expedientes-page]');
