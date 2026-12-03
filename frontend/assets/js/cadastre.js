@@ -185,6 +185,62 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  const affectionPalette = ['#d94841','#2878b5','#8b5fbf','#d18b24','#21876a','#b54f87','#657b35','#6b7280'];
+  function geometryCoordinates(geometry) {
+    if (!geometry) return [];
+    if (geometry.type === 'GeometryCollection') return (geometry.geometries || []).flatMap(geometryCoordinates);
+    const points = [];
+    const walk = value => {
+      if (!Array.isArray(value)) return;
+      if (value.length >= 2 && Number.isFinite(Number(value[0])) && Number.isFinite(Number(value[1]))) points.push([Number(value[0]), Number(value[1])]);
+      else value.forEach(walk);
+    };
+    walk(geometry.coordinates);
+    return points;
+  }
+  function svgGeometryPath(geometry, project) {
+    if (!geometry) return '';
+    const pathFor = (coordinates, close) => coordinates?.length ? `${coordinates.map((point, index) => `${index ? 'L' : 'M'}${project(point).join(',')}`).join(' ')}${close ? ' Z' : ''}` : '';
+    if (geometry.type === 'Polygon') return geometry.coordinates.map(ring => pathFor(ring, true)).join(' ');
+    if (geometry.type === 'MultiPolygon') return geometry.coordinates.flatMap(poly => poly.map(ring => pathFor(ring, true))).join(' ');
+    if (geometry.type === 'LineString') return pathFor(geometry.coordinates, false);
+    if (geometry.type === 'MultiLineString') return geometry.coordinates.map(line => pathFor(line, false)).join(' ');
+    if (geometry.type === 'GeometryCollection') return geometry.geometries.map(item => svgGeometryPath(item, project)).join(' ');
+    return '';
+  }
+  function renderAffectionMap(parcelGeometry, features, title, idSuffix) {
+    const parcelPoints = geometryCoordinates(parcelGeometry);
+    if (!parcelPoints.length || !features.length) return '';
+    const xs = parcelPoints.map(point => point[0]), ys = parcelPoints.map(point => point[1]);
+    let minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const padX = Math.max((maxX - minX) * 0.06, 0.00001), padY = Math.max((maxY - minY) * 0.06, 0.00001);
+    minX -= padX; maxX += padX; minY -= padY; maxY += padY;
+    const project = point => [Number((34 + (point[0] - minX) / (maxX - minX) * 932).toFixed(2)), Number((666 - (point[1] - minY) / (maxY - minY) * 632).toFixed(2))];
+    const parcelPath = svgGeometryPath(parcelGeometry, project);
+    const aerialUrl = new URL('https://www.ign.es/wms-inspire/pnoa-ma');
+    Object.entries({SERVICE:'WMS',VERSION:'1.1.1',REQUEST:'GetMap',LAYERS:'OI.OrthoimageCoverage',STYLES:'',SRS:'EPSG:4326',BBOX:`${minX},${minY},${maxX},${maxY}`,WIDTH:'1000',HEIGHT:'700',FORMAT:'image/jpeg'}).forEach(([key,value]) => aerialUrl.searchParams.set(key,value));
+    const clipId = `parcel-clip-${String(idSuffix).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+    const overlays = features.map((item, index) => {
+      const geometry = item.intersectionGeometry || item.geometry;
+      const path = svgGeometryPath(geometry, project);
+      if (!path) return '';
+      const color = affectionPalette[index % affectionPalette.length];
+      const linear = item.intersectionMeasure === 'linear' || ['LineString','MultiLineString'].includes(item.geometryType);
+      return `<path d="${path}" fill="${linear ? 'none' : color}" fill-opacity="${linear ? 0 : 0.48}" fill-rule="evenodd" stroke="${color}" stroke-width="${linear ? 7 : 3}" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"><title>${esc(item.category)} · ${esc(item.name || item.reference || 'Elemento afectado')}</title></path>`;
+    }).join('');
+    const legend = features.map((item, index) => `<span><i style="background:${affectionPalette[index % affectionPalette.length]}"></i>${esc(item.category)}${item.name ? ` · ${esc(item.name)}` : ''}</span>`).join('');
+    return `<figure class="affection-map"><figcaption>${esc(title)}</figcaption><svg viewBox="0 0 1000 700" role="img" aria-label="${esc(title)}: afecciones superpuestas sobre el recinto" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="${clipId}"><path d="${parcelPath}" fill-rule="evenodd" clip-rule="evenodd"/></clipPath><pattern id="grid-${clipId}" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M 50 0 L 0 0 0 50" fill="none" stroke="#dce4df" stroke-width="1"/></pattern></defs><rect width="1000" height="700" fill="#f2f5f1"/><image href="${esc(aerialUrl.toString())}" x="0" y="0" width="1000" height="700" preserveAspectRatio="none"/><rect width="1000" height="700" fill="url(#grid-${clipId})" opacity="0.16"/><g clip-path="url(#${clipId})">${overlays}</g><path d="${parcelPath}" fill="#e4eadf" fill-opacity="0.12" stroke="#183f32" stroke-width="5" fill-rule="evenodd" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><text x="38" y="42" font-size="20" fill="#30483d">LÍMITE DEL RECINTO</text><path d="M940 92 L940 42 M928 58 L940 42 L952 58" fill="none" stroke="#30483d" stroke-width="3"/><text x="940" y="116" text-anchor="middle" font-size="18" fill="#30483d">N</text></svg><div class="affection-legend">${legend}</div><p class="map-attribution">Ortofoto PNOA del IGN con superposición vectorial de las geometrías intersectadas. Las líneas se recortan visualmente al perímetro; no representan superficie.</p></figure>`;
+  }
+  function renderAffectionMaps(parcelGeometry, features) {
+    if (!features.length) return '';
+    if (!features.some(item => item.intersectionGeometry || item.geometry)) return '<p class="notice">Este análisis territorial procede de una ejecución anterior que no guardaba las geometrías de solape. Vuelve a pulsar «Analizar relieve y afecciones» para generar los mapas y las superficies de intersección.</p>';
+    const grouped = new Map();
+    features.forEach(item => grouped.set(item.category, [...(grouped.get(item.category) || []), item]));
+    const aggregate = renderAffectionMap(parcelGeometry, features, 'Mapa conjunto de afecciones', 'all-affects');
+    const byCategory = [...grouped.entries()].map(([category, items], index) => renderAffectionMap(parcelGeometry, items, `Detalle · ${category}`, `affect-${index}`)).join('');
+    return `<section class="affection-maps"><h3>Cartografía de afecciones detectadas</h3><p class="muted">Las zonas coloreadas representan la intersección con el recinto analizado. Cada figura conserva la categoría y el elemento de origen.</p>${aggregate}<div class="affection-map-grid">${byCategory}</div></section>`;
+  }
+
   function renderTerritorial(territorial) {
     const host=document.querySelector('#territorial-summary');
     const status=document.querySelector('#territorial-status');
@@ -201,7 +257,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const protectionMessage=protectedAreas.status==='ok'&&!protectedAreas.layers?.some(x=>x.truncated)
       ?(protectedRows.length?`Se han detectado ${protectedRows.length} intersecciones espaciales.`:'No se han detectado intersecciones en las capas consultadas. Esto no sustituye certificados ni comprobaciones administrativas.')
       :'Consulta parcial: alguna capa no respondió o devolvió resultados limitados. No puede concluirse ausencia de afecciones.';
-    host.innerHTML=`<div class="territorial-stats">${terrainCards.map(([label,value])=>`<article><span>${esc(label)}</span><strong>${esc(value)}</strong></article>`).join('')}</div><div class="territorial-protection"><h3>Afecciones ambientales, hidráulicas y pecuarias</h3><p class="muted">${esc(protectionMessage)}</p>${protectedRows.length?`<div class="table-scroll"><table class="data-table"><thead><tr><th>Tipo de afección</th><th>Elemento / espacio</th><th>Ámbito</th><th>Superficie oficial</th><th>Año</th></tr></thead><tbody>${protectedRows.map(x=>`<tr><td>${esc(x.category)}</td><td><strong>${esc(x.name||'—')}</strong><br><small>${esc(x.reference||'')}</small></td><td>${esc(x.scope||'—')}</td><td>${x.areaHa==null?'—':`${number(x.areaHa)} ha`}</td><td>${esc(x.designationYear||'—')}</td></tr>`).join('')}</tbody></table></div>`:''}<div class="territorial-sources">${(protectedAreas.layers||[]).map(x=>`<div>${renderSourceLine({...x.source,status:x.status,warning:x.warning||`${x.candidateCount} entidades candidatas`})}</div>`).join('')}<div>${renderSourceLine({...terrain.source,status:terrain.status,warning:[terrain.warning,terrain.source?.metadataWarning].filter(Boolean).join(' · ')})}</div></div></div>`;
+    const affectionMaps = renderAffectionMaps(currentGeometry, protectedRows);
+    host.innerHTML=`<div class="territorial-stats">${terrainCards.map(([label,value])=>`<article><span>${esc(label)}</span><strong>${esc(value)}</strong></article>`).join('')}</div><div class="territorial-protection"><h3>Afecciones ambientales, hidráulicas y pecuarias</h3><p class="muted">${esc(protectionMessage)}</p>${affectionMaps}${protectedRows.length?`<div class="table-scroll"><table class="data-table"><thead><tr><th>Tipo de afección</th><th>Elemento / espacio</th><th>Superficie de solape</th><th>% del recinto</th><th>Ámbito / año</th></tr></thead><tbody>${protectedRows.map(x=>`<tr><td>${esc(x.category)}</td><td><strong>${esc(x.name||'—')}</strong><br><small>${esc(x.reference||'')}</small></td><td>${x.intersectionMeasure==='linear'?'Cruce lineal':x.intersectionAreaM2==null?'No calculable · repetir análisis':`${number(x.intersectionAreaM2)} m² (${number(x.intersectionAreaM2/10000)} ha)`}</td><td>${x.intersectionPercent==null?'—':`${number(x.intersectionPercent)} %`}</td><td>${esc([x.scope,x.designationYear].filter(Boolean).join(' · ')||'—')}</td></tr>`).join('')}</tbody></table></div><p class="muted">Las superficies se calculan sobre la geometría vectorial de intersección. Los porcentajes por elemento pueden solaparse entre sí y no deben sumarse como superficie única.</p>`:''}<div class="territorial-sources">${(protectedAreas.layers||[]).map(x=>`<div>${renderSourceLine({...x.source,status:x.status,warning:x.warning||`${x.candidateCount} entidades candidatas`})}</div>`).join('')}<div>${renderSourceLine({...terrain.source,status:terrain.status,warning:[terrain.warning,terrain.source?.metadataWarning].filter(Boolean).join(' · ')})}</div></div></div>`;
     host.hidden=false;
     status.textContent=territorial.queriedAt?`Consulta realizada: ${new Date(territorial.queriedAt).toLocaleString('es-ES')}`:'Contexto territorial guardado.';
     button.disabled=!currentGeometry;
@@ -469,6 +526,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderLot(lot) {
     currentLotId = lot.id;
+    currentGeometry = lot.geometry || null;
     currentAnalysisId = null;
     const panel = document.querySelector('#lot-result');
     panel.hidden = false;
@@ -558,12 +616,13 @@ h2,h3{color:#24352d}h2{font:18pt Georgia,serif}h3{font-size:12pt}
 .territorial-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
 .territorial-stats article{border:1px solid #dce4dd;padding:8px}
 .territorial-stats article span,.muted,.map-attribution{color:#68746e}
+.affection-maps{margin:18px 0}.affection-map{margin:12px 0 18px;padding:10px;border:1px solid #dce4dd;break-inside:avoid}.affection-map figcaption{font-weight:700;margin-bottom:8px}.affection-map svg{display:block;width:100%;height:auto;max-height:420px;background:#f2f5f1}.affection-legend{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:8px;font-size:8pt}.affection-legend span{display:inline-flex;align-items:center;gap:5px}.affection-legend i{width:10px;height:10px;display:inline-block;border:1px solid #555}.affection-map-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.affection-map-grid .affection-map{margin:0}.affection-map-grid .affection-map svg{max-height:260px}.affection-map-grid .affection-legend{font-size:7pt}
 #parcel-map{height:330px!important;width:100%;border:1px solid #dce4dd}
 .leaflet-container{font:inherit}
 .source-actions a{display:none}
 a{color:#315545;text-decoration:none}
 footer{border-top:1px solid #dce4dd;margin-top:24px;padding-top:8px;color:#68746e;font-size:8pt}
-@media print{.panel,.stat{break-inside:avoid}.data-table tr{break-inside:avoid}}
+@media print{.panel,.stat,.affection-map{break-inside:avoid}.data-table tr{break-inside:avoid}.affection-map-grid{grid-template-columns:1fr 1fr}.affection-map svg{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 </style></head><body>
 <header><div class="brand">ANÁLISIS TERRITORIAL · TECNOLOGÍA ALCALÁ</div><h1>Informe técnico catastral</h1><p>${esc(title)} · Generado el ${esc(generatedAt)}</p></header>
 ${sections}
@@ -573,7 +632,7 @@ ${sections}
     window.setTimeout(() => {
       reportWindow.focus();
       reportWindow.print();
-    }, 900);
+    }, 1800);
   }
 
   document.querySelector('#generate-analysis-report')?.addEventListener('click', () => generatePdfReport('analysis'));
