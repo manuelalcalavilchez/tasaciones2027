@@ -46,6 +46,43 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  const passwordForm = document.querySelector('[data-change-password-form]');
+  if (passwordForm) {
+    passwordForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const submit = passwordForm.querySelector('button[type="submit"]');
+      const status = document.querySelector('[data-password-message]');
+      const currentPassword = passwordForm.elements.current_password.value;
+      const newPassword = passwordForm.elements.new_password.value;
+      const confirmation = passwordForm.elements.confirm_password.value;
+      if (newPassword.length < 14) {
+        if (status) status.textContent = 'La nueva contraseña debe tener al menos 14 caracteres.';
+        return;
+      }
+      if (newPassword !== confirmation) {
+        if (status) status.textContent = 'Las nuevas contraseñas no coinciden.';
+        return;
+      }
+      submit.disabled = true;
+      if (status) status.textContent = 'Actualizando contraseña…';
+      try {
+        const response = await fetch('/api/auth/change-password', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ current_password: currentPassword, new_password: newPassword })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || 'No se ha podido cambiar la contraseña.');
+        passwordForm.reset();
+        if (status) status.textContent = 'Contraseña actualizada. Redirigiendo al acceso…';
+        window.setTimeout(() => window.location.replace('/app/login.html'), 1600);
+      } catch (error) {
+        if (status) status.textContent = error.message;
+        submit.disabled = false;
+      }
+    });
+  }
+
   const apiStatus = document.querySelector('[data-api-status]');
   if (apiStatus) {
     fetch('/api/health').then(r => {
