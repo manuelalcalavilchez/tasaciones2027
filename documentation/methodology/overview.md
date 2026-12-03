@@ -54,3 +54,7 @@ Para espacios protegidos se consultan las capas MITECO/IEPNB 2024 de Red Natura 
 ### Fase E — afecciones hidráulicas y vías pecuarias
 
 Se amplía el cruce espacial con la Red General de Vías Pecuarias 2024 (geometría lineal) y con las capas del SNCZI: DPH deslindado, DPH estimado, zona de flujo preferente y zonas inundables T=10/50/100/500. El motor admite intersecciones línea-polígono y polígono-polígono, y mantiene cada figura y periodo de retorno separados. Las consultas limitadas, incompletas o fallidas se muestran como parciales; no se traducen en ausencia de afección. La cartografía de apoyo no sustituye la resolución ni el informe de la autoridad competente.
+
+### Fase F — contexto de incendios y erosión
+
+Se incorporan al visor las capas WMS de frecuencia histórica de incendios (1996–2005 y 2006–2015) y las capas INES de erosión laminar, eólica, potencial, movimientos en masa y cárcavas. Se mantienen como visualización contextual; no se generan alertas actuales ni se declaran intersecciones o niveles de riesgo parcelario sin una fuente de consulta y un método de cálculo verificables.
