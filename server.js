@@ -116,7 +116,8 @@ function requireAdmin(req, res, next) {
 function normalizedUsername(body) {
   const identity = String(body?.email || body?.username || '').trim().toLowerCase();
   if (!identity) return '';
-  return identity.includes('@') ? identity.split('@')[0] : identity;
+  // Keep the complete email address as the login identity.
+  return identity;
 }
 
 app.get('/api/health', async (_req, res) => {
