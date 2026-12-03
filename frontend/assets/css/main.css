@@ -167,3 +167,20 @@ footer small { margin-left:12px; color:#97a199; }
   .map-actions { justify-content: flex-start; margin-top: 14px; }
   #parcel-map { height: 380px; }
 }
+
+/* Transparent economic valuation workspace */
+.valuation-create { display:flex; gap:12px; align-items:center; }
+.valuation-create select { flex:1; min-width:0; height:46px; padding:0 12px; border:1px solid var(--line); background:#fbfcf9; font:inherit; }
+.case-status { display:inline-block; padding:8px 12px; border:1px solid var(--line); color:var(--green); font-size:10px; font-weight:800; letter-spacing:.1em; }
+.valuation-comparables { min-width:1050px; }
+.valuation-comparables input:not([type=checkbox]) { width:100%; min-width:90px; height:36px; padding:0 7px; border:1px solid var(--line); font:inherit; }
+.valuation-comparables td:first-child input { min-width:190px; }
+.valuation-comparables input[type=checkbox] { width:18px; height:18px; }
+.valuation-results { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:18px 0 30px; }
+.valuation-results article { display:flex; flex-direction:column; gap:9px; padding:18px; border:1px solid var(--line); background:#f8faf6; }
+.valuation-results article span { color:var(--muted); font-size:10px; }
+.valuation-results article strong { color:var(--ink); font-family:var(--serif); font-size:26px; font-weight:400; }
+.valuation-results article small { color:var(--muted); font-size:10px; line-height:1.6; }
+@media(max-width:700px){.valuation-create{align-items:stretch;flex-direction:column}.valuation-create .button{width:100%}.valuation-results{grid-template-columns:1fr}}
+.batch-import-panel textarea { width:100%; min-height:100px; padding:12px; border:1px solid var(--line); background:#fbfcf9; color:var(--ink); font:inherit; resize:vertical; }
+.batch-import-panel label { display:block; margin:14px 0 8px; font-size:12px; font-weight:700; }

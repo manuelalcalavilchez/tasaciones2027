@@ -32,3 +32,15 @@ No se generará un valor de mercado automático por el mero hecho de disponer de
 ## Fase D — Documento
 
 El dossier catastral actual documenta identificación, datos de fuente, ortofotografía y contexto urbanístico disponible. Los futuros informes de valoración añadirán metodología, evidencia económica, hipótesis, ajustes, conciliación y revisión técnica. Un dossier informativo no se presentará como certificación ni como tasación homologada.
+
+### Fase C — primera implementación técnica
+
+Se dispone de una hoja de valoración por análisis catastral con tres cálculos condicionados a datos aportados:
+
+- Comparación: media simple de los precios unitarios de comparables marcados como verificados, tras aplicar el ajuste porcentual introducido para cada muestra.
+- Capitalización: renta anual declarada dividida por la tasa de capitalización declarada.
+- Coste: suma de coste de reposición y mejoras, reducida por la depreciación declarada.
+
+El valor adoptado permanece como decisión manual. El PDF conserva los datos de partida, resultados, comparables, hipótesis y limitaciones. La etiqueta de verificación es una declaración del usuario, no una validación automática de la fuente.
+
+La hoja conserva además la descripción de cultivos y aprovechamientos catastrales y campos de documentación para rendimientos, mejoras, instalaciones, reservas y afecciones. Estos campos descriptivos no se convierten en valores económicos sin evidencia y parámetros explícitos.

@@ -199,6 +199,39 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally { button.disabled = false; }
   });
 
+
+  document.querySelector('#batch-file')?.addEventListener('change', async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1024 * 1024) { document.querySelector('#batch-status').textContent = 'El archivo supera el límite de 1 MB.'; event.target.value = ''; return; }
+    document.querySelector('#batch-references').value = await file.text();
+    document.querySelector('#batch-status').textContent = `Archivo cargado: ${file.name}`;
+  });
+
+  const batchForm = document.querySelector('#batch-form');
+  batchForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const batchButton = document.querySelector('#batch-button');
+    const batchStatus = document.querySelector('#batch-status');
+    const batchResults = document.querySelector('#batch-results');
+    batchButton.disabled = true;
+    batchStatus.textContent = 'Procesando referencias (máximo 2 consultas simultáneas)…';
+    batchResults.hidden = true;
+    try {
+      const response = await fetch('/api/cadastre/batch', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ references: document.querySelector('#batch-references').value }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'No se pudo procesar el lote.');
+      batchStatus.textContent = `${data.created} creados · ${data.duplicates} duplicados · ${data.errors} errores · ${data.total} referencias`;
+      batchResults.hidden = false;
+      batchResults.innerHTML = `<table class="data-table"><thead><tr><th>Referencia</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody>${data.results.map(item => `<tr><td>${esc(item.reference)}</td><td>${esc(item.status)}</td><td>${esc(item.municipality || item.detail || item.analysisId || '—')}</td></tr>`).join('')}</tbody></table>`;
+      await loadRecent();
+    } catch (error) { batchStatus.textContent = error.message; }
+    finally { batchButton.disabled = false; }
+  });
+
   document.querySelector('#recent-analyses').addEventListener('click', async (event) => {
     const button = event.target.closest('[data-open-analysis]');
     if (!button) return;

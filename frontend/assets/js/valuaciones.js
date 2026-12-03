@@ -1,0 +1,48 @@
+document.addEventListener('DOMContentLoaded', () => {
+  const $ = (selector) => document.querySelector(selector);
+  const status = $('#valuation-status');
+  const editor = $('#valuation-editor');
+  let current = null;
+  let comparables = [];
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const money = (value) => value == null ? '—' : new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR',maximumFractionDigits:2}).format(Number(value));
+  const num = (value) => value == null ? '' : String(value);
+  async function api(url, options={}) { const response=await fetch(url,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...(options.headers||{})}}); const data=await response.json().catch(()=>({})); if(!response.ok) throw new Error(data.detail||'Error de comunicación con la API.'); return data; }
+
+  async function loadAnalyses() {
+    const select=$('#analysis-select');
+    const rows=await api('/api/cadastre/analyses');
+    select.innerHTML='<option value="">Selecciona un análisis catastral…</option>'+rows.map(r=>`<option value="${esc(r.id)}">${esc(r.referenceCatastral)} · ${esc([r.municipality,r.province].filter(Boolean).join(', '))} · ${r.areaM2==null?'superficie s/d':Number(r.areaM2).toLocaleString('es-ES')+' m²'}</option>`).join('');
+  }
+  async function loadList() {
+    const rows=await api('/api/valuations');
+    $('#valuation-list').innerHTML=rows.length?rows.map(r=>`<tr><td><strong>${esc(r.referenceCatastral)}</strong></td><td>${esc(r.municipality||'—')}</td><td>${esc(r.status)}</td><td>${money(r.adoptedValueEur)}</td><td>${new Date(r.updatedAt).toLocaleDateString('es-ES')}</td><td><button class="button small-button" data-open-case="${esc(r.id)}" type="button">Abrir</button></td></tr>`).join(''):'<tr><td colspan="6">Todavía no hay hojas de valoración.</td></tr>';
+  }
+  function renderComparables() {
+    $('#comparable-rows').innerHTML=comparables.length?comparables.map((c,i)=>`<tr data-comparable="${i}"><td><input data-field="source" aria-label="Fuente" value="${esc(c.source)}" placeholder="Fuente y referencia" /></td><td><input data-field="sourceUrl" aria-label="URL" value="${esc(c.sourceUrl)}" placeholder="https://…" /></td><td><input data-field="transactionDate" aria-label="Fecha" type="date" value="${esc(c.transactionDate?String(c.transactionDate).slice(0,10):'')}" /></td><td><input data-field="municipality" aria-label="Municipio" value="${esc(c.municipality)}" /></td><td><input data-field="surfaceM2" aria-label="Superficie" type="number" min="0" step="0.01" value="${esc(num(c.surfaceM2))}" /></td><td><input data-field="priceEur" aria-label="Precio" type="number" min="0" step="0.01" value="${esc(num(c.priceEur))}" /></td><td><input data-field="adjustmentPct" aria-label="Ajuste porcentual" type="number" min="-100" max="500" step="0.01" value="${esc(num(c.adjustmentPct??0))}" /></td><td><input data-field="verified" aria-label="Verificado" type="checkbox" ${c.verified?'checked':''} /></td><td><button class="button small-button" type="button" data-remove-comparable="${i}">Quitar</button></td></tr>`).join(''):'<tr><td colspan="9">No hay comparables añadidos.</td></tr>';
+  }
+  function renderResults(calculations) {
+    const c=calculations||{};
+    const cards=[];
+    if(c.comparison) cards.push(`<article><span>Comparación · ${c.comparison.sampleCount} comparables verificados</span><strong>${money(c.comparison.indicatedValueEur)}</strong><small>${money(c.comparison.unitValueEurM2)} / m² · media simple ajustada</small></article>`);
+    if(c.income) cards.push(`<article><span>Capitalización de rentas</span><strong>${money(c.income.indicatedValueEur)}</strong><small>${money(c.income.annualRentEur)} anuales · tasa ${c.income.capitalizationRatePct}%</small></article>`);
+    if(c.cost) cards.push(`<article><span>Coste depreciado</span><strong>${money(c.cost.indicatedValueEur)}</strong><small>Costes declarados menos depreciación ${c.cost.depreciationPct}%</small></article>`);
+    $('#valuation-results').innerHTML=cards.length?cards.join(''):'<p class="muted">No hay datos suficientes para calcular un método. Añade comparables verificados o datos de rentas/costes completos.</p>';
+  }
+  async function openCase(id) {
+    const row=await api(`/api/valuations/${encodeURIComponent(id)}`); current=row; comparables=(row.comparables||[]).map(c=>({...c}));
+    $('#case-reference').textContent=row.referenceCatastral; $('#case-meta').textContent=`Parcela ${row.parcelReference||'—'} · Hoja ${row.id}`; $('#case-status').textContent=row.status.toUpperCase(); $('#valuation-pdf').href=`/api/valuations/${encodeURIComponent(row.id)}/report.pdf`;
+    const subparcels=row.analysisData?.subparcels||[];
+    $('#valuation-subparcels').innerHTML=subparcels.length?subparcels.map(x=>`<tr><td>${esc(x.code)}</td><td>${esc([x.cadastralClassification,x.crop].filter(Boolean).join(' · ')||'—')}</td><td>${esc(x.productiveIntensity||'—')}</td><td>${x.surfaceM2==null?'—':Number(x.surfaceM2).toLocaleString('es-ES')+' m²'}</td></tr>`).join(''):'<tr><td colspan="4">Catastro no ha devuelto subparcelas para este análisis.</td></tr>';
+    $('#surface-m2').value=num(row.data?.surfaceM2); $('#annual-rent').value=num(row.data?.annualRentEur); $('#capitalization-rate').value=num(row.data?.capitalizationRatePct); $('#replacement-cost').value=num(row.data?.replacementCostEur); $('#improvements-cost').value=num(row.data?.improvementsCostEur); $('#depreciation').value=num(row.data?.depreciationPct); $('#assumptions').value=row.data?.assumptions||''; $('#cultivation-notes').value=row.data?.cultivationNotes||''; $('#improvements-description').value=row.data?.improvementsDescription||''; $('#reserves-notes').value=row.data?.reservesNotes||''; $('#adopted-value').value=num(row.adoptedValueEur); $('#adopted-method').value=row.adoptedMethod||''; $('#valuation-state').value=row.status==='review'?'review':'draft';
+    renderComparables(); renderResults(row.calculations); editor.hidden=false; editor.scrollIntoView({behavior:'smooth',block:'start'});
+  }
+  $('#create-valuation').addEventListener('click',async()=>{const analysisId=$('#analysis-select').value;if(!analysisId){status.textContent='Selecciona primero un análisis catastral.';return;}try{const row=await api('/api/valuations',{method:'POST',body:JSON.stringify({analysisId})});status.textContent='Hoja creada.';await loadList();await openCase(row.id);}catch(e){if(e.message.includes('ya tiene')){const all=await api('/api/valuations');const found=all.find(x=>x.analysisId===$('#analysis-select').value);if(found)await openCase(found.id);else status.textContent=e.message;}else status.textContent=e.message;}});
+  $('#valuation-list').addEventListener('click',async e=>{const b=e.target.closest('[data-open-case]');if(!b)return;b.disabled=true;try{await openCase(b.dataset.openCase);}catch(err){status.textContent=err.message;}finally{b.disabled=false;}});
+  $('#add-comparable').addEventListener('click',()=>{comparables.push({source:'',municipality:'',surfaceM2:'',priceEur:'',adjustmentPct:0,verified:false});renderComparables();});
+  $('#comparable-rows').addEventListener('input',e=>{const tr=e.target.closest('[data-comparable]');if(!tr)return;const c=comparables[Number(tr.dataset.comparable)];const key=e.target.dataset.field;if(!key)return;c[key]=e.target.type==='checkbox'?e.target.checked:e.target.value;});
+  $('#comparable-rows').addEventListener('change',e=>{const tr=e.target.closest('[data-comparable]');if(!tr)return;const c=comparables[Number(tr.dataset.comparable)];if(e.target.dataset.field==='verified')c.verified=e.target.checked;});
+  $('#comparable-rows').addEventListener('click',e=>{const b=e.target.closest('[data-remove-comparable]');if(!b)return;comparables.splice(Number(b.dataset.removeComparable),1);renderComparables();});
+  $('#save-valuation').addEventListener('click',async()=>{if(!current)return;const b=$('#save-valuation');b.disabled=true;$('#save-status').textContent='Guardando y calculando…';try{const payload={surfaceM2:$('#surface-m2').value,annualRentEur:$('#annual-rent').value,capitalizationRatePct:$('#capitalization-rate').value,replacementCostEur:$('#replacement-cost').value,improvementsCostEur:$('#improvements-cost').value,depreciationPct:$('#depreciation').value,assumptions:$('#assumptions').value,cultivationNotes:$('#cultivation-notes').value,improvementsDescription:$('#improvements-description').value,reservesNotes:$('#reserves-notes').value,comparables,adoptedValueEur:$('#adopted-value').value,adoptedMethod:$('#adopted-method').value,status:$('#valuation-state').value};await api(`/api/valuations/${encodeURIComponent(current.id)}`,{method:'PUT',body:JSON.stringify(payload)});$('#save-status').textContent='Guardado correctamente.';await openCase(current.id);await loadList();}catch(e){$('#save-status').textContent=e.message;}finally{b.disabled=false;}});
+  Promise.all([loadAnalyses(),loadList()]).catch(e=>{status.textContent=e.message;});
+});
