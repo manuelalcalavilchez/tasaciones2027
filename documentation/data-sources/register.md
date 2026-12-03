@@ -77,3 +77,13 @@ Los servicios de Red Natura, montes y vías pecuarias anotados en el inventario 
 - Cada periodo de retorno se conserva separado. No se convierte una zona inundable en un porcentaje de riesgo anual ni en una conclusión jurídica automática.
 - Cada servicio tiene límite de resultados y tiempo. Si la respuesta se trunca, supera el tamaño permitido o falla, se marca parcial/no disponible y no se concluye ausencia de afección.
 - Fuentes oficiales: [SNCZI — MITECO](https://www.miteco.gob.es/eu/agua/temas/gestion-de-los-riesgos-de-inundacion/snczi.html), [catálogo WMS Agua](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agua/wms-inspire-agua.html), [Red General de Vías Pecuarias](https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/biodiversidad/vias_pecuarias.html), [WMS Biodiversidad y Bosques](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/biodiversidad/wms_bdn.html) y [condiciones de los WMS del MITECO](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/caracteristicas_wms.html).
+
+
+## Incendios forestales y erosión — capas de visualización
+
+| Fuente | Servicio / capa | Estado | Límites |
+|---|---|---|---|
+| MITECO / IEPNB | WMS `frec_incend_1996_2005` y `frec_incend_2006_2015` | GetCapabilities y GetMap PNG probados; añadidos al visor | Son frecuencias históricas por periodos cerrados, no un índice actual de peligro ni una predicción de incendio. |
+| MITECO / INES | WMS `ErosionLaminarNiveles`, `ErosionEolica`, `ErosionPotencialNiveles`, `MovimientosMasa`, `carcavas` | GetCapabilities y GetMap PNG probados; añadidos al visor | Capas de visualización. No se declaran intersecciones parcelarias ni valores de riesgo hasta disponer de una consulta vectorial o raster procesable verificada. |
+
+Fuentes oficiales: [Catálogo WMS Biodiversidad y Bosques del MITECO](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/biodiversidad/wms_bdn.html).
