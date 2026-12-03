@@ -126,15 +126,24 @@ document.addEventListener('DOMContentLoaded', () => {
       ).join('') : '<tr><td colspan="4">No hay usuarios.</td></tr>';
     };
     fetch('/api/auth/me', { credentials: 'same-origin' }).then(async response => {
-      if (!response.ok) throw new Error('Sesión no válida.');
-      const user = await response.json();
+      const user = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(user.detail || 'No se pudo verificar la sesión. Vuelve a iniciar sesión.');
+      adminUsersPanel.hidden = false;
       if (user.role !== 'admin') {
-        adminUsersPanel.remove();
+        if (userForm) userForm.hidden = true;
+        if (userList) userList.closest('.table-scroll')?.setAttribute('hidden', '');
+        if (userMessage) userMessage.textContent = `Has iniciado sesión como ${user.email || 'usuario'} (${user.role}). Solo una cuenta administradora puede crear usuarios.`;
         return;
       }
-      adminUsersPanel.hidden = false;
+      if (userForm) userForm.hidden = false;
+      if (userList) userList.closest('.table-scroll')?.removeAttribute('hidden');
       await loadAdminUsers();
-    }).catch(() => adminUsersPanel.remove());
+    }).catch(error => {
+      adminUsersPanel.hidden = false;
+      if (userForm) userForm.hidden = true;
+      if (userList) userList.closest('.table-scroll')?.setAttribute('hidden', '');
+      if (userMessage) userMessage.textContent = error.message;
+    });
     if (userForm) {
       userForm.addEventListener('submit', async event => {
         event.preventDefault();
