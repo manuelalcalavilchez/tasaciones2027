@@ -74,3 +74,9 @@ Para un entorno Compose autónomo, completar `.env` a partir de `.env.example` y
 ## Validación
 
 La referencia de ejemplo publicada por Catastro `2749704YJ0624N0001DI` ha devuelto Godelleta (Valencia), 839 m² y tres unidades constructivas. Se ha recuperado geometría INSPIRE, ortofoto PNOA y generado un PDF de prueba. Las pruebas unitarias cubren validación de referencias y conversión de ejes EPSG:4258. La cobertura rural, la revisión visual completa y la metodología económica siguen pendientes.
+
+## Importación y valoración
+
+- La importación por lotes admite hasta 20 referencias por solicitud, procesa como máximo dos consultas simultáneas y conserva los errores por referencia.
+- Las hojas de valoración se vinculan a análisis catastrales existentes y registran comparables, parámetros, cálculos, estado de revisión y valor adoptado manualmente.
+- Los informes económicos PDF documentan los datos de entrada y las fórmulas aplicadas. No constituyen tasación homologada ni certifican la evidencia aportada.

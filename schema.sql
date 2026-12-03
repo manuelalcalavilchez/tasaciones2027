@@ -68,3 +68,36 @@ CREATE TABLE IF NOT EXISTS cadastral_reports (
   generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS cadastral_reports_generated_idx ON cadastral_reports (generated_at DESC);
+
+-- Economic valuation workspace. All inputs are user-entered and attributable;
+-- no market values or comparable evidence are fabricated by the application.
+CREATE TABLE IF NOT EXISTS valuation_cases (
+  id TEXT PRIMARY KEY,
+  analysis_id TEXT NOT NULL REFERENCES cadastral_analyses(id) ON DELETE CASCADE,
+  created_by BIGINT REFERENCES app_users(id),
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'review', 'approved')),
+  adopted_value_eur NUMERIC(16,2),
+  adopted_method TEXT,
+  data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  calculations JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (analysis_id)
+);
+CREATE INDEX IF NOT EXISTS valuation_cases_created_idx ON valuation_cases (updated_at DESC);
+CREATE TABLE IF NOT EXISTS valuation_comparables (
+  id TEXT PRIMARY KEY,
+  valuation_id TEXT NOT NULL REFERENCES valuation_cases(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  source_url TEXT,
+  reference TEXT,
+  municipality TEXT,
+  transaction_date DATE,
+  surface_m2 NUMERIC(14,2) NOT NULL CHECK (surface_m2 > 0),
+  price_eur NUMERIC(16,2) NOT NULL CHECK (price_eur > 0),
+  adjustment_pct NUMERIC(8,3) NOT NULL DEFAULT 0 CHECK (adjustment_pct BETWEEN -100 AND 500),
+  verified BOOLEAN NOT NULL DEFAULT FALSE,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS valuation_comparables_case_idx ON valuation_comparables (valuation_id, created_at);

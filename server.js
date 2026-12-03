@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fetchCadastralData, normaliseReference } from './cadastre.js';
 import { buildCadastralPdf } from './report.js';
+import { calculateValuation } from './valuation-engine/calculation.js';
+import { buildValuationPdf } from './valuation-engine/report.js';
 
 const { Pool } = pg;
 const app = express();
@@ -258,8 +260,9 @@ app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
   const result = await pool.query('SELECT COUNT(*)::int AS count FROM appraisals');
   const analyses = await pool.query('SELECT COUNT(*)::int AS count FROM cadastral_analyses');
   const reports = await pool.query('SELECT COUNT(*)::int AS count FROM cadastral_reports');
+  const valuations = await pool.query('SELECT COUNT(*)::int AS count FROM valuation_cases');
   const parcels = await pool.query('SELECT COUNT(DISTINCT parcel_reference)::int AS count FROM cadastral_analyses');
-  res.json({ expedientes: result.rows[0].count, parcelas: parcels.rows[0].count, valoraciones: result.rows[0].count, informes: reports.rows[0].count });
+  res.json({ expedientes: result.rows[0].count, parcelas: parcels.rows[0].count, valoraciones: valuations.rows[0].count, informes: reports.rows[0].count });
 });
 
 
@@ -271,6 +274,39 @@ app.get('/api/cadastre/lookup/:reference', requireAuth, async (req, res, next) =
   } catch (error) {
     res.status(error.status || 502).json({ detail: error.message || 'No se pudo consultar Catastro.' });
   }
+});
+
+
+app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
+  try {
+    const raw = Array.isArray(req.body?.references) ? req.body.references : String(req.body?.references || '').split(/[\s,;]+/);
+    const references = [...new Set(raw.map(value => String(value).trim().toUpperCase()).filter(Boolean))];
+    if (!references.length) return res.status(422).json({ detail: 'Introduce al menos una referencia catastral.' });
+    if (references.length > 20) return res.status(422).json({ detail: 'El lote admite un máximo de 20 referencias por ejecución.' });
+    const results = new Array(references.length);
+    let cursor = 0;
+    async function worker() {
+      while (true) {
+        const index = cursor++;
+        if (index >= references.length) return;
+        const reference = references[index];
+        try {
+          const normalized = normaliseReference(reference);
+          const duplicate = req.session.user.role === 'admin'
+            ? await pool.query('SELECT id FROM cadastral_analyses WHERE reference_catastral=$1 ORDER BY created_at DESC LIMIT 1', [normalized])
+            : await pool.query('SELECT id FROM cadastral_analyses WHERE reference_catastral=$1 AND created_by=$2 ORDER BY created_at DESC LIMIT 1', [normalized, req.session.user.id]);
+          if (duplicate.rowCount) { results[index] = { reference: normalized, status: 'duplicate', analysisId: duplicate.rows[0].id }; continue; }
+          const data = await fetchCadastralData(normalized);
+          const id = randomUUID();
+          await pool.query('INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7)', [id, normalized, data.parcelReference, JSON.stringify(data), JSON.stringify(data.geometry || null), JSON.stringify(data.sources), req.session.user.id]);
+          await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: normalized, batch: true });
+          results[index] = { reference: normalized, status: 'created', analysisId: id, parcelReference: data.parcelReference, municipality: data.cadastralUnits?.[0]?.municipality || null };
+        } catch (error) { results[index] = { reference, status: 'error', detail: error.message || 'Consulta fallida' }; }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(2, references.length) }, worker));
+    res.status(200).json({ total: references.length, created: results.filter(item => item.status === 'created').length, duplicates: results.filter(item => item.status === 'duplicate').length, errors: results.filter(item => item.status === 'error').length, results });
+  } catch (error) { next(error); }
 });
 
 app.get('/api/cadastre/analyses', requireAuth, async (_req, res, next) => {
@@ -338,6 +374,118 @@ app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, n
       [randomUUID(), row.id, req.session.user.id, fileName, pdf.length],
     );
     await audit(req, 'generate_pdf', 'cadastral_analysis', row.id, { fileName, byteLength: pdf.length });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    res.send(pdf);
+  } catch (error) { next(error); }
+});
+
+
+// Transparent valuation workspace linked to one saved cadastral analysis.
+async function getOwnedAnalysis(req, analysisId) {
+  const query = req.session.user.role === 'admin'
+    ? 'SELECT id, data FROM cadastral_analyses WHERE id = $1'
+    : 'SELECT id, data FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
+  const result = await pool.query(query, req.session.user.role === 'admin' ? [analysisId] : [analysisId, req.session.user.id]);
+  return result.rows[0] || null;
+}
+
+async function getValuationCase(req, caseId) {
+  const query = req.session.user.role === 'admin'
+    ? `SELECT v.*, a.reference_catastral, a.parcel_reference, a.data AS analysis_data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE v.id=$1`
+    : `SELECT v.*, a.reference_catastral, a.parcel_reference, a.data AS analysis_data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE v.id=$1 AND a.created_by=$2`;
+  const result = await pool.query(query, req.session.user.role === 'admin' ? [caseId] : [caseId, req.session.user.id]);
+  return result.rows[0] || null;
+}
+
+app.get('/api/valuations', requireAuth, async (req, res, next) => {
+  try {
+    const values = req.session.user.role === 'admin'
+      ? await pool.query(`SELECT v.id, v.analysis_id, v.status, v.adopted_value_eur, v.adopted_method, v.updated_at, a.reference_catastral, a.data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id ORDER BY v.updated_at DESC LIMIT 100`)
+      : await pool.query(`SELECT v.id, v.analysis_id, v.status, v.adopted_value_eur, v.adopted_method, v.updated_at, a.reference_catastral, a.data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE a.created_by=$1 ORDER BY v.updated_at DESC LIMIT 100`, [req.session.user.id]);
+    res.json(values.rows.map(row => ({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, updatedAt: row.updated_at, municipality: row.data?.cadastralUnits?.[0]?.municipality || null })));
+  } catch (error) { next(error); }
+});
+
+app.post('/api/valuations', requireAuth, async (req, res, next) => {
+  try {
+    const analysisId = String(req.body?.analysisId || '');
+    const analysis = await getOwnedAnalysis(req, analysisId);
+    if (!analysis) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    const existing = await pool.query('SELECT id FROM valuation_cases WHERE analysis_id=$1', [analysisId]);
+    if (existing.rowCount) return res.status(409).json({ detail: 'Este análisis ya tiene una hoja de valoración.', id: existing.rows[0].id });
+    const id = randomUUID();
+    const surfaceM2 = Number(analysis.data?.parcel?.areaM2 ?? analysis.data?.property?.landSurfaceM2 ?? 0) || null;
+    await pool.query('INSERT INTO valuation_cases (id, analysis_id, created_by, data) VALUES ($1,$2,$3,$4::jsonb)', [id, analysisId, req.session.user.id, JSON.stringify({ surfaceM2, currency: 'EUR', assumptions: '' })]);
+    await audit(req, 'create', 'valuation_case', id, { analysisId });
+    res.status(201).json({ id, analysisId, surfaceM2, status: 'draft' });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/valuations/:id', requireAuth, async (req, res, next) => {
+  try {
+    const row = await getValuationCase(req, req.params.id);
+    if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
+    const comps = await pool.query('SELECT id, source, source_url AS "sourceUrl", reference, municipality, transaction_date AS "transactionDate", surface_m2 AS "surfaceM2", price_eur AS "priceEur", adjustment_pct AS "adjustmentPct", verified, notes FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [row.id]);
+    res.json({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, data: row.data, analysisData: row.analysis_data, calculations: row.calculations, comparables: comps.rows });
+  } catch (error) { next(error); }
+});
+
+app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    const row = await getValuationCase(req, req.params.id);
+    if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
+    const body = req.body || {};
+    const allowedNumeric = ['surfaceM2', 'annualRentEur', 'capitalizationRatePct', 'replacementCostEur', 'improvementsCostEur', 'depreciationPct'];
+    const data = { ...(row.data || {}) };
+    for (const key of allowedNumeric) {
+      if (body[key] === '' || body[key] == null) { delete data[key]; continue; }
+      const value = Number(body[key]);
+      if (!Number.isFinite(value) || value < 0 || (key === 'depreciationPct' && value > 100) || (key === 'capitalizationRatePct' && value > 100)) return res.status(422).json({ detail: `El campo ${key} no contiene un valor válido.` });
+      data[key] = value;
+    }
+    data.assumptions = String(body.assumptions || '').slice(0, 10000);
+    data.cultivationNotes = String(body.cultivationNotes || '').slice(0, 10000);
+    data.improvementsDescription = String(body.improvementsDescription || '').slice(0, 10000);
+    data.reservesNotes = String(body.reservesNotes || '').slice(0, 10000);
+    const comparables = Array.isArray(body.comparables) ? body.comparables : [];
+    if (comparables.length > 100) return res.status(422).json({ detail: 'Máximo 100 comparables por hoja.' });
+    for (const item of comparables) {
+      if (!String(item.source || '').trim() || (item.transactionDate && !/^\d{4}-\d{2}-\d{2}$/.test(String(item.transactionDate))) || !Number.isFinite(Number(item.surfaceM2)) || Number(item.surfaceM2) <= 0 || !Number.isFinite(Number(item.priceEur)) || Number(item.priceEur) <= 0) return res.status(422).json({ detail: 'Cada comparable requiere fuente, superficie y precio positivos.' });
+      const adj = Number(item.adjustmentPct ?? 0);
+      if (!Number.isFinite(adj) || adj < -100 || adj > 500) return res.status(422).json({ detail: 'El ajuste del comparable debe estar entre -100 % y 500 %.' });
+    }
+    const calculations = calculateValuation({ ...data, comparables });
+    const adoptedValue = body.adoptedValueEur === '' || body.adoptedValueEur == null ? null : Number(body.adoptedValueEur);
+    if (adoptedValue !== null && (!Number.isFinite(adoptedValue) || adoptedValue <= 0)) return res.status(422).json({ detail: 'El valor adoptado debe ser un importe positivo o quedar vacío.' });
+    const adoptedMethod = adoptedValue === null ? null : String(body.adoptedMethod || '').slice(0, 80) || 'Conciliación profesional';
+    const status = ['draft', 'review'].includes(body.status) ? body.status : 'draft';
+    await client.query('BEGIN');
+    await client.query('UPDATE valuation_cases SET data=$2::jsonb, calculations=$3::jsonb, adopted_value_eur=$4, adopted_method=$5, status=$6, updated_at=NOW() WHERE id=$1', [row.id, JSON.stringify(data), JSON.stringify(calculations), adoptedValue, adoptedMethod, status]);
+    await client.query('DELETE FROM valuation_comparables WHERE valuation_id=$1', [row.id]);
+    for (const item of comparables) {
+      await client.query(`INSERT INTO valuation_comparables (id, valuation_id, source, source_url, reference, municipality, transaction_date, surface_m2, price_eur, adjustment_pct, verified, notes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [randomUUID(), row.id, String(item.source).trim().slice(0,300), item.sourceUrl ? String(item.sourceUrl).slice(0,2000) : null, item.reference ? String(item.reference).slice(0,100) : null, item.municipality ? String(item.municipality).slice(0,160) : null, item.transactionDate || null, Number(item.surfaceM2), Number(item.priceEur), Number(item.adjustmentPct || 0), item.verified === true, item.notes ? String(item.notes).slice(0,2000) : null]);
+    }
+    await client.query('COMMIT');
+    await audit(req, 'update', 'valuation_case', row.id, { status, comparableCount: comparables.length, adoptedValueEur: adoptedValue });
+    res.json({ id: row.id, status, data, calculations, adoptedValueEur: adoptedValue, adoptedMethod });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(error);
+  } finally { client.release(); }
+});
+
+
+app.get('/api/valuations/:id/report.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const row = await getValuationCase(req, req.params.id);
+    if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
+    const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [row.id]);
+    const pdf = await buildValuationPdf(row, comps.rows);
+    await audit(req, 'generate_pdf', 'valuation_case', row.id, { byteLength: pdf.length });
+    const fileName = `valoracion-${row.parcel_reference}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
     res.setHeader('Content-Length', String(pdf.length));

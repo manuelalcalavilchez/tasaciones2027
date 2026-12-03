@@ -44,6 +44,17 @@
         </form>
       </section>
 
+      <section class="panel batch-import-panel">
+        <form id="batch-form">
+          <h2>Importación por lotes</h2>
+          <p class="muted">Pega hasta 20 referencias catastrales, separadas por líneas, espacios, comas o punto y coma. Las consultas se ejecutan con concurrencia limitada y se guarda cada resultado individualmente.</p>
+          <label for="batch-file">Cargar archivo CSV o TXT</label><input id="batch-file" type="file" accept=".csv,.txt,text/csv,text/plain"><label for="batch-references">Referencias catastrales</label>
+          <textarea id="batch-references" rows="4" maxlength="1000" placeholder="2749704YJ0624N0001DI&#10;Otra referencia catastral…"></textarea>
+          <div class="form-actions"><button class="button primary" id="batch-button" type="submit">Procesar lote</button><span id="batch-status" class="muted" role="status" aria-live="polite"></span></div>
+          <div id="batch-results" class="table-scroll" hidden></div>
+        </form>
+      </section>
+
       <section id="analysis-result" class="analysis-result" hidden>
         <div class="result-heading">
           <div><p class="eyebrow">RESULTADO DE CONSULTA</p><h2 id="result-reference">—</h2><p id="result-location" class="muted"></p></div>
