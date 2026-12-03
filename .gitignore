@@ -1,6 +1,8 @@
 .env
 .env.*
 !.env.example
+node_modules/
+npm-debug.log*
 __pycache__/
 *.py[cod]
 .venv/
@@ -9,4 +11,6 @@ venv/
 .coverage
 .DS_Store
 *.log
+*.dump
+*.tar.gz
 backups/
