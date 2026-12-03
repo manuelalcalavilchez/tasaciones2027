@@ -31,7 +31,7 @@ El repositorio es público; no requiere credenciales de GitHub para clonar. El d
 
 ## Estado y límites
 
-Esta versión es un scaffold: incluye interfaz, documentación de diseño, API de salud y resumen vacío. Todavía no incorpora autenticación real, gestión persistente de expedientes, motor de cálculo económico ni generación final de informes. No debe utilizarse para emitir tasaciones profesionales ni atribuirse homologación oficial. No se inventarán comparables ni precios de compraventa.
+Esta versión incorpora autenticación real y control de sesión, además de interfaz, documentación de diseño, API de salud y resumen vacío. La gestión persistente de expedientes, el motor de cálculo económico y la generación final de informes siguen pendientes. No debe utilizarse para emitir tasaciones profesionales ni atribuirse homologación oficial. No se inventarán comparables ni precios de compraventa.
 
 ## Seguridad
 
@@ -39,4 +39,8 @@ Esta versión es un scaffold: incluye interfaz, documentación de diseño, API d
 - PostgreSQL y FastAPI permanecen en la red privada del servicio Compose.
 - Publicar únicamente el servicio web a través del dominio TLS de EasyPanel.
 - Configurar copias de seguridad del volumen antes de almacenar expedientes reales.
-- El acceso privado actual es una maqueta visual: no hay autenticación implementada.
+- El área `/app/` requiere sesión autenticada. Las contraseñas se almacenan con PBKDF2-HMAC-SHA256 y las sesiones se guardan en base de datos como hashes de tokens aleatorios; la cookie es HttpOnly, Secure y SameSite Strict.
+- Para crear el primer administrador, define temporalmente `ADMIN_EMAIL` y `ADMIN_PASSWORD` en las variables de entorno de EasyPanel. La contraseña inicial debe tener al menos 14 caracteres. En el primer arranque, si no hay usuarios, se crea el administrador. Retira `ADMIN_PASSWORD` del entorno después de confirmar el alta.
+- Los administradores pueden consultar y crear cuentas mediante `GET/POST /api/admin/users`; la creación requiere rol `admin` y contraseña de al menos 14 caracteres.
+- Las sesiones duran 12 horas y se limitan a cinco intentos de acceso por correo e IP cada 15 minutos.
+- No subir `.env`, contraseñas, tokens ni datos reales al repositorio.
