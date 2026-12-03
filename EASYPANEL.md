@@ -40,13 +40,13 @@ Ruta de compilación: `/`
 
 **No usar `easypanel/bbdd/app:latest` como imagen de la API.** Esa imagen genérica no contiene las dependencias de este proyecto y provoca `ERR_MODULE_NOT_FOUND` (por ejemplo, `express-session`).
 
-La API debe estar conectada a la red overlay `easypanel-bbdd` con el alias de red `tasaciones2027-api`. El frontend también debe estar conectado a esa red. No basta con que ambos servicios estén en la red general `easypanel`.
+La API debe estar conectada a la red overlay `easypanel-bbdd` con el alias de red `tasaciones2027-api`. El frontend y PostgreSQL también deben estar conectados a esa red. No basta con que los servicios estén en la red general `easypanel`.
 
 Variables de entorno de la API:
 
 - `NODE_ENV=production`
 - `PORT=3001`
-- `DATABASE_HOST=bbdd_db`
+- `DATABASE_HOST=bbdd-db` (alias DNS real de PostgreSQL en `easypanel-bbdd`)
 - `DATABASE_PORT=5432`
 - `DATABASE_NAME=tasaciones2027`
 - `DATABASE_USER=tasaciones_app`
@@ -62,6 +62,7 @@ Montar únicamente los tres ficheros de secretos indicados, en solo lectura. El 
 - Base lógica: `tasaciones2027`
 - Usuario: `tasaciones_app`
 - Motor: PostgreSQL del servicio `bbdd_db`
+- Alias DNS en la red `easypanel-bbdd`: `bbdd-db`
 - Persistencia física: `/etc/easypanel/projects/bbdd/db/data`, montada en `/var/lib/postgresql/data` dentro del servicio PostgreSQL.
 
 No recrear la base de datos ni cambiar su volumen durante la reparación. Los expedientes, usuarios, sesiones y auditoría se guardan en la base lógica independiente.
