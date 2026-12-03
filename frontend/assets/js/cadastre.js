@@ -14,6 +14,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentArea = null;
   let currentPlace = null;
   let currentAnalysisId = null;
+  let currentLotId = null;
+  const selectedAnalysisIds = new Set();
 
   const number = (value) => value == null ? '—' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(Number(value));
   const esc = (value) => String(value ?? '—').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
@@ -228,6 +230,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function renderAnalysis(payload) {
+    currentLotId = null;
+    document.querySelector('#lot-result').hidden = true;
     const data = payload.data || payload;
     currentAnalysisId = payload.id || null;
     const units = Array.isArray(data.cadastralUnits) ? data.cadastralUnits : [];
@@ -267,14 +271,37 @@ document.addEventListener('DOMContentLoaded', () => {
     result.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  function updateLotSelection() {
+    const count = selectedAnalysisIds.size;
+    const label = document.querySelector('#lot-selection-count');
+    const button = document.querySelector('#create-lot-button');
+    if (label) label.textContent = `${count} análisis seleccionados · selecciona al menos 2`;
+    if (button) button.disabled = count < 2;
+  }
+
   async function loadRecent() {
     const body = document.querySelector('#recent-analyses');
     try {
       const response = await fetch('/api/cadastre/analyses', { credentials: 'same-origin' });
       if (!response.ok) throw new Error('No se pudo cargar el historial.');
       const rows = await response.json();
-      body.innerHTML = rows.length ? rows.map((row) => `<tr><td><strong>${esc(row.referenceCatastral)}</strong></td><td>${esc([row.municipality, row.province].filter(Boolean).join(' · '))}</td><td>${row.areaM2 == null ? '—' : `${number(row.areaM2)} m²`}</td><td>${new Date(row.createdAt).toLocaleDateString('es-ES')}</td><td><button class="button small-button" type="button" data-open-analysis="${esc(row.id)}">Abrir</button></td></tr>`).join('') : '<tr><td colspan="5">Todavía no hay análisis guardados.</td></tr>';
-    } catch (error) { body.innerHTML = `<tr><td colspan="5">${esc(error.message)}</td></tr>`; }
+      rows.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      const groups = new Map();
+      for (const row of rows) {
+        const key = row.parcelReference || row.referenceCatastral;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+      }
+      const ordered = [...groups.values()].flat();
+      body.innerHTML = ordered.length ? ordered.map((row) => {
+        const group = groups.get(row.parcelReference || row.referenceCatastral);
+        const position = group.findIndex(item => item.id === row.id);
+        const isRepeat = position > 0;
+        const stamp = new Date(row.createdAt).toLocaleString('es-ES');
+        return `<tr class="${isRepeat ? 'analysis-repeat-row' : 'analysis-group-row'}"><td><input type="checkbox" aria-label="Seleccionar análisis ${esc(row.referenceCatastral)}" data-select-analysis="${esc(row.id)}" ${selectedAnalysisIds.has(row.id) ? 'checked' : ''}></td><td><strong>${isRepeat ? '↳ ' : ''}${esc(row.referenceCatastral)}</strong><small class="muted">${isRepeat ? `Repetición ${position + 1} del mismo elemento` : group.length > 1 ? `${group.length} análisis de esta parcela` : 'Análisis'}</small></td><td>${esc([row.municipality, row.province].filter(Boolean).join(' · '))}</td><td>${row.areaM2 == null ? '—' : `${number(row.areaM2)} m²`}</td><td>${stamp}</td><td><button class="button small-button" type="button" data-open-analysis="${esc(row.id)}">Abrir</button></td></tr>`;
+      }).join('') : '<tr><td colspan="6">Todavía no hay análisis guardados.</td></tr>';
+      updateLotSelection();
+    } catch (error) { body.innerHTML = `<tr><td colspan="6">${esc(error.message)}</td></tr>`; }
   }
 
   document.querySelector('#analyse-territory')?.addEventListener('click',async()=>{
@@ -349,7 +376,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const batchStatus = document.querySelector('#batch-status');
     const batchResults = document.querySelector('#batch-results');
     const batchInput = document.querySelector('#batch-references');
-    const references = [...new Set(batchInput.value.split(/[\s,;]+/).map(value => value.trim().toUpperCase()).filter(Boolean))];
+    const references = batchInput.value.split(/[\s,;]+/).map(value => value.trim().toUpperCase()).filter(Boolean);
     batchResults.hidden = true;
     if (!references.length) {
       batchStatus.textContent = 'Escribe o carga al menos una referencia catastral antes de procesar el lote.';
@@ -358,7 +385,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     if (references.length > 20) {
-      batchStatus.textContent = `Has introducido ${references.length} referencias distintas. El máximo es 20 por lote; divide el archivo en varios lotes.`;
+      batchStatus.textContent = `Has introducido ${references.length} entradas. El máximo es 20 por lote; las referencias repetidas también se guardarán como análisis independientes.`;
       batchStatus.className = 'muted error';
       batchInput.focus();
       return;
@@ -373,10 +400,11 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'No se pudo procesar el lote.');
-      batchStatus.textContent = `${data.created} creados · ${data.duplicates} duplicados · ${data.errors} errores · ${data.total} referencias`;
+      batchStatus.textContent = `${data.created} análisis guardados · ${data.repeatedInputs || 0} referencias repetidas conservadas · ${data.errors} errores · ${data.total} entradas`;
       batchResults.hidden = false;
-      batchResults.innerHTML = `<table class="data-table"><thead><tr><th>Referencia</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody>${data.results.map(item => `<tr><td>${esc(item.reference)}</td><td>${esc(item.status)}</td><td>${esc(item.municipality || item.detail || item.analysisId || '—')}</td></tr>`).join('')}</tbody></table>`;
+      batchResults.innerHTML = `<table class="data-table"><thead><tr><th>Referencia</th><th>Resultado</th><th>Detalle</th><th></th></tr></thead><tbody>${data.results.map(item => `<tr><td>${esc(item.reference)}</td><td>${esc(item.status)}</td><td>${esc(item.municipality || item.detail || item.analysisId || '—')}</td><td>${item.analysisId ? `<button class="button small-button" type="button" data-open-analysis="${esc(item.analysisId)}">Abrir</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
       await loadRecent();
+      await loadLots();
     } catch (error) {
       batchStatus.textContent = error.message;
       batchStatus.className = 'muted error';
@@ -384,7 +412,116 @@ document.addEventListener('DOMContentLoaded', () => {
     finally { batchButton.disabled = false; }
   });
 
-  document.querySelector('#recent-analyses').addEventListener('click', async (event) => {
+  async function loadLots() {
+    const body = document.querySelector('#saved-lots');
+    if (!body) return;
+    try {
+      const response = await fetch('/api/cadastre/lots', { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('No se pudieron cargar los lotes.');
+      const lots = await response.json();
+      body.innerHTML = lots.length ? lots.map(lot => `<tr><td><strong>${esc(lot.name)}</strong></td><td>${lot.type === 'sigpac' ? 'SIGPAC' : 'Catastral'}</td><td>${number(lot.memberCount)}</td><td>${lot.areaM2 == null ? '—' : `${number(lot.areaM2)} m²`}</td><td>${new Date(lot.createdAt).toLocaleString('es-ES')}</td><td><button class="button small-button" type="button" data-open-lot="${esc(lot.id)}">Abrir</button></td></tr>`).join('') : '<tr><td colspan="6">Todavía no hay lotes creados.</td></tr>';
+    } catch (error) { body.innerHTML = `<tr><td colspan="6">${esc(error.message)}</td></tr>`; }
+  }
+
+  function renderLot(lot) {
+    currentLotId = lot.id;
+    currentAnalysisId = null;
+    const panel = document.querySelector('#lot-result');
+    panel.hidden = false;
+    document.querySelector('#lot-result-name').textContent = lot.name;
+    const unit = lot.type === 'sigpac' ? 'recintos SIGPAC' : 'parcelas catastrales';
+    document.querySelector('#lot-result-description').textContent = `${unit} · ${lot.memberCount || lot.memberAnalysisIds?.length || 0} análisis de origen · geometrías unificadas`;
+    document.querySelector('#lot-result-area').textContent = number(lot.areaM2);
+    document.querySelector('#lot-result-members').textContent = lot.memberCount || lot.memberAnalysisIds?.length || 0;
+    document.querySelector('#lot-result-geometry').textContent = lot.geometry?.type || 'No disponible';
+    const membersHost = document.querySelector('#lot-members-summary');
+    if (lot.type === 'sigpac' && lot.data?.recintos?.length) {
+      membersHost.innerHTML = `<h3>Recintos incluidos en el lote</h3><div class="table-scroll"><table class="data-table"><thead><tr><th>Referencia SIGPAC</th><th>Uso</th><th>Superficie oficial</th><th>Pendiente</th><th>Altitud</th></tr></thead><tbody>${lot.data.recintos.map(item => `<tr><td>${esc(item.sigpacReference || item.id || '—')}</td><td>${esc(item.useCode || '—')}</td><td>${item.areaM2 == null ? '—' : `${number(item.areaM2)} m²`}</td><td>${item.slopePermille == null ? '—' : `${number(item.slopePermille)} ‰`}</td><td>${item.altitudeM == null ? '—' : `${number(item.altitudeM)} m`}</td></tr>`).join('')}</tbody></table></div>`;
+    } else {
+      membersHost.innerHTML = `<h3>Referencias catastrales incluidas</h3><p class="muted">${(lot.data?.sourceReferences || []).map(esc).join(' · ') || 'No hay referencias disponibles.'}</p>`;
+    }
+    if (lot.data?.warnings?.length) membersHost.innerHTML += lot.data.warnings.map(warning => `<p class="notice">${esc(warning)}</p>`).join('');
+    document.querySelector('#lot-territorial-status').textContent = lot.territorial?.queriedAt ? `Análisis territorial guardado: ${new Date(lot.territorial.queriedAt).toLocaleString('es-ES')}` : 'El lote está listo para analizarse como una única unidad.';
+    if (lot.territorial) {
+      renderTerritorial(lot.territorial);
+      const sourceSummary = document.querySelector('#territorial-summary');
+      const lotSummary = document.querySelector('#lot-territorial-summary');
+      lotSummary.innerHTML = sourceSummary.innerHTML;
+      lotSummary.hidden = false;
+    } else {
+      document.querySelector('#lot-territorial-summary').hidden = true;
+    }
+    result.hidden = false;
+    document.querySelector('#result-reference').textContent = lot.name;
+    document.querySelector('#result-area').textContent = number(lot.areaM2);
+    createMap(lot.geometry, lot.name, lot.areaM2, `${lot.memberCount || lot.memberAnalysisIds?.length || 0} elementos agrupados`, null);
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  document.querySelector('#recent-analyses').addEventListener('change', event => {
+    const checkbox = event.target.closest('[data-select-analysis]');
+    if (!checkbox) return;
+    if (checkbox.checked) selectedAnalysisIds.add(checkbox.dataset.selectAnalysis);
+    else selectedAnalysisIds.delete(checkbox.dataset.selectAnalysis);
+    updateLotSelection();
+  });
+
+  document.querySelector('#create-lot-button')?.addEventListener('click', async () => {
+    const button = document.querySelector('#create-lot-button');
+    const status = document.querySelector('#lot-status');
+    const name = document.querySelector('#lot-name').value.trim();
+    const type = document.querySelector('#lot-type').value;
+    if (!name) { status.textContent = 'Escribe un nombre para el lote.'; return; }
+    if (selectedAnalysisIds.size < 2) { status.textContent = 'Selecciona al menos dos análisis.'; return; }
+    button.disabled = true;
+    status.textContent = type === 'sigpac' ? 'Recuperando y uniendo los recintos SIGPAC seleccionados…' : 'Uniendo las geometrías catastrales seleccionadas…';
+    try {
+      const response = await fetch('/api/cadastre/lots', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type, name, analysisIds: [...selectedAnalysisIds] }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'No se pudo crear el lote.');
+      status.textContent = `Lote creado: ${number(data.areaM2)} m² de superficie geométrica unificada.`;
+      selectedAnalysisIds.clear();
+      await loadRecent();
+      await loadLots();
+      renderLot(data);
+    } catch (error) { status.textContent = error.message; status.className = 'analysis-status error'; }
+    finally { button.disabled = selectedAnalysisIds.size < 2; }
+  });
+
+  document.querySelector('#saved-lots')?.addEventListener('click', async event => {
+    const button = event.target.closest('[data-open-lot]');
+    if (!button) return;
+    button.disabled = true;
+    try {
+      const response = await fetch(`/api/cadastre/lots/${encodeURIComponent(button.dataset.openLot)}`, { credentials: 'same-origin' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'No se pudo abrir el lote.');
+      renderLot(data);
+    } catch (error) { document.querySelector('#lot-status').textContent = error.message; }
+    finally { button.disabled = false; }
+  });
+
+  document.querySelector('#analyse-lot-territory')?.addEventListener('click', async () => {
+    if (!currentLotId) return;
+    const button = document.querySelector('#analyse-lot-territory');
+    const status = document.querySelector('#lot-territorial-status');
+    button.disabled = true;
+    status.textContent = 'Analizando el relieve y las afecciones sobre toda la geometría del lote…';
+    try {
+      const response = await fetch(`/api/cadastre/lots/${encodeURIComponent(currentLotId)}/territorial`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'No se pudo analizar el lote.');
+      renderTerritorial(data);
+      const sourceSummary = document.querySelector('#territorial-summary');
+      const lotSummary = document.querySelector('#lot-territorial-summary');
+      lotSummary.innerHTML = sourceSummary.innerHTML;
+      lotSummary.hidden = false;
+      status.textContent = 'Análisis territorial del lote completo guardado.';
+    } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; }
+  });
+
+  document.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-open-analysis]');
     if (!button) return;
     button.disabled = true;
@@ -398,4 +535,5 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   loadRecent();
+  loadLots();
 });

@@ -48,6 +48,7 @@ function normalizeRecinto(feature) {
     pastureEligibilityPct: numberOrNull(firstValue(p, ['subvencionabilidad'])),
     incidents: firstValue(p, ['incidencias']),
     regionCode: firstValue(p, ['region']),
+    geometry: feature.geometry || null,
   };
 }
 
