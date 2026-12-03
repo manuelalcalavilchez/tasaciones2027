@@ -535,6 +535,7 @@ document.addEventListener('DOMContentLoaded', () => {
     reportWindow.document.open();
     reportWindow.document.write(`<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
 <title>Informe · ${esc(title)}</title>
 <style>
 @page{size:A4;margin:16mm}
