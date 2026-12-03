@@ -381,6 +381,11 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   const batchForm = document.querySelector('#batch-form');
+  const batchMode = document.querySelector('#batch-mode');
+  const batchLotNameWrap = document.querySelector('#batch-lot-name-wrap');
+  batchMode?.addEventListener('change', () => {
+    if (batchLotNameWrap) batchLotNameWrap.hidden = batchMode.value === 'individual';
+  });
   batchForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const batchButton = document.querySelector('#batch-button');
@@ -401,6 +406,14 @@ document.addEventListener('DOMContentLoaded', () => {
       batchInput.focus();
       return;
     }
+    const selectedMode = batchMode?.value || 'individual';
+    const requestedLotName = document.querySelector('#batch-lot-name')?.value.trim();
+    if (selectedMode !== 'individual' && !requestedLotName) {
+      batchStatus.textContent = 'Indica un nombre para el lote conjunto antes de procesar las referencias.';
+      batchStatus.className = 'analysis-status error';
+      document.querySelector('#batch-lot-name')?.focus();
+      return;
+    }
     batchButton.disabled = true;
     batchStatus.className = 'muted';
     batchStatus.textContent = `Procesando ${references.length} referencias (máximo 2 consultas simultáneas)…`;
@@ -414,11 +427,31 @@ document.addEventListener('DOMContentLoaded', () => {
       batchStatus.textContent = `${data.created} análisis guardados · ${data.repeatedInputs || 0} referencias repetidas conservadas · ${data.errors} errores · ${data.total} entradas`;
       batchResults.hidden = false;
       batchResults.innerHTML = `<table class="data-table"><thead><tr><th>Referencia</th><th>Resultado</th><th>Detalle</th><th></th></tr></thead><tbody>${data.results.map(item => `<tr><td>${esc(item.reference)}</td><td>${esc(item.status)}</td><td>${esc(item.municipality || item.detail || item.analysisId || '—')}</td><td>${item.analysisId ? `<button class="button small-button" type="button" data-open-analysis="${esc(item.analysisId)}">Abrir</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
+      const mode = batchMode?.value || 'individual';
+      if (mode !== 'individual') {
+        const analysisIds = data.results.filter(item => item.analysisId).map(item => item.analysisId);
+        if (analysisIds.length < 2) {
+          batchStatus.textContent += ' · No se ha creado el lote conjunto: hacen falta al menos 2 análisis correctos. Los análisis individuales sí se han guardado.';
+          batchStatus.className = 'analysis-status error';
+        } else {
+          const lotName = requestedLotName;
+          batchStatus.textContent += ' · Uniendo geometrías del lote…';
+          const lotResponse = await fetch('/api/cadastre/lots', {
+            method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: mode, name: lotName, analysisIds }),
+          });
+          const lot = await lotResponse.json().catch(() => ({}));
+          if (!lotResponse.ok) throw new Error(`Se guardaron ${data.created} análisis individuales, pero no se pudo crear el lote conjunto: ${lot.detail || 'error desconocido'}`);
+          batchStatus.textContent += ` · Lote «${lot.name}» creado: ${number(lot.areaM2)} m² unificados, ${lot.memberCount} análisis de origen.`;
+          batchStatus.className = 'analysis-status success';
+          if (typeof renderLot === 'function') renderLot(lot);
+        }
+      }
       await loadRecent();
       await loadLots();
     } catch (error) {
       batchStatus.textContent = error.message;
-      batchStatus.className = 'muted error';
+      batchStatus.className = 'analysis-status error';
     }
     finally { batchButton.disabled = false; }
   });
