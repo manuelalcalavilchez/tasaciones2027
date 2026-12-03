@@ -1,46 +1,55 @@
-# Tasaciones 2027
+# Plataforma de análisis territorial y valoración
 
-Plataforma independiente de análisis territorial y valoración. Frontend HTML5/CSS3/JavaScript nativo, API Python/FastAPI y PostgreSQL + PostGIS.
+Producto independiente, sin denominación comercial definitiva. Su flujo central parte de una referencia catastral, reúne datos oficiales no protegidos, recupera la geometría INSPIRE, incorpora contexto cartográfico y genera un dossier técnico PDF con trazabilidad de fuentes.
 
-## Despliegue en EasyPanel desde GitHub
+## Flujo operativo disponible
 
-Este repositorio está preparado para desplegarse como un **Compose service** de EasyPanel:
+1. El usuario autenticado introduce una referencia catastral de 14, 18 o 20 caracteres.
+2. La API consulta el servicio oficial de datos catastrales no protegidos (`Consulta_DNPRC`) y la cartografía INSPIRE (`GetParcel`).
+3. Normaliza la localización, naturaleza, usos, superficies, unidades constructivas y subparcelas que devuelva el Catastro.
+4. Conserva la geometría parcelaria como GeoJSON y registra fuente, servicio y fecha de consulta.
+5. Genera un dossier PDF con identificación, datos descriptivos, tablas, geometría y ortofotografía PNOA cuando el WMS está disponible.
 
-1. Crear el proyecto EasyPanel `tasaciones2027`.
-2. Dentro del proyecto, crear un servicio de tipo **Compose**.
-3. En Source seleccionar **Git** y configurar:
-   - Repository URL: `https://github.com/manuelalcalavilchez/tasaciones2027.git`
-   - Branch: `main`
-   - Build Path: `/`
-   - Docker Compose File: `docker-compose.yml`
-4. En Environment definir `POSTGRES_DB=tasaciones`, `POSTGRES_USER=tasaciones_app`, una contraseña larga y aleatoria en `POSTGRES_PASSWORD`, y `APP_ENV=production`. Habilitar la creación del archivo `.env`.
-5. Desplegar el servicio.
-6. En Domains del servicio Compose, añadir el dominio y dirigirlo al servicio interno `web`, puerto `80`, HTTPS.
-7. No añadir dominios ni puertos públicos al servicio `db` o `api`. La API se consume a través del proxy Nginx en `/api`.
+El PDF es un dossier informativo catastral-territorial, no una certificación catastral ni una tasación homologada. Los servicios públicos consultados no incluyen titularidad ni valor de mercado. El motor económico se implementará separadamente y no inventará comparables ni precios.
 
-El repositorio es público; no requiere credenciales de GitHub para clonar. El despliegue siempre debe partir de la rama `main` de GitHub.
+## Arquitectura desplegada
 
-## Arquitectura
+- `frontend/`: web pública y área privada HTML/CSS/JavaScript servida por Nginx.
+- `backend-api/`: API Node.js/Express, autenticación de sesión PostgreSQL, consulta Catastro/INSPIRE, persistencia de análisis y generación PDF con PDFKit.
+- `backend/`: prototipo anterior de API FastAPI; no forma parte del contenedor API desplegado actualmente.
+- `database/`: esquema idempotente y documentación de migraciones.
+- `valuation-engine/`: módulos reservados para comparación, rentas, coste, ajustes y conciliación.
+- `documentation/`: arquitectura, fuentes, metodología, algoritmos y validación.
 
-- `frontend/`: web pública, documentación y vistas iniciales.
-- `backend/`: API FastAPI.
-- `valuation-engine/`: módulos previstos de comparación, rentas, coste, ajustes y conciliación.
-- `database/`: documentación de migraciones.
-- `documentation/`: arquitectura, metodología, fuentes, algoritmos y validación.
-- `infrastructure/`: proxy inverso Nginx.
+La base de datos actual es PostgreSQL. Las geometrías se guardan en GeoJSON JSONB para no exigir una migración destructiva del servicio existente. La adopción de PostGIS se planificará como migración separada, con copia de seguridad y pruebas.
 
-## Estado y límites
+## Desarrollo y despliegue
 
-Esta versión incorpora autenticación real y control de sesión, además de interfaz, documentación de diseño, API de salud y resumen vacío. La gestión persistente de expedientes, el motor de cálculo económico y la generación final de informes siguen pendientes. No debe utilizarse para emitir tasaciones profesionales ni atribuirse homologación oficial. No se inventarán comparables ni precios de compraventa.
+El repositorio GitHub es la fuente de verdad. Los cambios se realizan y validan en `main`; EasyPanel construye y despliega desde GitHub.
 
-## Seguridad
+- Repositorio: `https://github.com/manuelalcalavilchez/tasaciones2027`
+- Rama: `main`
+- Frontend: Dockerfile `frontend/Dockerfile`
+- API: Dockerfile `Dockerfile.api`, contexto `/`
+- Servicio API: puerto interno `3001`
+- API pública: rutas `/api/*` a través del proxy Nginx; no publicar el puerto del backend.
 
-- No subir `.env`, contraseñas, tokens ni datos reales al repositorio.
-- PostgreSQL y FastAPI permanecen en la red privada del servicio Compose.
-- Publicar únicamente el servicio web a través del dominio TLS de EasyPanel.
-- Configurar copias de seguridad del volumen antes de almacenar expedientes reales.
-- El área `/app/` requiere sesión autenticada. Las contraseñas se almacenan con PBKDF2-HMAC-SHA256 y las sesiones se guardan en base de datos como hashes de tokens aleatorios; la cookie es HttpOnly, Secure y SameSite Strict.
-- Para crear el primer administrador, define temporalmente `ADMIN_EMAIL` y `ADMIN_PASSWORD` en las variables de entorno de EasyPanel. La contraseña inicial debe tener al menos 14 caracteres. En el primer arranque, si no hay usuarios, se crea el administrador. Retira `ADMIN_PASSWORD` del entorno después de confirmar el alta.
-- Los administradores pueden consultar y crear cuentas mediante `GET/POST /api/admin/users`; la creación requiere rol `admin` y contraseña de al menos 14 caracteres.
-- Las sesiones duran 12 horas y se limitan a cinco intentos de acceso por correo e IP cada 15 minutos.
-- No subir `.env`, contraseñas, tokens ni datos reales al repositorio.
+Para un despliegue Compose autónomo, consultar `docker-compose.yml` y `.env.example`. No copiar secretos de producción al repositorio.
+
+## Endpoints principales
+
+- `GET /api/health`
+- `GET /api/cadastre/lookup/:reference` — consulta sin persistir.
+- `POST /api/cadastre/analyses` — consulta y guarda un análisis.
+- `GET /api/cadastre/analyses` — historial del usuario (administración: todos).
+- `GET /api/cadastre/analyses/:id` — detalle.
+- `GET /api/cadastre/analyses/:id/report.pdf` — genera y registra el dossier PDF.
+
+## Seguridad y datos
+
+- El área `/app/` y los endpoints de negocio requieren sesión autenticada.
+- Las contraseñas se almacenan con bcrypt; las sesiones se guardan en PostgreSQL.
+- La API usa consultas parametrizadas y limita la consulta a datos catastrales no protegidos.
+- No subir `.env`, contraseñas, tokens, claves API ni datos personales al repositorio.
+- Realizar copias de seguridad de PostgreSQL antes de migraciones.
+- La información de cada análisis conserva la fuente consultada y la fecha de recuperación.

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Análisis catastral | Análisis territorial</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/">ANÁLISIS TERRITORIAL</a>
+      <a class="item" href="/app/dashboard.html">Resumen</a>
+      <a class="item active" href="/app/analisis-catastral.html">Análisis catastral</a>
+      <a class="item" href="/app/expedientes.html">Expedientes</a>
+      <a class="item" href="/app/parcelas.html">Parcelas</a>
+      <a class="item" href="/app/valoraciones.html">Valoraciones</a>
+      <a class="item" href="/app/informes.html">Informes</a>
+      <a class="item" href="/">Web pública ↗</a>
+    </aside>
+    <main class="app-main">
+      <div class="app-top">
+        <div>
+          <p class="eyebrow">IDENTIFICACIÓN · DATOS OFICIALES · CARTOGRAFÍA</p>
+          <h1>Análisis catastral</h1>
+          <p class="muted">Introduce una referencia para recuperar los datos no protegidos, la geometría parcelaria y preparar un dossier técnico.</p>
+        </div>
+        <div class="app-user">
+          <span class="muted" data-user-email></span>
+          <button class="button" type="button" data-logout-button>Cerrar sesión</button>
+        </div>
+      </div>
+
+      <section class="panel cadastral-search">
+        <form id="cadastral-form">
+          <label for="cadastral-reference">Referencia catastral</label>
+          <div class="cadastral-search-row">
+            <input id="cadastral-reference" name="referenceCatastral" type="text" inputmode="text" maxlength="20" minlength="14" placeholder="Ej. 2749704YJ0624N0001DI" autocomplete="off" required>
+            <button class="button primary" type="submit" id="analyse-button">Analizar parcela</button>
+          </div>
+          <p class="muted">Admite referencias de parcela de 14 caracteres e inmuebles de 18 o 20 caracteres. La consulta utiliza servicios oficiales de acceso a datos no protegidos.</p>
+          <p id="analysis-status" class="analysis-status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section id="analysis-result" class="analysis-result" hidden>
+        <div class="result-heading">
+          <div><p class="eyebrow">RESULTADO DE CONSULTA</p><h2 id="result-reference">—</h2><p id="result-location" class="muted"></p></div>
+          <a id="pdf-link" class="button primary" href="#" target="_blank" rel="noopener">Generar dossier PDF</a>
+        </div>
+        <div class="stat-grid cadastral-stats">
+          <div class="stat">Superficie de parcela<strong id="result-area">—</strong><span>m² · dato catastral</span></div>
+          <div class="stat">Bienes asociados<strong id="result-units">—</strong><span>Unidades catastrales</span></div>
+          <div class="stat">Construcciones<strong id="result-buildings">—</strong><span>Unidades constructivas</span></div>
+          <div class="stat">Subparcelas<strong id="result-subparcels">—</strong><span>Cultivos y aprovechamientos</span></div>
+        </div>
+        <div class="analysis-columns">
+          <section class="panel"><h2>Identificación y finca</h2><dl id="property-details" class="detail-list"></dl></section>
+          <section class="panel"><h2>Fuentes consultadas</h2><div id="source-list" class="source-list"></div></section>
+        </div>
+        <section class="panel"><h2>Unidades constructivas</h2><div class="table-scroll"><table class="data-table"><thead><tr><th>Uso</th><th>Tipología</th><th>Superficie</th></tr></thead><tbody id="construction-rows"></tbody></table></div></section>
+        <section class="panel"><h2>Subparcelas y cultivos</h2><div class="table-scroll"><table class="data-table"><thead><tr><th>Código</th><th>Clase / cultivo</th><th>Intensidad</th><th>Superficie</th></tr></thead><tbody id="subparcel-rows"></tbody></table></div></section>
+        <p id="analysis-warnings" class="notice" hidden></p>
+      </section>
+
+      <section class="panel previous-analyses">
+        <h2>Análisis recientes</h2>
+        <p class="muted">Historial de consultas realizadas desde tu cuenta.</p>
+        <div class="table-scroll"><table class="data-table"><thead><tr><th>Referencia</th><th>Municipio</th><th>Superficie</th><th>Fecha</th><th></th></tr></thead><tbody id="recent-analyses"><tr><td colspan="5">Cargando…</td></tr></tbody></table></div>
+      </section>
+    </main>
+  </div>
+  <script src="/assets/js/app.js"></script>
+  <script src="/assets/js/cadastre.js"></script>
+</body>
+</html>

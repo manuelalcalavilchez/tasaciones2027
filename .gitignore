@@ -10,3 +10,6 @@ venv/
 .DS_Store
 *.log
 backups/
+node_modules/
+*.pdf
+reports/
