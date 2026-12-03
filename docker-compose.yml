@@ -1,45 +1,62 @@
 services:
   db:
     image: postgis/postgis:16-3.4
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:?Define POSTGRES_DB in Easypanel environment}
-      POSTGRES_USER: ${POSTGRES_USER:?Define POSTGRES_USER in Easypanel environment}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD in Easypanel environment}
+      POSTGRES_DB: $POSTGRES_DB
+      POSTGRES_USER: $POSTGRES_USER
+      POSTGRES_PASSWORD: $POSTGRES_PASSWORD
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 5s
       retries: 10
-    restart: unless-stopped
 
   api:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
-      APP_ENV: ${APP_ENV:-production}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_HOST: db
+      DATABASE_PORT: 5432
+      DATABASE_NAME: $POSTGRES_DB
+      DATABASE_USER: $POSTGRES_USER
+      DATABASE_PASSWORD: $POSTGRES_PASSWORD
+      INITIAL_ADMIN_USER: admin
+      INITIAL_ADMIN_PASSWORD: $INITIAL_ADMIN_PASSWORD
+      SESSION_SECRET: $SESSION_SECRET
     depends_on:
       db:
         condition: service_healthy
-    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+          - tasaciones2027-api
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
 
   web:
     build:
       context: .
       dockerfile: frontend/Dockerfile
+    restart: unless-stopped
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     networks:
       default: {}
       easypanel:
         aliases:
           - bbdd_tasaciones2027_web
-    restart: unless-stopped
 
 volumes:
   postgres_data:
