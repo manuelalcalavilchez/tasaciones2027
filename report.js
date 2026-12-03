@@ -90,6 +90,7 @@ export async function buildCadastralPdf(analysis) {
     const property = data.property || {};
     const parcel = data.parcel || {};
     const territorial = data.territorial || {};
+    const sigpac = data.sigpac || {};
     const generated = new Date().toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Madrid' });
     const place = [primary.municipality, primary.province].filter(Boolean).join(' · ');
 
@@ -238,6 +239,45 @@ export async function buildCadastralPdf(analysis) {
     }
     doc.moveDown(1).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('LIMITACIONES DE INTERPRETACIÓN');
     doc.moveDown(.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('La altitud, pendiente y orientación son estadísticas del modelo digital del terreno y dependen de su resolución, fecha y cobertura. Las intersecciones ambientales se basan en las geometrías y versiones de las capas consultadas; no sustituyen informes de afección, consultas sectoriales ni certificaciones de la administración competente. La falta de respuesta de una fuente no debe interpretarse como ausencia de afección.',{width:499,lineGap:3});
+
+    // Page 6: official SIGPAC recintos and declared crops, with their own provenance.
+    doc.addPage();
+    sectionTitle(doc, 'Recintos agrícolas y cultivos declarados · SIGPAC', 'Cruce espacial con las colecciones OGC API publicadas por el Fondo Español de Garantía Agraria.');
+    if (sigpac.status === 'ok' || sigpac.status === 'partial') {
+      keyValue(doc, 'Recintos intersectados', sigpac.recintosCount ?? 0, 48, doc.y, 245);
+      keyValue(doc, 'Declaraciones de cultivo', sigpac.cropDeclarationsCount ?? 0, 310, doc.y, 237);
+      doc.y += 52;
+      const recintoRows = list(sigpac.recintos).map(item => [
+        item.sigpacReference || item.id,
+        item.useCode,
+        item.areaM2 == null ? '—' : `${fmt(item.areaM2, 2)} m²`,
+        item.slopePermille == null ? '—' : `${fmt(item.slopePermille)} ‰`,
+        item.altitudeM == null ? '—' : `${fmt(item.altitudeM)} m`,
+      ]);
+      if (recintoRows.length) table(doc, ['REFERENCIA SIGPAC', 'USO', 'SUPERFICIE RECINTO', 'PENDIENTE', 'ALTITUD'], recintoRows, [155, 65, 110, 82, 87], { rowHeight: 32 });
+      const cropRows = list(sigpac.recintos).flatMap(item => list(item.cropDeclarations).map(crop => [
+        item.sigpacReference || item.id,
+        crop.productCode || '—',
+        crop.exploitationSystem === 'R' ? 'Regadío' : crop.exploitationSystem === 'S' ? 'Secano' : '—',
+        crop.declaredAreaM2 == null ? '—' : `${fmt(crop.declaredAreaM2, 2)} m²`,
+        crop.campaignYear || '—',
+      ]));
+      if (cropRows.length) {
+        sectionTitle(doc, 'Declaraciones de cultivo asociadas', 'Se muestran los códigos y superficies publicados por SIGPAC sin asignarles una traducción o rendimiento no verificado.');
+        table(doc, ['RECINTO', 'PRODUCTO', 'SISTEMA', 'SUPERFICIE DECLARADA', 'CAMPAÑA'], cropRows, [155, 75, 75, 115, 79], { rowHeight: 30 });
+      }
+      doc.moveDown(.8).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('NOTA SOBRE SUPERFICIES Y CAMPAÑA');
+      doc.moveDown(.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('La superficie del recinto corresponde a la unidad SIGPAC completa que intersecta la geometría catastral; no representa la superficie exacta de solape. La superficie de cultivo declarado se mantiene como atributo independiente. La disponibilidad de declaraciones y su campaña debe interpretarse según la versión publicada por el FEGA. Los códigos de producto y uso no se convierten en rendimientos ni valores económicos.', { width: 499, lineGap: 3 });
+    } else {
+      doc.fillColor(COLORS.amber).font('Helvetica').fontSize(9).text('La consulta SIGPAC no está disponible o no ha devuelto datos completos. No puede concluirse que la parcela carezca de recintos o aprovechamientos agrícolas.', 48, doc.y, { width: 499, lineGap: 3 });
+    }
+    for (const source of list(sigpac.sources)) {
+      doc.moveDown(.5).fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text(source.name || 'FEGA — SIGPAC', 48, doc.y, { width: 499 });
+      doc.moveDown(.2).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${source.service || 'OGC API Features'} · ${source.accessedAt ? new Date(source.accessedAt).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' }) : 'fecha no disponible'} · Licencia ${source.license || 'no indicada'} · Atribución ${source.attribution || 'FEGA'} · ${source.status || 'sin estado'}`, { width: 499 });
+    }
+    for (const warning of list(sigpac.warnings)) {
+      doc.moveDown(.3).fillColor(COLORS.amber).font('Helvetica').fontSize(7).text(warning, 48, doc.y, { width: 499 });
+    }
 
     const range = doc.bufferedPageRange();
     for (let i = 0; i < range.count; i++) {

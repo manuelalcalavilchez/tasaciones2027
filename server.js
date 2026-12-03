@@ -10,6 +10,7 @@ import { buildCadastralPdf } from './report.js';
 import { calculateValuation } from './valuation-engine/calculation.js';
 import { buildValuationPdf } from './valuation-engine/report.js';
 import { analyzeTerritorialContext } from './territorial.js';
+import { fetchSigpacAnalysis } from './sigpac.js';
 
 const { Pool } = pg;
 const app = express();
@@ -514,6 +515,29 @@ app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res,
       protectedIntersectionCount: territorial.protectedAreas?.intersections?.length || 0,
     });
     res.json(territorial);
+  } catch (error) { next(error); }
+});
+
+// SIGPAC: intersect official FEGA recintos and declared-crop features with the saved parcel geometry.
+app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT id, data, geometry_geojson FROM cadastral_analyses WHERE id=$1'
+      : 'SELECT id, data, geometry_geojson FROM cadastral_analyses WHERE id=$1 AND created_by=$2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado.' });
+    const row = result.rows[0];
+    const geometry = row.geometry_geojson || row.data?.geometry;
+    if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para consultar SIGPAC.' });
+    const sigpac = await fetchSigpacAnalysis(geometry);
+    await pool.query("UPDATE cadastral_analyses SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{sigpac}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(sigpac)]);
+    await audit(req, 'analyze_sigpac', 'cadastral_analysis', row.id, {
+      status: sigpac.status,
+      recintosCount: sigpac.recintosCount,
+      cropDeclarationsCount: sigpac.cropDeclarationsCount,
+    });
+    res.json(sigpac);
   } catch (error) { next(error); }
 });
 
