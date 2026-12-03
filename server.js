@@ -9,6 +9,7 @@ import { fetchCadastralData, normaliseReference } from './cadastre.js';
 import { calculateValuation } from './valuation-engine/calculation.js';
 import { analyzeTerritorialContext } from './territorial.js';
 import { fetchSigpacAnalysis } from './sigpac.js';
+import { mergePolygonGeometries } from './lots.js';
 
 const { Pool } = pg;
 const app = express();
@@ -327,9 +328,11 @@ app.get('/api/cadastre/lookup/:reference', requireAuth, async (req, res, next) =
 app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
   try {
     const raw = Array.isArray(req.body?.references) ? req.body.references : String(req.body?.references || '').split(/[\s,;]+/);
-    const references = [...new Set(raw.map(value => String(value).trim().toUpperCase()).filter(Boolean))];
+    // Repeated references are intentional: each execution is a new historical analysis.
+    const references = raw.map(value => String(value).trim().toUpperCase()).filter(Boolean);
     if (!references.length) return res.status(422).json({ detail: 'Introduce al menos una referencia catastral.' });
     if (references.length > 20) return res.status(422).json({ detail: 'El lote admite un máximo de 20 referencias por ejecución.' });
+    const repeatedInputs = references.length - new Set(references).size;
     const results = new Array(references.length);
     let cursor = 0;
     async function worker() {
@@ -339,10 +342,6 @@ app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
         const reference = references[index];
         try {
           const normalized = normaliseReference(reference);
-          const duplicate = req.session.user.role === 'admin'
-            ? await pool.query('SELECT id FROM cadastral_analyses WHERE reference_catastral=$1 ORDER BY created_at DESC LIMIT 1', [normalized])
-            : await pool.query('SELECT id FROM cadastral_analyses WHERE reference_catastral=$1 AND created_by=$2 ORDER BY created_at DESC LIMIT 1', [normalized, req.session.user.id]);
-          if (duplicate.rowCount) { results[index] = { reference: normalized, status: 'duplicate', analysisId: duplicate.rows[0].id }; continue; }
           const data = await fetchCadastralData(normalized);
           const id = randomUUID();
           await pool.query('INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7)', [id, normalized, data.parcelReference, JSON.stringify(data), JSON.stringify(data.geometry || null), JSON.stringify(data.sources), req.session.user.id]);
@@ -352,7 +351,7 @@ app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
       }
     }
     await Promise.all(Array.from({ length: Math.min(2, references.length) }, worker));
-    res.status(200).json({ total: references.length, created: results.filter(item => item.status === 'created').length, duplicates: results.filter(item => item.status === 'duplicate').length, errors: results.filter(item => item.status === 'error').length, results });
+    res.status(200).json({ total: references.length, created: results.filter(item => item.status === 'created').length, repeatedInputs, errors: results.filter(item => item.status === 'error').length, results });
   } catch (error) { next(error); }
 });
 
@@ -360,8 +359,8 @@ app.get('/api/cadastre/analyses', requireAuth, async (_req, res, next) => {
   try {
     const isAdmin = _req.session.user.role === 'admin';
     const query = isAdmin
-      ? 'SELECT id, reference_catastral, parcel_reference, created_at, data FROM cadastral_analyses ORDER BY created_at DESC LIMIT 100'
-      : 'SELECT id, reference_catastral, parcel_reference, created_at, data FROM cadastral_analyses WHERE created_by = $1 ORDER BY created_at DESC LIMIT 100';
+      ? 'SELECT id, reference_catastral, parcel_reference, created_at, data FROM cadastral_analyses ORDER BY created_at DESC LIMIT 200'
+      : 'SELECT id, reference_catastral, parcel_reference, created_at, data FROM cadastral_analyses WHERE created_by = $1 ORDER BY created_at DESC LIMIT 200';
     const result = await pool.query(query, isAdmin ? [] : [_req.session.user.id]);
     res.json(result.rows.map(row => ({
       id: row.id,
@@ -405,6 +404,111 @@ app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+async function getLotRows(req, ids) {
+  const uniqueIds = [...new Set(ids.map(value => String(value)))];
+  if (uniqueIds.length < 2) throw new Error('Selecciona al menos dos análisis para crear un lote.');
+  if (uniqueIds.length > 100) throw new Error('Un lote admite como máximo 100 análisis de origen.');
+  const isAdmin = req.session.user.role === 'admin';
+  const query = isAdmin
+    ? 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data FROM cadastral_analyses WHERE id = ANY($1::text[])'
+    : 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
+  const result = await pool.query(query, isAdmin ? [uniqueIds] : [uniqueIds, req.session.user.id]);
+  if (result.rowCount !== uniqueIds.length) throw new Error('Algún análisis seleccionado no existe o no tienes permiso para utilizarlo.');
+  return result.rows;
+}
+
+app.get('/api/cadastre/lots', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT id, lot_type, name, member_analysis_ids, area_m2, data, created_at FROM cadastral_lots ORDER BY created_at DESC LIMIT 100'
+      : 'SELECT id, lot_type, name, member_analysis_ids, area_m2, data, created_at FROM cadastral_lots WHERE created_by=$1 ORDER BY created_at DESC LIMIT 100';
+    const result = await pool.query(query, isAdmin ? [] : [req.session.user.id]);
+    res.json(result.rows.map(row => ({ id: row.id, type: row.lot_type, name: row.name, memberAnalysisIds: row.member_analysis_ids, memberCount: row.member_analysis_ids.length, areaM2: row.area_m2, data: row.data, createdAt: row.created_at })));
+  } catch (error) { next(error); }
+});
+
+app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
+  try {
+    const type = String(req.body?.type || '');
+    const name = String(req.body?.name || '').trim().slice(0, 120);
+    if (!['cadastral', 'sigpac'].includes(type)) return res.status(422).json({ detail: 'El tipo de lote debe ser catastral o SIGPAC.' });
+    if (!name) return res.status(422).json({ detail: 'Indica un nombre para el lote.' });
+    const rows = await getLotRows(req, Array.isArray(req.body?.analysisIds) ? req.body.analysisIds : []);
+    let geometries = [];
+    let lotData = { sourceAnalysisIds: rows.map(row => row.id), sourceReferences: rows.map(row => row.reference_catastral) };
+    if (type === 'cadastral') {
+      const missingGeometry = rows.filter(row => !(row.geometry_geojson || row.data?.geometry));
+      if (missingGeometry.length) throw new Error(`${missingGeometry.length} análisis seleccionados no tienen geometría catastral y no pueden incluirse en el lote.`);
+      geometries = rows.map(row => row.geometry_geojson || row.data?.geometry);
+      lotData.unit = 'parcelas catastrales';
+    } else {
+      const recintosByReference = new Map();
+      const sigpacByParcel = new Map();
+      const sigpacSources = [];
+      const sigpacWarnings = [];
+      for (const row of rows) {
+        let sigpac = row.data?.sigpac;
+        if (!sigpac?.recintos?.some(item => item.geometry)) {
+          const geometry = row.geometry_geojson || row.data?.geometry;
+          if (!geometry) { sigpacWarnings.push(`No se pudo consultar SIGPAC para ${row.reference_catastral}: falta la geometría catastral de origen.`); continue; }
+          const parcelKey = row.parcel_reference || row.reference_catastral;
+          if (sigpacByParcel.has(parcelKey)) sigpac = sigpacByParcel.get(parcelKey);
+          else { sigpac = await fetchSigpacAnalysis(geometry); sigpacByParcel.set(parcelKey, sigpac); }
+          await pool.query("UPDATE cadastral_analyses SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{sigpac}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(sigpac)]);
+        }
+        const parcelKey = row.parcel_reference || row.reference_catastral;
+        if (!sigpacByParcel.has(parcelKey)) sigpacByParcel.set(parcelKey, sigpac);
+        sigpacSources.push(...(sigpac?.sources || []));
+        sigpacWarnings.push(...(sigpac?.warnings || []));
+        for (const item of sigpac?.recintos || []) {
+          if (!item.geometry) continue;
+          const key = item.sigpacReference || String(item.id || JSON.stringify(item.geometry));
+          if (!recintosByReference.has(key)) recintosByReference.set(key, item);
+        }
+      }
+      const recintos = [...recintosByReference.values()];
+      geometries = recintos.map(item => item.geometry);
+      lotData = { ...lotData, unit: 'recintos SIGPAC', recintos: recintos.map(({ geometry, ...item }) => item), recintosCount: recintos.length, sources: sigpacSources, warnings: [...new Set(sigpacWarnings)] };
+    }
+    const merged = mergePolygonGeometries(geometries);
+    const id = randomUUID();
+    const result = await pool.query(
+      'INSERT INTO cadastral_lots (id, lot_type, name, member_analysis_ids, geometry_geojson, area_m2, data, created_by) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7::jsonb,$8) RETURNING created_at',
+      [id, type, name, JSON.stringify(rows.map(row => row.id)), JSON.stringify(merged.geometry), merged.areaM2, JSON.stringify(lotData), req.session.user.id],
+    );
+    await audit(req, 'create', 'cadastral_lot', id, { type, name, memberCount: rows.length, areaM2: merged.areaM2 });
+    res.status(201).json({ id, type, name, memberCount: rows.length, areaM2: merged.areaM2, geometry: merged.geometry, data: lotData, createdAt: result.rows[0].created_at });
+  } catch (error) {
+    const status = /Selecciona al menos|como máximo|no existe o no tienes permiso|no tienen geometría|No hay geometrías|No se pudo unir/.test(error.message) ? 422 : 502;
+    res.status(status).json({ detail: error.message || 'No se pudo crear el lote.' });
+  }
+});
+
+app.get('/api/cadastre/lots/:id', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin ? 'SELECT * FROM cadastral_lots WHERE id=$1' : 'SELECT * FROM cadastral_lots WHERE id=$1 AND created_by=$2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });
+    const row = result.rows[0];
+    res.json({ id: row.id, type: row.lot_type, name: row.name, memberAnalysisIds: row.member_analysis_ids, areaM2: row.area_m2, geometry: row.geometry_geojson, data: row.data, territorial: row.data?.territorial || null, createdAt: row.created_at });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/cadastre/lots/:id/territorial', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin ? 'SELECT id, geometry_geojson, data FROM cadastral_lots WHERE id=$1' : 'SELECT id, geometry_geojson, data FROM cadastral_lots WHERE id=$1 AND created_by=$2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });
+    const row = result.rows[0];
+    const territorial = await analyzeTerritorialContext(row.geometry_geojson);
+    await pool.query("UPDATE cadastral_lots SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{territorial}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(territorial)]);
+    await audit(req, 'analyze_territorial_context', 'cadastral_lot', row.id, { terrainStatus: territorial.terrain?.status, protectedIntersectionCount: territorial.protectedAreas?.intersections?.length || 0 });
+    res.json(territorial);
+  } catch (error) { next(error); }
+});
 
 
 // Transparent valuation workspace linked to one saved cadastral analysis.

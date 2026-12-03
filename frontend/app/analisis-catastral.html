@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Análisis catastral | Análisis territorial</title>
-  <link rel="stylesheet" href="/assets/css/main.css?v=fa7f2e9">
+  <link rel="stylesheet" href="/assets/css/main.css?v=lot-grouping-v1">
   <link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
 </head>
 <body>
@@ -101,12 +101,38 @@
       <section class="panel previous-analyses">
         <h2>Análisis recientes</h2>
         <p class="muted">Historial de consultas realizadas desde tu cuenta.</p>
-        <div class="table-scroll"><table class="data-table"><thead><tr><th>Referencia</th><th>Municipio</th><th>Superficie</th><th>Fecha</th><th></th></tr></thead><tbody id="recent-analyses"><tr><td colspan="5">Cargando…</td></tr></tbody></table></div>
+        <div class="table-scroll"><table class="data-table"><thead><tr><th>Seleccionar</th><th>Referencia / análisis</th><th>Municipio</th><th>Superficie</th><th>Fecha y hora</th><th></th></tr></thead><tbody id="recent-analyses"><tr><td colspan="6">Cargando…</td></tr></tbody></table></div>
+      </section>
+
+      <section class="panel lot-builder">
+        <p class="eyebrow">AGRUPACIÓN DE FINCAS Y RECINTOS</p>
+        <h2>Crear un lote conjunto</h2>
+        <p class="muted">Selecciona dos o más análisis del historial. Puedes agrupar parcelas catastrales o reunir los recintos SIGPAC detectados en esas parcelas. Los análisis repetidos se conservan como ejecuciones independientes; las geometrías coincidentes se disuelven para no duplicar superficie.</p>
+        <div class="form-grid">
+          <label for="lot-name">Nombre del lote<input id="lot-name" type="text" maxlength="120" placeholder="Ej. Finca Los Olivos" required></label>
+          <label for="lot-type">Unidad que se agrupa<select id="lot-type"><option value="cadastral">Parcelas catastrales</option><option value="sigpac">Recintos SIGPAC</option></select></label>
+        </div>
+        <p id="lot-selection-count" class="muted">0 análisis seleccionados</p>
+        <div class="form-actions"><button class="button primary" type="button" id="create-lot-button" disabled>Crear lote y unir geometrías</button><span id="lot-status" class="analysis-status" role="status" aria-live="polite"></span></div>
+      </section>
+
+      <section class="panel saved-lots">
+        <h2>Lotes creados</h2>
+        <p class="muted">Cada lote conserva sus elementos de origen y su geometría conjunta.</p>
+        <div class="table-scroll"><table class="data-table"><thead><tr><th>Nombre</th><th>Tipo</th><th>Elementos</th><th>Superficie conjunta</th><th>Fecha</th><th></th></tr></thead><tbody id="saved-lots"><tr><td colspan="6">Cargando…</td></tr></tbody></table></div>
+      </section>
+
+      <section class="panel" id="lot-result" hidden>
+        <div class="list-heading"><div><p class="eyebrow">UNIDAD AGRUPADA</p><h2 id="lot-result-name"></h2><p id="lot-result-description" class="muted"></p></div><button class="button primary" type="button" id="analyse-lot-territory">Analizar lote completo</button></div>
+        <div class="stat-grid"><div class="stat">Superficie geométrica unificada<strong id="lot-result-area">—</strong><span>m² · sin solapamientos duplicados</span></div><div class="stat">Elementos de origen<strong id="lot-result-members">—</strong><span>Parcelas o análisis seleccionados</span></div><div class="stat">Geometría<strong id="lot-result-geometry">—</strong><span>Polígono o multipolígono</span></div></div>
+        <div id="lot-members-summary"></div>
+        <p id="lot-territorial-status" class="analysis-status" role="status" aria-live="polite"></p>
+        <div id="lot-territorial-summary" hidden></div>
       </section>
     </main>
   </div>
   <script src="/assets/vendor/leaflet/leaflet.js"></script>
   <script src="/assets/js/app.js"></script>
-  <script src="/assets/js/cadastre.js?v=e8407cc"></script>
+  <script src="/assets/js/cadastre.js?v=lot-grouping-v1"></script>
 </body>
 </html>

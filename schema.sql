@@ -61,6 +61,22 @@ CREATE INDEX IF NOT EXISTS cadastral_analyses_reference_idx ON cadastral_analyse
 CREATE INDEX IF NOT EXISTS cadastral_analyses_created_idx ON cadastral_analyses (created_at DESC);
 CREATE INDEX IF NOT EXISTS cadastral_analyses_data_gin ON cadastral_analyses USING GIN (data);
 
+-- Grouped land units (cadastral parcels or SIGPAC recintos) retain the source
+-- analyses and a dissolved GeoJSON union so every territorial calculation
+-- uses the complete lot footprint without double-counting overlaps.
+CREATE TABLE IF NOT EXISTS cadastral_lots (
+  id TEXT PRIMARY KEY,
+  lot_type TEXT NOT NULL CHECK (lot_type IN ('cadastral', 'sigpac')),
+  name TEXT NOT NULL,
+  member_analysis_ids JSONB NOT NULL,
+  geometry_geojson JSONB NOT NULL,
+  area_m2 NUMERIC(16,2),
+  data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_by BIGINT REFERENCES app_users(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS cadastral_lots_created_idx ON cadastral_lots (created_at DESC);
+CREATE INDEX IF NOT EXISTS cadastral_lots_data_gin ON cadastral_lots USING GIN (data);
 
 -- Economic valuation workspace. All inputs are user-entered and attributable;
 -- no market values or comparable evidence are fabricated by the application.
