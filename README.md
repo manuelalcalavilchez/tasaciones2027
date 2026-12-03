@@ -80,3 +80,7 @@ La referencia de ejemplo publicada por Catastro `2749704YJ0624N0001DI` ha devuel
 - La importación por lotes admite hasta 20 referencias por solicitud, procesa como máximo dos consultas simultáneas y conserva los errores por referencia.
 - Las hojas de valoración se vinculan a análisis catastrales existentes y registran comparables, parámetros, cálculos, estado de revisión y valor adoptado manualmente.
 - Los informes económicos PDF documentan los datos de entrada y las fórmulas aplicadas. No constituyen tasación homologada ni certifican la evidencia aportada.
+
+## Contexto territorial avanzado
+
+El módulo de análisis catastral permite calcular bajo demanda elevación, pendiente y orientación a partir del MDT del IGN/IDEE, y comprobar intersecciones geométricas con las capas 2024 de Red Natura 2000 y Espacios Naturales Protegidos del MITECO/IEPNB. El informe PDF conserva fuentes, fecha, resolución, muestra y limitaciones. Una fuente no disponible o una consulta truncada no se interpreta como ausencia de afección.

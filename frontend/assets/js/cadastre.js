@@ -13,6 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentReference = null;
   let currentArea = null;
   let currentPlace = null;
+  let currentAnalysisId = null;
 
   const number = (value) => value == null ? '—' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(Number(value));
   const esc = (value) => String(value ?? '—').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
@@ -46,6 +47,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function createMap(geometry, reference, area, place, province) {
+    currentGeometry = geometry || null;
     if (!geometry || !window.L) {
       mapPanel.hidden = true;
       return;
@@ -79,6 +81,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     const baseLayers = { 'Ortofoto PNOA actual': pnoa, 'IGN mapa raster': ignRaster, 'Satélite Esri': esri, 'IGN Base': ignBase, 'OpenStreetMap': osm };
     const overlays = {
+      'Red Natura 2000 · MITECO 2024': L.tileLayer.wms('https://iepnb.gob.es/geoserver/RN2000/wms', { layers: 'RN2000:rn2000_2024', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.75, attribution: '© MITECO · IEPNB' }),
+      'Espacios naturales protegidos · MITECO 2024': L.tileLayer.wms('https://iepnb.gob.es/geoserver/ENP/wms', { layers: 'ENP:enp_2024', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© MITECO · IEPNB' }),
       'Cartografía catastral': L.tileLayer.wms('https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx', { layers: 'Catastro', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.9, attribution: '© Dirección General del Catastro' }),
       'Sistema de Información Urbana': L.tileLayer.wms('https://mapas.fomento.gob.es/arcgis/services/SIU/Servicios_OGC/MapServer/WMSServer', { layers: 'OGC_Clases_Suelo', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© Sistema de Información Urbana' }),
     };
@@ -130,8 +134,31 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  function renderTerritorial(territorial) {
+    const host=document.querySelector('#territorial-summary');
+    const status=document.querySelector('#territorial-status');
+    const button=document.querySelector('#analyse-territory');
+    if(!territorial){host.hidden=true;status.textContent='Todavía no se ha calculado el contexto territorial.';button.disabled=!currentGeometry;return;}
+    const terrain=territorial.terrain||{};
+    const protectedAreas=territorial.protectedAreas||{};
+    const elevations=terrain.elevationM||{};
+    const slope=terrain.slopeDegrees||{};
+    const protectedRows=protectedAreas.intersections||[];
+    const terrainCards=terrain.status==='ok'?[
+      ['Altitud media',`${number(elevations.mean)} m`],['Altitud mín. / máx.',`${number(elevations.min)} / ${number(elevations.max)} m`],['Pendiente media / máx.',slope?`${number(slope.mean)}° / ${number(slope.max)}°`:'No calculada'],['Orientación media',terrain.aspectDirection?`${terrain.aspectDirection} · ${number(terrain.aspectDegrees)}°`:'No definida'],['Resolución MDT',`${terrain.resolutionM} m · ${number(terrain.sampledCells)} celdas`],
+    ]:[['Relieve','No disponible'],['Detalle',terrain.warning||'El servicio no ha devuelto datos suficientes.']];
+    const protectionMessage=protectedAreas.status==='ok'&&!protectedAreas.layers?.some(x=>x.truncated)
+      ?(protectedRows.length?`Se han detectado ${protectedRows.length} intersecciones espaciales.`:'No se han detectado intersecciones en las capas consultadas. Esto no sustituye certificados ni comprobaciones administrativas.')
+      :'Consulta parcial: alguna capa no respondió o devolvió resultados limitados. No puede concluirse ausencia de afecciones.';
+    host.innerHTML=`<div class="territorial-stats">${terrainCards.map(([label,value])=>`<article><span>${esc(label)}</span><strong>${esc(value)}</strong></article>`).join('')}</div><div class="territorial-protection"><h3>Espacios protegidos</h3><p class="muted">${esc(protectionMessage)}</p>${protectedRows.length?`<div class="table-scroll"><table class="data-table"><thead><tr><th>Figura</th><th>Espacio</th><th>Ámbito</th><th>Superficie oficial</th><th>Año</th></tr></thead><tbody>${protectedRows.map(x=>`<tr><td>${esc(x.category)}</td><td><strong>${esc(x.name||'—')}</strong><br><small>${esc(x.reference||'')}</small></td><td>${esc(x.scope||'—')}</td><td>${x.areaHa==null?'—':`${number(x.areaHa)} ha`}</td><td>${esc(x.designationYear||'—')}</td></tr>`).join('')}</tbody></table></div>`:''}<div class="territorial-sources">${(protectedAreas.layers||[]).map(x=>`<span>${esc(x.source?.service||'WFS')} · ${esc(x.status)} · ${esc(x.warning||`${x.candidateCount} candidatos`)}</span>`).join('')}<span>${esc(terrain.source?.service||'WCS MDT')} · ${esc(terrain.status)}${terrain.warning?` · ${esc(terrain.warning)}`:''}${terrain.source?.metadataWarning?` · ${esc(terrain.source.metadataWarning)}`:''}</span></div></div>`;
+    host.hidden=false;
+    status.textContent=territorial.queriedAt?`Consulta realizada: ${new Date(territorial.queriedAt).toLocaleString('es-ES')}`:'Contexto territorial guardado.';
+    button.disabled=!currentGeometry;
+  }
+
   function renderAnalysis(payload) {
     const data = payload.data || payload;
+    currentAnalysisId = payload.id || null;
     const units = Array.isArray(data.cadastralUnits) ? data.cadastralUnits : [];
     const constructions = Array.isArray(data.constructions) ? data.constructions : [];
     const subparcels = Array.isArray(data.subparcels) ? data.subparcels : [];
@@ -163,6 +190,7 @@ document.addEventListener('DOMContentLoaded', () => {
     pdf.href = `/api/cadastre/analyses/${encodeURIComponent(payload.id)}/report.pdf`;
     result.hidden = false;
     createMap(data.geometry, reference, area, place, primary.province);
+    renderTerritorial(data.territorial || null);
     result.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -175,6 +203,18 @@ document.addEventListener('DOMContentLoaded', () => {
       body.innerHTML = rows.length ? rows.map((row) => `<tr><td><strong>${esc(row.referenceCatastral)}</strong></td><td>${esc([row.municipality, row.province].filter(Boolean).join(' · '))}</td><td>${row.areaM2 == null ? '—' : `${number(row.areaM2)} m²`}</td><td>${new Date(row.createdAt).toLocaleDateString('es-ES')}</td><td><button class="button small-button" type="button" data-open-analysis="${esc(row.id)}">Abrir</button></td></tr>`).join('') : '<tr><td colspan="5">Todavía no hay análisis guardados.</td></tr>';
     } catch (error) { body.innerHTML = `<tr><td colspan="5">${esc(error.message)}</td></tr>`; }
   }
+
+  document.querySelector('#analyse-territory')?.addEventListener('click',async()=>{
+    if(!currentAnalysisId)return;
+    const button=document.querySelector('#analyse-territory');
+    const status=document.querySelector('#territorial-status');
+    button.disabled=true;status.textContent='Consultando MDT IGN y capas oficiales de espacios protegidos…';
+    try{
+      const response=await fetch(`/api/cadastre/analyses/${encodeURIComponent(currentAnalysisId)}/territorial`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});
+      const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||'No se pudo completar el análisis territorial.');
+      renderTerritorial(data);status.textContent+= ' · Resultados guardados en el expediente.';
+    }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+  });
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();

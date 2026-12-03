@@ -89,6 +89,7 @@ export async function buildCadastralPdf(analysis) {
     const primary = list(data.cadastralUnits)[0] || {};
     const property = data.property || {};
     const parcel = data.parcel || {};
+    const territorial = data.territorial || {};
     const generated = new Date().toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Madrid' });
     const place = [primary.municipality, primary.province].filter(Boolean).join(' · ');
 
@@ -192,6 +193,51 @@ export async function buildCadastralPdf(analysis) {
 
     doc.moveDown(0.5).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('ALCANCE Y LIMITACIONES');
     doc.moveDown(0.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('Este documento es un dossier informativo generado a partir de datos catastrales no protegidos y servicios cartográficos identificados. No es una certificación catastral, nota simple registral ni tasación homologada. No incluye titularidad ni valor de mercado. La valoración económica requerirá metodología, evidencias de mercado y revisión técnica independiente.', { width: 499, lineGap: 3 });
+
+    // Page 5: measured relief and official protected-area spatial checks.
+    doc.addPage();
+    sectionTitle(doc, 'Relieve y afecciones ambientales', 'Resultados espaciales calculados a partir de coberturas oficiales consultadas para la geometría parcelaria.');
+    const terrain = territorial.terrain || {};
+    if (terrain.status === 'ok') {
+      const elevation = terrain.elevationM || {};
+      const slope = terrain.slopeDegrees || {};
+      keyValue(doc, 'Altitud mínima / media / máxima', `${fmt(elevation.min,2)} / ${fmt(elevation.mean,2)} / ${fmt(elevation.max,2)} m`, 48, doc.y, 499);
+      doc.y += 48;
+      keyValue(doc, 'Pendiente media / máxima', slope.mean == null ? 'No disponible' : `${fmt(slope.mean,2)}° / ${fmt(slope.max,2)}°`, 48, doc.y, 245);
+      keyValue(doc, 'Orientación media', terrain.aspectDirection ? `${terrain.aspectDirection} · ${fmt(terrain.aspectDegrees,1)}°` : 'No definida', 310, doc.y, 237);
+      doc.y += 48;
+      keyValue(doc, 'Resolución del MDT', `${terrain.resolutionM} m · ${terrain.sampledCells} celdas dentro de parcela`, 48, doc.y, 499);
+      doc.y += 48;
+      if (terrain.warning) doc.fillColor(COLORS.amber).font('Helvetica').fontSize(8).text(terrain.warning,48,doc.y,{width:499});
+      if (terrain.source?.metadataWarning) doc.moveDown(.3).fillColor(COLORS.amber).font('Helvetica').fontSize(7).text(terrain.source.metadataWarning,48,doc.y,{width:499});
+    } else {
+      doc.fillColor(COLORS.amber).font('Helvetica').fontSize(9).text(`Relieve no disponible: ${terrain.warning || 'el servicio MDT no ha devuelto datos suficientes.'}`,48,doc.y,{width:499});
+    }
+    doc.moveDown(1.2);
+    sectionTitle(doc, 'Espacios protegidos consultados', 'La intersección se calcula entre la geometría parcelaria y los polígonos oficiales recibidos mediante WFS.');
+    const protection = territorial.protectedAreas || {};
+    const intersections = list(protection.intersections);
+    if (intersections.length) {
+      table(doc,['FIGURA','ESPACIO','ÁMBITO','SUPERFICIE','AÑO'],intersections.map(item=>[item.designation||item.category,item.name,item.scope,item.areaHa==null?'—':`${fmt(item.areaHa,2)} ha`,item.designationYear]),[100,175,70,95,59],{rowHeight:34});
+    } else if (protection.status === 'ok' && !list(protection.layers).some(layer=>layer.truncated)) {
+      doc.fillColor(COLORS.ink).font('Helvetica').fontSize(9).text('No se han detectado intersecciones con las capas consultadas en esta ejecución. Esta comprobación espacial no equivale a un certificado administrativo ni acredita por sí sola la ausencia de limitaciones.',48,doc.y,{width:499,lineGap:3});
+    } else {
+      doc.fillColor(COLORS.amber).font('Helvetica').fontSize(9).text('Consulta parcial o no disponible. No es posible concluir que la parcela carezca de afecciones ambientales.',48,doc.y,{width:499,lineGap:3});
+    }
+    doc.moveDown(.8);
+    for (const layer of list(protection.layers)) {
+      const source=layer.source||{};
+      doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text(source.service||'Servicio de espacios protegidos',48,doc.y,{width:499});
+      doc.moveDown(.2).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${source.name||''} · ${source.status||layer.status||'sin estado'} · ${source.accessedAt?new Date(source.accessedAt).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'fecha no disponible'} · ${layer.matchedCount==null?'candidatos no disponibles':`${layer.matchedCount} candidatos`}`,{width:499});
+      if(layer.warning)doc.moveDown(.2).fillColor(COLORS.amber).font('Helvetica').fontSize(7).text(layer.warning,{width:499});
+      doc.moveDown(.45);
+    }
+    if (terrain.source) {
+      doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text(terrain.source.name,48,doc.y,{width:499});
+      doc.moveDown(.2).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${terrain.source.service} · ${terrain.source.status} · ${terrain.source.accessedAt?new Date(terrain.source.accessedAt).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'fecha no disponible'} · Licencia ${terrain.source.license||'no indicada'} · ${terrain.source.verticalReference||'referencia vertical no indicada'}`,{width:499});
+    }
+    doc.moveDown(1).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('LIMITACIONES DE INTERPRETACIÓN');
+    doc.moveDown(.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('La altitud, pendiente y orientación son estadísticas del modelo digital del terreno y dependen de su resolución, fecha y cobertura. Las intersecciones ambientales se basan en las geometrías y versiones de las capas consultadas; no sustituyen informes de afección, consultas sectoriales ni certificaciones de la administración competente. La falta de respuesta de una fuente no debe interpretarse como ausencia de afección.',{width:499,lineGap:3});
 
     const range = doc.bufferedPageRange();
     for (let i = 0; i < range.count; i++) {

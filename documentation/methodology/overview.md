@@ -44,3 +44,9 @@ Se dispone de una hoja de valoración por análisis catastral con tres cálculos
 El valor adoptado permanece como decisión manual. El PDF conserva los datos de partida, resultados, comparables, hipótesis y limitaciones. La etiqueta de verificación es una declaración del usuario, no una validación automática de la fuente.
 
 La hoja conserva además la descripción de cultivos y aprovechamientos catastrales y campos de documentación para rendimientos, mejoras, instalaciones, reservas y afecciones. Estos campos descriptivos no se convierten en valores económicos sin evidencia y parámetros explícitos.
+
+### Fase D — relieve y afecciones espaciales
+
+El análisis territorial bajo demanda obtiene una rejilla MDT del WCS del IGN/IDEE, calcula estadísticas de elevación sobre celdas interiores a la parcela y estima pendiente/orientación con una ventana 3×3. La resolución se adapta a la extensión y se documenta el tamaño de muestra. La ficha oficial del producto MDT05 indica paso de malla de 5 m y alturas ortométricas; el metadato de unidad del rango en `DescribeCoverage` no es coherente con el producto y se advierte expresamente.
+
+Para espacios protegidos se consultan las capas MITECO/IEPNB 2024 de Red Natura 2000 y Espacios Naturales Protegidos. La BBOX limita candidatos y la aplicación calcula la intersección real de polígonos con la geometría de parcela. Las fuentes fallidas o resultados truncados dejan el resultado en estado parcial; no se interpreta una consulta incompleta como ausencia de afecciones.
