@@ -1,1 +1,109 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Expedientes | Tasaciones 2027</title><link rel="stylesheet" href="/assets/css/main.css"></head><body><main class="content-page"><p class="eyebrow">ÁREA PRIVADA</p><h1>Expedientes</h1><p>Gestión de casos en preparación. La persistencia y el control de acceso todavía no están implementados.</p><a href="/app/dashboard.html">← Volver al resumen</a></main></body></html>
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Expedientes | Tasaciones 2027</title>
+  <link rel="stylesheet" href="/assets/css/main.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/">TASACIONES·2027</a>
+      <a class="item" href="/app/dashboard.html">Resumen</a>
+      <a class="item active" href="/app/expedientes.html">Expedientes</a>
+      <a class="item" href="/app/parcelas.html">Parcelas</a>
+      <a class="item" href="/app/valoraciones.html">Valoraciones</a>
+      <a class="item" href="/app/informes.html">Informes</a>
+      <a class="item" href="/">Web pública ↗</a>
+    </aside>
+
+    <main class="app-main" data-expedientes-page>
+      <div class="app-top">
+        <div>
+          <p class="eyebrow">GESTIÓN DOCUMENTAL Y CATASTRAL</p>
+          <h1>Expedientes</h1>
+          <p class="muted">Alta, consulta y actualización de expedientes almacenados en PostgreSQL.</p>
+        </div>
+        <div class="app-user">
+          <span class="muted" data-user-email></span>
+          <button class="button" type="button" data-logout-button>Cerrar sesión</button>
+          <span class="muted" data-api-status>Comprobando API…</span>
+        </div>
+      </div>
+
+      <section class="panel">
+        <h2>Nuevo expediente</h2>
+        <p class="muted">Los datos se guardan en la base de datos de Tasaciones 2027.</p>
+        <form data-appraisal-form>
+          <div class="app-form-grid">
+            <label>Número de expediente
+              <input name="expediente" required maxlength="80" placeholder="TAS-2027-001">
+            </label>
+            <label>Titular / cliente
+              <input name="client" maxlength="180" placeholder="Nombre del titular">
+            </label>
+            <label>Referencia catastral
+              <input name="referenceCatastral" required maxlength="40" placeholder="Referencia catastral">
+            </label>
+            <label>Municipio
+              <input name="municipality" maxlength="120" placeholder="Municipio">
+            </label>
+            <label class="wide">Dirección o localización
+              <input name="address" maxlength="240" placeholder="Dirección, paraje o polígono">
+            </label>
+            <label>Superficie (m²)
+              <input name="surfaceArea" type="number" min="0" step="0.01" placeholder="0">
+            </label>
+            <label>Valoración inicial (€)
+              <input name="valuation" type="number" min="0" step="0.01" placeholder="0">
+            </label>
+            <label>Estado
+              <select name="status">
+                <option value="Pendiente">Pendiente</option>
+                <option value="En revisión">En revisión</option>
+                <option value="En curso">En curso</option>
+                <option value="Finalizado">Finalizado</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-actions">
+            <button class="button primary" type="submit" data-create-submit>Guardar expediente</button>
+            <p class="muted" data-expedientes-message role="status" aria-live="polite"></p>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel">
+        <div class="list-heading">
+          <div>
+            <h2>Expedientes registrados</h2>
+            <p class="muted" data-expedientes-count>Consultando PostgreSQL…</p>
+          </div>
+          <button class="button" type="button" data-refresh-expedientes>Actualizar</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Expediente</th>
+                <th>Titular</th>
+                <th>Referencia catastral</th>
+                <th>Municipio</th>
+                <th>Superficie</th>
+                <th>Valoración (€)</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody data-appraisals-list>
+              <tr><td colspan="7" class="table-empty">Cargando expedientes…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <p class="muted page-footnote">Los importes guardados son datos de expediente. La plataforma no genera todavía una tasación profesional validada.</p>
+    </main>
+  </div>
+  <script src="/assets/js/app.js"></script>
+</body>
+</html>
