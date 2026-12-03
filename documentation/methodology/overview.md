@@ -50,3 +50,7 @@ La hoja conserva además la descripción de cultivos y aprovechamientos catastra
 El análisis territorial bajo demanda obtiene una rejilla MDT del WCS del IGN/IDEE, calcula estadísticas de elevación sobre celdas interiores a la parcela y estima pendiente/orientación con una ventana 3×3. La resolución se adapta a la extensión y se documenta el tamaño de muestra. La ficha oficial del producto MDT05 indica paso de malla de 5 m y alturas ortométricas; el metadato de unidad del rango en `DescribeCoverage` no es coherente con el producto y se advierte expresamente.
 
 Para espacios protegidos se consultan las capas MITECO/IEPNB 2024 de Red Natura 2000 y Espacios Naturales Protegidos. La BBOX limita candidatos y la aplicación calcula la intersección real de polígonos con la geometría de parcela. Las fuentes fallidas o resultados truncados dejan el resultado en estado parcial; no se interpreta una consulta incompleta como ausencia de afecciones.
+
+### Fase E — afecciones hidráulicas y vías pecuarias
+
+Se amplía el cruce espacial con la Red General de Vías Pecuarias 2024 (geometría lineal) y con las capas del SNCZI: DPH deslindado, DPH estimado, zona de flujo preferente y zonas inundables T=10/50/100/500. El motor admite intersecciones línea-polígono y polígono-polígono, y mantiene cada figura y periodo de retorno separados. Las consultas limitadas, incompletas o fallidas se muestran como parciales; no se traducen en ausencia de afección. La cartografía de apoyo no sustituye la resolución ni el informe de la autoridad competente.

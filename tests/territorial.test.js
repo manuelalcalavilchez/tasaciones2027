@@ -41,3 +41,20 @@ test('cadastral PDF includes territorial context and remains a valid PDF',async(
   });
   assert.ok(Buffer.isBuffer(pdf));assert.equal(pdf.subarray(0,4).toString(),'%PDF');assert.ok(pdf.length>1500);
 });
+
+
+test('parcel intersection supports protected-area line geometries such as livestock tracks',()=>{
+  const parcel=square(0,0,1,1);
+  const crossing={type:'MultiLineString',coordinates:[[[-1,.5],[2,.5]]]};
+  const outside={type:'LineString',coordinates:[[-1,2],[2,2]]};
+  const inside={type:'LineString',coordinates:[[.2,.2],[.8,.8]]};
+  assert.equal(geometriesIntersect(parcel,crossing),true);
+  assert.equal(geometriesIntersect(parcel,outside),false);
+  assert.equal(geometriesIntersect(parcel,inside),true);
+});
+
+
+test('ArcGrid parser accepts WCS grids with separate dx and dy axes',()=>{
+  const grid=parseArcGrid('ncols 2\nnrows 2\nxllcorner -2\nyllcorner 36\ndx 0.0000439\ndy 0.0000432\n91 92\n93 94\n');
+  assert.equal(grid.cellsizeX,0.0000439);assert.equal(grid.cellsizeY,0.0000432);assert.equal(grid.values.length,4);
+});

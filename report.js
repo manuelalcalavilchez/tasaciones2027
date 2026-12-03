@@ -214,11 +214,11 @@ export async function buildCadastralPdf(analysis) {
       doc.fillColor(COLORS.amber).font('Helvetica').fontSize(9).text(`Relieve no disponible: ${terrain.warning || 'el servicio MDT no ha devuelto datos suficientes.'}`,48,doc.y,{width:499});
     }
     doc.moveDown(1.2);
-    sectionTitle(doc, 'Espacios protegidos consultados', 'La intersección se calcula entre la geometría parcelaria y los polígonos oficiales recibidos mediante WFS.');
+    sectionTitle(doc, 'Afecciones ambientales, hidráulicas y pecuarias', 'Se comprueban intersecciones con polígonos y trazados oficiales; cada capa conserva su versión y estado de consulta.');
     const protection = territorial.protectedAreas || {};
     const intersections = list(protection.intersections);
     if (intersections.length) {
-      table(doc,['FIGURA','ESPACIO','ÁMBITO','SUPERFICIE','AÑO'],intersections.map(item=>[item.designation||item.category,item.name,item.scope,item.areaHa==null?'—':`${fmt(item.areaHa,2)} ha`,item.designationYear]),[100,175,70,95,59],{rowHeight:34});
+      table(doc,['TIPO DE AFECCIÓN','ELEMENTO / ESPACIO','ÁMBITO','SUPERFICIE','AÑO'],intersections.map(item=>[item.designation||item.category,item.name,item.scope,item.areaHa==null?'—':`${fmt(item.areaHa,2)} ha`,item.designationYear]),[100,175,70,95,59],{rowHeight:34});
     } else if (protection.status === 'ok' && !list(protection.layers).some(layer=>layer.truncated)) {
       doc.fillColor(COLORS.ink).font('Helvetica').fontSize(9).text('No se han detectado intersecciones con las capas consultadas en esta ejecución. Esta comprobación espacial no equivale a un certificado administrativo ni acredita por sí sola la ausencia de limitaciones.',48,doc.y,{width:499,lineGap:3});
     } else {

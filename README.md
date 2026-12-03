@@ -84,3 +84,5 @@ La referencia de ejemplo publicada por Catastro `2749704YJ0624N0001DI` ha devuel
 ## Contexto territorial avanzado
 
 El módulo de análisis catastral permite calcular bajo demanda elevación, pendiente y orientación a partir del MDT del IGN/IDEE, y comprobar intersecciones geométricas con las capas 2024 de Red Natura 2000 y Espacios Naturales Protegidos del MITECO/IEPNB. El informe PDF conserva fuentes, fecha, resolución, muestra y limitaciones. Una fuente no disponible o una consulta truncada no se interpreta como ausencia de afección.
+
+El contexto territorial incluye también vías pecuarias clasificadas y cartografía hidráulica del SNCZI (DPH deslindado/estimado, zona de flujo preferente y periodos de retorno T=10/50/100/500), con intersección geométrica y estado individual por fuente.

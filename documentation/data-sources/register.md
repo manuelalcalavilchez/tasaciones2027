@@ -58,3 +58,22 @@ Los servicios de Red Natura, montes y vías pecuarias anotados en el inventario 
 - Para evitar solicitudes excesivas, la resolución se selecciona según el tamaño de la parcela y se limita el número de celdas procesadas. Las parcelas con pocas celdas se marcan con muestra reducida.
 - Las capas protegidas se consultan mediante BBOX como filtro inicial; después se calcula la intersección geométrica entre polígonos, incluidos huecos interiores. Los resultados truncados o fuentes no disponibles se marcan como parciales y nunca como “sin afecciones”.
 - Fuentes oficiales: [WCS MDT en IDEE](https://servicios.idee.es/wcs-inspire/mdt?service=WCS&version=2.0.1&request=GetCapabilities), [ficha del MDT05](https://datos.gob.es/es/catalogo/e00125901-spaignmdt05), [producto MDT del IGN](https://pnoa.ign.es/pnoa-lidar/modelo-digital-del-terreno), [servicios WMS/WFS REDIAM](https://www.juntadeandalucia.es/medioambiente/portal/acceso-rediam/geoportal/servicios-ogc), [Red Natura 2000 Andalucía](https://www.juntadeandalucia.es/medioambiente/portal/landing-page-servicio-ogc/-/asset_publisher/1qlWV3LW9vV6/content/rediam-wms-wfs-red-natura-2000-lic-zec-y-zepa-en-andalucia/20151) y [catálogo WMS Biodiversidad y Bosques MITECO](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/biodiversidad/wms_bdn.html).
+
+## Afecciones hidráulicas y vías pecuarias (tercera integración)
+
+| Fuente | Servicio / capa | Estado | Límites |
+|---|---|---|---|
+| MITECO / IEPNB | WFS 2.0.0 `vias_pecuarias:rgvp_2024` | GeoJSON real probado; geometrías lineales intersectadas con la parcela | Red General de Vías Pecuarias 2024, actualización indicada 31/12/2024. El trazado y su estado legal dependen de la información comunicada y armonizada por las comunidades autónomas. |
+| MITECO / SNCZI | WFS `agua:DPH_Deslindado` y `agua:DPH_Estimado` | Capabilities y consultas WFS probadas | Se distinguen deslinde y cartografía estimada; no se equiparan sus efectos jurídicos. |
+| MITECO / SNCZI | WFS `agua:ZI_Laminas_ZFP` | Capabilities y consultas WFS probadas | Zona de flujo preferente. La ausencia de intersección no sustituye informe del organismo de cuenca. |
+| MITECO / SNCZI | WFS `agua:Zi_laminas_q10`, `agua:Zi_laminas_q50`, `agua:Zi_laminas_q100`, `agua:Zi_laminas_q500` | Consultas WFS GeoJSON probadas; cálculo de intersección integrado | Escenarios por periodo de retorno de 10, 50, 100 y 500 años. Se conservan como categorías distintas, no como una probabilidad individual de parcela. |
+| MITECO / SNCZI | WMS `agua:DPH_Deslindado`, `agua:DPH_Estimado`, `agua:ZI_Laminas_ZFP`, `agua:Zi_laminas_q10/q50/q100/q500` | GetMap PNG probado; capas incorporadas al visor | Cartografía de apoyo. La información WMS del MITECO es orientativa y no vinculante. |
+| MITECO / IEPNB | WMS `vias_pecuarias:rgvp_2024` | GetMap PNG probado; overlay incorporado al visor | Visualización nacional de vías clasificadas. |
+
+### Reglas para afecciones hidráulicas y pecuarias
+
+- Las vías pecuarias se consultan como líneas; se comprueba si el trazado cruza, toca o discurre dentro de la geometría parcelaria.
+- DPH, zona de flujo preferente y zonas inundables se consultan por BBOX y se filtran mediante intersección geométrica local. Se admiten polígonos y líneas.
+- Cada periodo de retorno se conserva separado. No se convierte una zona inundable en un porcentaje de riesgo anual ni en una conclusión jurídica automática.
+- Cada servicio tiene límite de resultados y tiempo. Si la respuesta se trunca, supera el tamaño permitido o falla, se marca parcial/no disponible y no se concluye ausencia de afección.
+- Fuentes oficiales: [SNCZI — MITECO](https://www.miteco.gob.es/eu/agua/temas/gestion-de-los-riesgos-de-inundacion/snczi.html), [catálogo WMS Agua](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/agua/wms-inspire-agua.html), [Red General de Vías Pecuarias](https://www.miteco.gob.es/es/cartografia-y-sig/ide/descargas/biodiversidad/vias_pecuarias.html), [WMS Biodiversidad y Bosques](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/biodiversidad/wms_bdn.html) y [condiciones de los WMS del MITECO](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/caracteristicas_wms.html).

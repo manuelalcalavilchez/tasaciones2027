@@ -31,12 +31,14 @@ export function parseArcGrid(input) {
   const header = {};
   let dataStart = 0;
   for (; dataStart < lines.length; dataStart++) {
-    const match = lines[dataStart].match(/^(ncols|nrows|xllcorner|yllcorner|cellsize|NODATA_value)\s+([-+\d.eE]+)/i);
+    const match = lines[dataStart].match(/^(ncols|nrows|xllcorner|yllcorner|cellsize|dx|dy|NODATA_value)\s+([-+\d.eE]+)/i);
     if (!match) break;
     header[match[1].toLowerCase()] = Number(match[2]);
   }
-  const { ncols, nrows, xllcorner, yllcorner, cellsize, nodata_value: noData } = header;
-  if (![ncols,nrows,xllcorner,yllcorner,cellsize].every(Number.isFinite) || ncols < 2 || nrows < 2 || cellsize <= 0 || ncols*nrows > MAX_WCS_CELLS) throw new Error('La cabecera MDT contiene dimensiones o resolución no válidas.');
+  const { ncols, nrows, xllcorner, yllcorner, nodata_value: noData } = header;
+  const cellsizeX = Number.isFinite(header.dx) ? header.dx : header.cellsize;
+  const cellsizeY = Number.isFinite(header.dy) ? header.dy : header.cellsize;
+  if (![ncols,nrows,xllcorner,yllcorner,cellsizeX,cellsizeY].every(Number.isFinite) || ncols < 2 || nrows < 2 || cellsizeX <= 0 || cellsizeY <= 0 || ncols*nrows > MAX_WCS_CELLS) throw new Error('La cabecera MDT contiene dimensiones o resolución no válidas.');
   const values = [];
   for (const line of lines.slice(dataStart)) {
     for (const token of line.split(/\s+/)) {
@@ -45,7 +47,7 @@ export function parseArcGrid(input) {
     }
   }
   if (values.length < ncols*nrows) throw new Error(`La rejilla MDT está incompleta (${values.length}/${ncols*nrows} celdas).`);
-  return { ncols, nrows, xllcorner, yllcorner, cellsize, noData: Number.isFinite(noData) ? noData : -9999, values: values.slice(0,ncols*nrows) };
+  return { ncols, nrows, xllcorner, yllcorner, cellsize:(cellsizeX+cellsizeY)/2, cellsizeX, cellsizeY, noData: Number.isFinite(noData) ? noData : -9999, values: values.slice(0,ncols*nrows) };
 }
 
 function ringContains(point, ring) {
@@ -83,9 +85,29 @@ function polygonIntersects(a,b) {
   return false;
 }
 
+function lineParts(geometry) {
+  if (geometry?.type === 'LineString') return [geometry.coordinates || []];
+  if (geometry?.type === 'MultiLineString') return geometry.coordinates || [];
+  if (geometry?.type === 'GeometryCollection') return (geometry.geometries || []).flatMap(lineParts);
+  return [];
+}
+
+function lineIntersectsPolygon(line, polygon) {
+  if (!line.length || !polygon.length) return false;
+  const target={type:'Polygon',coordinates:polygon};
+  if (line.some(point=>pointInGeometry(point,target))) return true;
+  for(let i=1;i<line.length;i++) for(const ring of polygon) for(let j=1;j<ring.length;j++) {
+    if(segmentsIntersect(line[i-1],line[i],ring[j-1],ring[j])) return true;
+  }
+  return false;
+}
+
 export function geometriesIntersect(a,b) {
-  const aa=polygonParts(a),bb=polygonParts(b);
-  return aa.some(pa=>bb.some(pb=>polygonIntersects(pa,pb)));
+  const aa=polygonParts(a),bb=polygonParts(b),la=lineParts(a),lb=lineParts(b);
+  if(aa.length&&bb.length&&aa.some(pa=>bb.some(pb=>polygonIntersects(pa,pb)))) return true;
+  if(la.length&&bb.length&&la.some(line=>bb.some(poly=>lineIntersectsPolygon(line,poly)))) return true;
+  if(lb.length&&aa.length&&lb.some(line=>aa.some(poly=>lineIntersectsPolygon(line,poly)))) return true;
+  return false;
 }
 
 function gridValue(grid,row,col) {
@@ -100,15 +122,16 @@ function cardinalDirection(degrees) {
 }
 
 export function analyzeTerrainGrid(grid, geometry) {
-  const latMean=(grid.yllcorner+grid.nrows*grid.cellsize/2)*Math.PI/180;
-  const dx=grid.cellsize*111320*Math.max(0.05,Math.cos(latMean));
-  const dy=grid.cellsize*110574;
+  const cellsizeX=grid.cellsizeX||grid.cellsize,cellsizeY=grid.cellsizeY||grid.cellsize;
+  const latMean=(grid.yllcorner+grid.nrows*cellsizeY/2)*Math.PI/180;
+  const dx=cellsizeX*111320*Math.max(0.05,Math.cos(latMean));
+  const dy=cellsizeY*110574;
   const elevations=[],slopes=[],aspects=[];
   for(let row=0;row<grid.nrows;row++) for(let col=0;col<grid.ncols;col++) {
     const elevation=gridValue(grid,row,col);
     if(elevation==null)continue;
-    const lon=grid.xllcorner+(col+0.5)*grid.cellsize;
-    const lat=grid.yllcorner+(grid.nrows-row-0.5)*grid.cellsize;
+    const lon=grid.xllcorner+(col+0.5)*cellsizeX;
+    const lat=grid.yllcorner+(grid.nrows-row-0.5)*cellsizeY;
     if(!pointInGeometry([lon,lat],geometry))continue;
     elevations.push(elevation);
     const nw=gridValue(grid,row-1,col-1),n=gridValue(grid,row-1,col),ne=gridValue(grid,row-1,col+1);
@@ -121,12 +144,12 @@ export function analyzeTerrainGrid(grid, geometry) {
     slopes.push(slope);
     if(slope>=0.1)aspects.push((Math.atan2(-dzdx,-dzdy)*180/Math.PI+360)%360);
   }
-  if(!elevations.length)return {status:'no_data',resolutionM:Math.round(grid.cellsize*111320),sampledCells:0,warning:'El MDT no aporta celdas válidas dentro de la geometría parcelaria.'};
+  if(!elevations.length)return {status:'no_data',resolutionM:Math.round(((grid.cellsizeX||grid.cellsize)+(grid.cellsizeY||grid.cellsize))*0.5*111320),sampledCells:0,warning:'El MDT no aporta celdas válidas dentro de la geometría parcelaria.'};
   const mean=values=>values.reduce((sum,value)=>sum+value,0)/values.length;
   let aspect=null;
   if(aspects.length){const x=mean(aspects.map(v=>Math.cos(v*Math.PI/180))),y=mean(aspects.map(v=>Math.sin(v*Math.PI/180)));aspect=(Math.atan2(y,x)*180/Math.PI+360)%360;}
   return {
-    status:'ok', resolutionM:Math.round(grid.cellsize*111320), sampledCells:elevations.length,
+    status:'ok', resolutionM:Math.round(((cellsizeX+cellsizeY)*0.5)*111320), sampledCells:elevations.length,
     elevationM:{min:Number(Math.min(...elevations).toFixed(2)),mean:Number(mean(elevations).toFixed(2)),max:Number(Math.max(...elevations).toFixed(2))},
     slopeDegrees:slopes.length?{mean:Number(mean(slopes).toFixed(2)),max:Number(Math.max(...slopes).toFixed(2))}:null,
     aspectDegrees:aspect==null?null:Number(aspect.toFixed(1)),aspectDirection:cardinalDirection(aspect),
@@ -184,30 +207,34 @@ export async function fetchTerrainAnalysis(geometry) {
   return {...result,source:{name:'IGN / CNIG — Modelo Digital del Terreno de España',service:`WCS 2.0.1 · Elevacion4258_${resolution} · ASCII Grid`,url:MDT_WCS,accessedAt:new Date().toISOString(),license:'CC BY 4.0',verticalReference:'Alturas ortométricas según ficha del producto MDT05',metadataWarning:'La descripción WCS del rango contiene una unidad genérica no coherente con la ficha del MDT; se conserva esta advertencia de metadatos.',status:'ok'}};
 }
 
-function wfsUrl(base,workspace,layer,bbox) {
+function wfsUrl(base,workspace,layer,bbox,count=100) {
   const url=new URL(base);
-  for(const [key,value] of Object.entries({service:'WFS',version:'2.0.0',request:'GetFeature',typeNames:`${workspace}:${layer}`,count:'100',outputFormat:'application/json',bbox:`${bbox[0]},${bbox[1]},${bbox[2]},${bbox[3]},urn:ogc:def:crs:OGC:1.3:CRS84`}))url.searchParams.set(key,value);
+  for(const [key,value] of Object.entries({service:'WFS',version:'2.0.0',request:'GetFeature',typeNames:`${workspace}:${layer}`,count:String(count),outputFormat:'application/json',bbox:`${bbox[0]},${bbox[1]},${bbox[2]},${bbox[3]},urn:ogc:def:crs:OGC:1.3:CRS84`}))url.searchParams.set(key,value);
   return url.toString();
 }
 
 function protectedFeature(feature,category) {
   const p=feature.properties||{};
+  const rawYear=p.anio_alta||p.fecha_apro||p.fecha||p.fecha_reso||p.fc_clasif||null;
+  const yearMatch=String(rawYear||'').match(/(?:19|20)\d{2}/);
+  const area=Number(p.superficie_ha);
+  const areaFromShape=Number(p.shape_area);
   return {
     category,
-    reference:p.id_ref_es||p.id_ref||null,
-    name:p.nombre||null,
-    designation:p.desc_figura||p.nombre_figura_proteccion_pda||p.figura||null,
-    scope:p.ambito||null,
-    areaHa:Number.isFinite(Number(p.superficie_ha))?Number(p.superficie_ha):null,
-    designationYear:Number.isFinite(Number(p.anio_alta))?Number(p.anio_alta):null,
-    authority:p.nombre_organismo||null,
+    reference:p.id_ref_es||p.id_ref||p.id_zona||p.id_cod_vp||null,
+    name:p.nombre||p.zona||p.nb_via||p.rio||null,
+    designation:p.desc_figura||p.nombre_figura_proteccion_pda||p.figura||p.tipo_zona||p.nb_tipo_vp||p.nb_est_vp||null,
+    scope:p.ambito||p.demarcacio||p.pro_n_ine||null,
+    areaHa:Number.isFinite(area)&&area>0?area:Number.isFinite(areaFromShape)&&areaFromShape>0?areaFromShape/10000:null,
+    designationYear:Number.isFinite(Number(p.anio_alta))?Number(p.anio_alta):yearMatch?Number(yearMatch[0]):null,
+    authority:p.nombre_organismo||p.organismo||null,
     geometryType:feature.geometry?.type||null,
   };
 }
 
-async function queryProtectedLayer({base,workspace,layer,category,bbox,geometry}) {
-  const url=wfsUrl(base,workspace,layer,bbox);
-  const {data}=await getBytes(url,MAX_WFS_BYTES,30000);
+async function queryProtectedLayer({base,workspace,layer,category,bbox,geometry,count=100,sourceName='Ministerio para la Transición Ecológica y el Reto Demográfico — IEPNB'}) {
+  const url=wfsUrl(base,workspace,layer,bbox,count);
+  const {data}=await getBytes(url,MAX_WFS_BYTES,18000);
   let payload;
   try{payload=JSON.parse(data.toString('utf8'));}catch{throw new Error('La respuesta WFS no es GeoJSON válido.');}
   const features=Array.isArray(payload.features)?payload.features:[];
@@ -219,20 +246,34 @@ async function queryProtectedLayer({base,workspace,layer,category,bbox,geometry}
     matchedCount:Number.isFinite(matched)?matched:features.length,
     truncated:!Number.isFinite(matched)||matched>features.length,
     intersections:intersecting,
-    source:{name:'Ministerio para la Transición Ecológica y el Reto Demográfico — IEPNB',service:`WFS 2.0.0 · ${workspace}:${layer}`,url:base,accessedAt:new Date().toISOString(),status:'ok'},
+    source:{name:sourceName,service:`WFS 2.0.0 · ${workspace}:${layer}`,url:base,accessedAt:new Date().toISOString(),status:'ok'},
   };
 }
 
 export async function fetchProtectedAreaAnalysis(geometry) {
   const bbox=geometryBbox(geometry);
   const definitions=[
-    {base:RN2000_WFS,workspace:'RN2000',layer:'rn2000_2024',category:'Red Natura 2000'},
-    {base:ENP_WFS,workspace:'ENP',layer:'enp_2024',category:'Espacio natural protegido'},
+    {base:RN2000_WFS,workspace:'RN2000',layer:'rn2000_2024',category:'Red Natura 2000',count:100},
+    {base:ENP_WFS,workspace:'ENP',layer:'enp_2024',category:'Espacio natural protegido',count:100},
+    {base:'https://iepnb.gob.es/geoserver/vias_pecuarias/ows',workspace:'vias_pecuarias',layer:'rgvp_2024',category:'Vía pecuaria clasificada',count:50},
+    {base:'https://gis.miteco.gob.es/geoserver/agua/ows',workspace:'agua',layer:'DPH_Deslindado',category:'Dominio público hidráulico deslindado',count:30,sourceName:'MITECO — Sistema Nacional de Cartografía de Zonas Inundables'},
+    {base:'https://gis.miteco.gob.es/geoserver/agua/ows',workspace:'agua',layer:'DPH_Estimado',category:'Dominio público hidráulico cartográfico estimado',count:30,sourceName:'MITECO — Sistema Nacional de Cartografía de Zonas Inundables'},
+    {base:'https://gis.miteco.gob.es/geoserver/agua/ows',workspace:'agua',layer:'ZI_Laminas_ZFP',category:'Zona de flujo preferente',count:20,sourceName:'MITECO — Sistema Nacional de Cartografía de Zonas Inundables'},
+    {base:'https://gis.miteco.gob.es/geoserver/agua/ows',workspace:'agua',layer:'Zi_laminas_q10',category:'Zona inundable · T=10 años',count:20,sourceName:'MITECO — Sistema Nacional de Cartografía de Zonas Inundables'},
+    {base:'https://gis.miteco.gob.es/geoserver/agua/ows',workspace:'agua',layer:'Zi_laminas_q50',category:'Zona inundable · T=50 años',count:20,sourceName:'MITECO — Sistema Nacional de Cartografía de Zonas Inundables'},
+    {base:'https://gis.miteco.gob.es/geoserver/agua/ows',workspace:'agua',layer:'Zi_laminas_q100',category:'Zona inundable · T=100 años',count:20,sourceName:'MITECO — Sistema Nacional de Cartografía de Zonas Inundables'},
+    {base:'https://gis.miteco.gob.es/geoserver/agua/ows',workspace:'agua',layer:'Zi_laminas_q500',category:'Zona inundable · T=500 años',count:20,sourceName:'MITECO — Sistema Nacional de Cartografía de Zonas Inundables'},
   ];
-  const results=await Promise.all(definitions.map(async def=>{
-    try{return await queryProtectedLayer({...def,bbox,geometry});}
-    catch(error){return {status:'unavailable',candidateCount:0,matchedCount:null,truncated:false,intersections:[],warning:error.message,source:{name:'Ministerio para la Transición Ecológica y el Reto Demográfico — IEPNB',service:`WFS 2.0.0 · ${def.workspace}:${def.layer}`,url:def.base,accessedAt:new Date().toISOString(),status:'unavailable'}};}
-  }));
+  const results=new Array(definitions.length);let cursor=0;
+  async function worker(){
+    while(true){
+      const index=cursor++;if(index>=definitions.length)return;
+      const def=definitions[index];
+      try{results[index]=await queryProtectedLayer({...def,bbox,geometry});}
+      catch(error){results[index]={status:'unavailable',candidateCount:0,matchedCount:null,truncated:false,intersections:[],warning:error.message,source:{name:def.sourceName||'Ministerio para la Transición Ecológica y el Reto Demográfico — IEPNB',service:`WFS 2.0.0 · ${def.workspace}:${def.layer}`,url:def.base,accessedAt:new Date().toISOString(),status:'unavailable'}};}
+    }
+  }
+  await Promise.all(Array.from({length:4},worker));
   return {status:results.every(r=>r.status==='ok')?'ok':'partial',intersections:results.flatMap(r=>r.intersections),layers:results,queriedBbox:bbox};
 }
 
