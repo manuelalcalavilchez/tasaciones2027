@@ -28,16 +28,3 @@ test('empty or unverified market evidence does not produce an invented value', (
   assert.equal(result.income, null);
   assert.equal(result.cost, null);
 });
-
-test('valuation PDF generator produces a valid PDF buffer with transparent assumptions', async () => {
-  const { buildValuationPdf } = await import('../valuation-engine/report.js');
-  const pdf = await buildValuationPdf({
-    id: 'test', reference_catastral: 'TEST-REFERENCE', parcel_reference: 'TEST-REFERENCE',
-    status: 'draft', adopted_value_eur: null, adopted_method: null,
-    data: { surfaceM2: 1000, assumptions: 'Datos de prueba y sin valor de mercado declarado.' },
-    calculations: {}, analysis_data: { cadastralUnits: [{ municipality: 'Almería', province: 'Almería' }] },
-  }, []);
-  assert.ok(Buffer.isBuffer(pdf));
-  assert.equal(pdf.subarray(0, 4).toString(), '%PDF');
-  assert.ok(pdf.length > 1000);
-});

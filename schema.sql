@@ -1,3 +1,5 @@
+DROP TABLE IF EXISTS cadastral_reports;
+
 CREATE TABLE IF NOT EXISTS app_users (
   id BIGSERIAL PRIMARY KEY,
   username TEXT NOT NULL UNIQUE,
@@ -59,15 +61,6 @@ CREATE INDEX IF NOT EXISTS cadastral_analyses_reference_idx ON cadastral_analyse
 CREATE INDEX IF NOT EXISTS cadastral_analyses_created_idx ON cadastral_analyses (created_at DESC);
 CREATE INDEX IF NOT EXISTS cadastral_analyses_data_gin ON cadastral_analyses USING GIN (data);
 
-CREATE TABLE IF NOT EXISTS cadastral_reports (
-  id TEXT PRIMARY KEY,
-  analysis_id TEXT NOT NULL REFERENCES cadastral_analyses(id) ON DELETE CASCADE,
-  generated_by BIGINT REFERENCES app_users(id),
-  file_name TEXT NOT NULL,
-  byte_length BIGINT NOT NULL,
-  generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS cadastral_reports_generated_idx ON cadastral_reports (generated_at DESC);
 
 -- Economic valuation workspace. All inputs are user-entered and attributable;
 -- no market values or comparable evidence are fabricated by the application.

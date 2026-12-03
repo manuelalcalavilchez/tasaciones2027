@@ -98,6 +98,8 @@ document.addEventListener('DOMContentLoaded', () => {
       'Erosión potencial': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'ErosionPotencialNiveles', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES' }),
       'Movimientos en masa': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'MovimientosMasa', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES' }),
       'Cárcavas': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'carcavas', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES' }),
+      'Recintos SIGPAC · FEGA': L.tileLayer.wms('https://sigpac-hubcloud.es/wms', { layers: 'AU.Sigpac:recinto', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© FEGA · SIGPAC · CC BY 4.0' }),
+      'Cultivo declarado SIGPAC · FEGA': L.tileLayer.wms('https://sigpac-hubcloud.es/wms', { layers: 'AU.Sigpac:cultivo_declarado', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© FEGA · SIGPAC · CC BY 4.0' }),
       'Cartografía catastral': L.tileLayer.wms('https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx', { layers: 'Catastro', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.9, attribution: '© Dirección General del Catastro' }),
       'Sistema de Información Urbana': L.tileLayer.wms('https://mapas.fomento.gob.es/arcgis/services/SIU/Servicios_OGC/MapServer/WMSServer', { layers: 'OGC_Clases_Suelo', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© Sistema de Información Urbana' }),
     };
@@ -106,10 +108,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (provinceNames.some((part) => ['alicante', 'alacant', 'castellon', 'castello', 'valencia'].includes(part))) {
       overlays['GVA · Clasificación'] = L.tileLayer.wms('https://terramapas.icv.gva.es/0702_Planeamiento', { layers: 'Planeamiento.Clasificacion', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© Institut Cartogràfic Valencià' });
       overlays['GVA · Zonificación'] = L.tileLayer.wms('https://terramapas.icv.gva.es/0702_Planeamiento', { layers: 'Planeamiento.Zonificacion', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© Institut Cartogràfic Valencià' });
-    }
-    if (normalizedProvince === 'murcia' || normalizedProvince === 'region de murcia') {
-      overlays['Murcia · Clasificación'] = L.tileLayer.wms('https://mapas-gis-inter.carm.es/geoserver/SIT_USU_PLA_URB_CARM/wms', { layers: 'clases_plu_ze_37mun', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© IDERM · Región de Murcia' });
-      overlays['Murcia · Usos del suelo'] = L.tileLayer.wms('https://mapas-gis-inter.carm.es/geoserver/SIT_USU_PLA_URB_CARM/wms', { layers: 'plu_ze_37_mun_uso_suelo', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© IDERM · Región de Murcia' });
     }
     pnoa.addTo(mapInstance);
     L.control.layers(baseLayers, overlays, { collapsed: true, position: 'topright' }).addTo(mapInstance);
@@ -171,6 +169,36 @@ document.addEventListener('DOMContentLoaded', () => {
     button.disabled=!currentGeometry;
   }
 
+  function renderSigpac(sigpac) {
+    const host = document.querySelector('#sigpac-summary');
+    const status = document.querySelector('#sigpac-status');
+    const button = document.querySelector('#analyse-sigpac');
+    if (!sigpac) {
+      host.hidden = true;
+      status.textContent = 'Todavía no se ha consultado SIGPAC.';
+      button.disabled = !currentGeometry;
+      return;
+    }
+    const recintos = Array.isArray(sigpac.recintos) ? sigpac.recintos : [];
+    const rows = recintos.map(item => {
+      const cropText = (item.cropDeclarations || []).map(crop => [
+        crop.productCode ? `Producto ${crop.productCode}` : null,
+        crop.secondaryProductCode ? `Secundario ${crop.secondaryProductCode}` : null,
+        crop.exploitationSystem === 'R' ? 'Regadío' : crop.exploitationSystem === 'S' ? 'Secano' : null,
+        crop.declaredAreaM2 == null ? null : `${number(crop.declaredAreaM2)} m² declarados`,
+      ].filter(Boolean).join(' · ')).join('<br>');
+      return `<tr><td><strong>${esc(item.sigpacReference || item.id || '—')}</strong></td><td>${esc(item.useCode || '—')}</td><td>${item.areaM2 == null ? '—' : `${number(item.areaM2)} m²`}</td><td>${item.slopePermille == null ? '—' : `${number(item.slopePermille)} ‰`}</td><td>${item.altitudeM == null ? '—' : `${number(item.altitudeM)} m`}</td><td>${cropText || 'Sin declaración asociada recuperada'}</td></tr>`;
+    }).join('');
+    host.innerHTML = `<div class="territorial-stats"><article><span>Recintos intersectados</span><strong>${number(sigpac.recintosCount || 0)}</strong></article><article><span>Declaraciones de cultivo</span><strong>${number(sigpac.cropDeclarationsCount || 0)}</strong></article><article><span>Estado de consulta</span><strong>${esc(sigpac.status || '—')}</strong></article></div>
+      ${rows ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Referencia SIGPAC</th><th>Uso</th><th>Superficie oficial del recinto</th><th>Pendiente media</th><th>Altitud media</th><th>Cultivo declarado</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No se han detectado recintos intersectados en los datos recuperados.</p>'}
+      <p class="muted">Las superficies del recinto son las publicadas por SIGPAC y corresponden al recinto completo, no a la porción de intersección con la parcela catastral. La superficie de cultivo declarado se conserva separada. Los códigos de producto y uso no se traducen sin un catálogo oficial de campaña.</p>
+      ${(sigpac.warnings || []).map(warning => `<p class="notice">${esc(warning)}</p>`).join('')}
+      <div class="territorial-sources">${(sigpac.sources || []).map(source => `<span>${esc(source.service)} · ${esc(source.status)} · ${esc(source.license || '')}</span>`).join('')}</div>`;
+    host.hidden = false;
+    status.textContent = sigpac.queriedAt ? `Consulta SIGPAC: ${new Date(sigpac.queriedAt).toLocaleString('es-ES')} · ${esc(sigpac.status)}` : 'Resultado SIGPAC guardado.';
+    button.disabled = !currentGeometry;
+  }
+
   function renderAnalysis(payload) {
     const data = payload.data || payload;
     currentAnalysisId = payload.id || null;
@@ -201,11 +229,10 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#subparcel-rows').innerHTML = subparcels.length ? subparcels.map((item) => `<tr><td>${esc(item.code)}</td><td>${esc([item.cadastralClassification, item.crop].filter(Boolean).join(' · '))}</td><td>${esc(item.productiveIntensity)}</td><td>${item.surfaceM2 == null ? '—' : `${number(item.surfaceM2)} m²`}</td></tr>`).join('') : '<tr><td colspan="4">Sin subparcelas devueltas por Catastro.</td></tr>';
     const warnings = document.querySelector('#analysis-warnings');
     if (data.warnings?.length) { warnings.hidden = false; warnings.textContent = data.warnings.join(' '); } else { warnings.hidden = true; }
-    const pdf = document.querySelector('#pdf-link');
-    pdf.href = `/api/cadastre/analyses/${encodeURIComponent(payload.id)}/report.pdf`;
     result.hidden = false;
     createMap(data.geometry, reference, area, place, primary.province);
     renderTerritorial(data.territorial || null);
+    renderSigpac(data.sigpac || null);
     result.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -231,6 +258,27 @@ document.addEventListener('DOMContentLoaded', () => {
     }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
   });
 
+  document.querySelector('#analyse-sigpac')?.addEventListener('click', async () => {
+    if (!currentAnalysisId) return;
+    const button = document.querySelector('#analyse-sigpac');
+    const status = document.querySelector('#sigpac-status');
+    button.disabled = true;
+    status.textContent = 'Consultando recintos y cultivos declarados del FEGA…';
+    try {
+      const response = await fetch(`/api/cadastre/analyses/${encodeURIComponent(currentAnalysisId)}/sigpac`, {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'No se pudo completar la consulta SIGPAC.');
+      renderSigpac(data);
+      status.textContent += ' · Resultado guardado en el expediente.';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     button.disabled = true;
@@ -244,7 +292,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'No se pudo completar el análisis.');
-      status.textContent = 'Análisis guardado. Ya puedes generar el dossier PDF.';
+      status.textContent = 'Análisis guardado. Ya puedes consultar el relieve, las afecciones y SIGPAC.';
       status.className = 'analysis-status success';
       renderAnalysis(data);
       await loadRecent();

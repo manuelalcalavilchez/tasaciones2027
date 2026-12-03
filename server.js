@@ -6,10 +6,9 @@ import pg from 'pg';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fetchCadastralData, normaliseReference } from './cadastre.js';
-import { buildCadastralPdf } from './report.js';
 import { calculateValuation } from './valuation-engine/calculation.js';
-import { buildValuationPdf } from './valuation-engine/report.js';
 import { analyzeTerritorialContext } from './territorial.js';
+import { fetchSigpacAnalysis } from './sigpac.js';
 
 const { Pool } = pg;
 const app = express();
@@ -169,6 +168,45 @@ app.post('/api/auth/login', async (req, res) => {
 
 app.get('/api/auth/verify', requireAuth, (_req, res) => res.status(204).end());
 
+app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res, next) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, username AS email, role, active, created_at AS "createdAt" FROM app_users ORDER BY created_at DESC, id DESC',
+    );
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/users', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const email = normalizedUsername(req.body);
+    const password = String(req.body?.password || '');
+    const role = String(req.body?.role || 'tasador');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(422).json({ detail: 'Introduce un correo electrónico válido.' });
+    }
+    if (password.length < 14) {
+      return res.status(422).json({ detail: 'La contraseña debe tener al menos 14 caracteres.' });
+    }
+    if (!['admin', 'tasador', 'consulta'].includes(role)) {
+      return res.status(422).json({ detail: 'El rol seleccionado no es válido.' });
+    }
+    const hash = await bcrypt.hash(password, 12);
+    let result;
+    try {
+      result = await pool.query(
+        'INSERT INTO app_users (username, password_hash, role) VALUES ($1, $2, $3) RETURNING id, username AS email, role, active, created_at AS "createdAt"',
+        [email, hash, role],
+      );
+    } catch (error) {
+      if (error.code === '23505') return res.status(409).json({ detail: 'Ya existe una cuenta con ese correo electrónico.' });
+      throw error;
+    }
+    await audit(req, 'create', 'user', String(result.rows[0].id), { email, role });
+    res.status(201).json(result.rows[0]);
+  } catch (error) { next(error); }
+});
+
 app.get('/api/auth/me', requireAuth, (req, res) => {
   const user = req.session.user;
   res.json({
@@ -260,10 +298,9 @@ app.put('/api/config', requireAuth, requireAdmin, async (req, res) => {
 app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
   const result = await pool.query('SELECT COUNT(*)::int AS count FROM appraisals');
   const analyses = await pool.query('SELECT COUNT(*)::int AS count FROM cadastral_analyses');
-  const reports = await pool.query('SELECT COUNT(*)::int AS count FROM cadastral_reports');
   const valuations = await pool.query('SELECT COUNT(*)::int AS count FROM valuation_cases');
   const parcels = await pool.query('SELECT COUNT(DISTINCT parcel_reference)::int AS count FROM cadastral_analyses');
-  res.json({ expedientes: result.rows[0].count, parcelas: parcels.rows[0].count, valoraciones: valuations.rows[0].count, informes: reports.rows[0].count });
+  res.json({ expedientes: result.rows[0].count, parcelas: parcels.rows[0].count, valoraciones: valuations.rows[0].count });
 });
 
 
@@ -359,28 +396,6 @@ app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, next) => {
-  try {
-    const isAdmin = req.session.user.role === 'admin';
-    const query = isAdmin
-      ? 'SELECT * FROM cadastral_analyses WHERE id = $1'
-      : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
-    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
-    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
-    const row = result.rows[0];
-    const pdf = await buildCadastralPdf(row);
-    const fileName = `dossier-catastral-${row.parcel_reference}.pdf`;
-    await pool.query(
-      'INSERT INTO cadastral_reports (id, analysis_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5)',
-      [randomUUID(), row.id, req.session.user.id, fileName, pdf.length],
-    );
-    await audit(req, 'generate_pdf', 'cadastral_analysis', row.id, { fileName, byteLength: pdf.length });
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-    res.setHeader('Content-Length', String(pdf.length));
-    res.send(pdf);
-  } catch (error) { next(error); }
-});
 
 
 // Transparent valuation workspace linked to one saved cadastral analysis.
@@ -479,20 +494,6 @@ app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
 });
 
 
-app.get('/api/valuations/:id/report.pdf', requireAuth, async (req, res, next) => {
-  try {
-    const row = await getValuationCase(req, req.params.id);
-    if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
-    const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [row.id]);
-    const pdf = await buildValuationPdf(row, comps.rows);
-    await audit(req, 'generate_pdf', 'valuation_case', row.id, { byteLength: pdf.length });
-    const fileName = `valoracion-${row.parcel_reference}.pdf`;
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-    res.setHeader('Content-Length', String(pdf.length));
-    res.send(pdf);
-  } catch (error) { next(error); }
-});
 
 
 app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res, next) => {
@@ -514,6 +515,29 @@ app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res,
       protectedIntersectionCount: territorial.protectedAreas?.intersections?.length || 0,
     });
     res.json(territorial);
+  } catch (error) { next(error); }
+});
+
+// SIGPAC: intersect official FEGA recintos and declared-crop features with the saved parcel geometry.
+app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT id, data, geometry_geojson FROM cadastral_analyses WHERE id=$1'
+      : 'SELECT id, data, geometry_geojson FROM cadastral_analyses WHERE id=$1 AND created_by=$2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado.' });
+    const row = result.rows[0];
+    const geometry = row.geometry_geojson || row.data?.geometry;
+    if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para consultar SIGPAC.' });
+    const sigpac = await fetchSigpacAnalysis(geometry);
+    await pool.query("UPDATE cadastral_analyses SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{sigpac}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(sigpac)]);
+    await audit(req, 'analyze_sigpac', 'cadastral_analysis', row.id, {
+      status: sigpac.status,
+      recintosCount: sigpac.recintosCount,
+      cropDeclarationsCount: sigpac.cropDeclarationsCount,
+    });
+    res.json(sigpac);
   } catch (error) { next(error); }
 });
 
