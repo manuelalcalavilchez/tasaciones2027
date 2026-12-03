@@ -17,6 +17,7 @@ services:
   api:
     build:
       context: ./backend
+      dockerfile: Dockerfile
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       APP_ENV: ${APP_ENV:-production}
@@ -28,10 +29,9 @@ services:
     restart: unless-stopped
 
   web:
-    image: nginx:1.27-alpine
-    volumes:
-      - ./frontend:/usr/share/nginx/html:ro
-      - ./infrastructure/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
     depends_on:
       - api
     networks:
