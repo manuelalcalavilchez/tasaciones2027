@@ -111,6 +111,11 @@ class LoginPayload(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class ChangePasswordPayload(BaseModel):
+    current_password: str = Field(min_length=1, max_length=1024)
+    new_password: str = Field(min_length=14, max_length=1024)
+
+
 class CreateUserPayload(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=14, max_length=1024)
@@ -198,6 +203,24 @@ def logout(request: Request, response: Response):
             conn.execute("DELETE FROM auth_sessions WHERE token_hash=%s", (token_digest(token),))
     response.delete_cookie(SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
     return {"ok": True}
+
+
+@app.post("/api/auth/change-password", tags=["authentication"])
+def change_password(payload: ChangePasswordPayload, user=Depends(current_user)):
+    with db() as conn:
+        row = conn.execute(
+            "SELECT password_hash FROM auth_users WHERE id=%s AND is_active=TRUE",
+            (user["id"],),
+        ).fetchone()
+        if not row or not verify_password(payload.current_password, row[0]):
+            raise HTTPException(status_code=400, detail="La contraseña actual no es correcta")
+        conn.execute(
+            "UPDATE auth_users SET password_hash=%s WHERE id=%s",
+            (hash_password(payload.new_password), user["id"]),
+        )
+        # Revoke all sessions; require a fresh login after changing the password.
+        conn.execute("DELETE FROM auth_sessions WHERE user_id=%s", (user["id"],))
+    return {"ok": True, "message": "Contraseña actualizada. Inicia sesión de nuevo."}
 
 
 @app.get("/api", tags=["system"])
