@@ -62,6 +62,7 @@
       <section id="analysis-result" class="analysis-result" hidden>
         <div class="result-heading">
           <div><p class="eyebrow">RESULTADO DE CONSULTA</p><h2 id="result-reference">—</h2><p id="result-location" class="muted"></p></div>
+          <div class="result-actions"><button class="button primary" type="button" id="generate-analysis-report">Generar informe PDF</button></div>
         </div>
         <div class="stat-grid cadastral-stats">
           <div class="stat">Superficie de parcela<strong id="result-area">—</strong><span>m² · <span id="result-area-source">Fuente: INSPIRE / Catastro</span></span></div>
@@ -127,7 +128,7 @@
       </section>
 
       <section class="panel" id="lot-result" hidden>
-        <div class="list-heading"><div><p class="eyebrow">UNIDAD AGRUPADA</p><h2 id="lot-result-name"></h2><p id="lot-result-description" class="muted"></p></div><button class="button primary" type="button" id="analyse-lot-territory">Analizar lote completo</button></div>
+        <div class="list-heading lot-result-heading"><div><p class="eyebrow">UNIDAD AGRUPADA</p><h2 id="lot-result-name"></h2><p id="lot-result-description" class="muted"></p></div><div class="result-actions"><button class="button" type="button" id="analyse-lot-territory">Analizar lote completo</button><button class="button primary" type="button" id="generate-lot-report">Generar informe PDF del lote</button></div></div>
         <div class="stat-grid"><div class="stat">Superficie geométrica unificada<strong id="lot-result-area">—</strong><span>m² · sin solapamientos duplicados</span></div><div class="stat">Elementos de origen<strong id="lot-result-members">—</strong><span>Parcelas o análisis seleccionados</span></div><div class="stat">Geometría<strong id="lot-result-geometry">—</strong><span>Polígono o multipolígono</span></div></div>
         <div id="lot-members-summary"></div>
         <p id="lot-territorial-status" class="analysis-status" role="status" aria-live="polite"></p>
@@ -137,6 +138,6 @@
   </div>
   <script src="/assets/vendor/leaflet/leaflet.js"></script>
   <script src="/assets/js/app.js"></script>
-  <script src="/assets/js/cadastre.js?v=batch-lot-mode-v1"></script>
+  <script src="/assets/js/cadastre.js?v=report-pdf-v1"></script>
 </body>
 </html>
