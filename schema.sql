@@ -41,3 +41,30 @@ CREATE TABLE IF NOT EXISTS auth_login_attempts (
   attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS auth_login_attempts_lookup_idx ON auth_login_attempts (email, ip_address, attempted_at);
+
+-- Structured cadastral analyses. Geometry is stored as GeoJSON so this schema
+-- remains compatible with the existing PostgreSQL service; PostGIS can be
+-- introduced later through a separately planned migration.
+CREATE TABLE IF NOT EXISTS cadastral_analyses (
+  id TEXT PRIMARY KEY,
+  reference_catastral VARCHAR(20) NOT NULL,
+  parcel_reference VARCHAR(14) NOT NULL,
+  data JSONB NOT NULL,
+  geometry_geojson JSONB,
+  source_metadata JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_by BIGINT REFERENCES app_users(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS cadastral_analyses_reference_idx ON cadastral_analyses (reference_catastral);
+CREATE INDEX IF NOT EXISTS cadastral_analyses_created_idx ON cadastral_analyses (created_at DESC);
+CREATE INDEX IF NOT EXISTS cadastral_analyses_data_gin ON cadastral_analyses USING GIN (data);
+
+CREATE TABLE IF NOT EXISTS cadastral_reports (
+  id TEXT PRIMARY KEY,
+  analysis_id TEXT NOT NULL REFERENCES cadastral_analyses(id) ON DELETE CASCADE,
+  generated_by BIGINT REFERENCES app_users(id),
+  file_name TEXT NOT NULL,
+  byte_length BIGINT NOT NULL,
+  generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS cadastral_reports_generated_idx ON cadastral_reports (generated_at DESC);

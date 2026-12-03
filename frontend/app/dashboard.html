@@ -3,14 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Panel | Tasaciones 2027</title>
+  <title>Panel | Análisis territorial</title>
   <link rel="stylesheet" href="/assets/css/main.css">
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
-      <a class="brand" href="/">TASACIONES·2027</a>
+      <a class="brand" href="/">ANÁLISIS TERRITORIAL</a>
       <a class="item active" href="/app/dashboard.html">Resumen</a>
+      <a class="item" href="/app/analisis-catastral.html">Análisis catastral</a>
       <a class="item" href="/app/expedientes.html">Expedientes</a>
       <a class="item" href="/app/parcelas.html">Parcelas</a>
       <a class="item" href="/app/valoraciones.html">Valoraciones</a>
@@ -36,10 +37,9 @@
         <div class="stat">Valoraciones<strong data-stat="valoraciones">—</strong><span>Análisis económicos</span></div>
         <div class="stat">Informes<strong data-stat="informes">—</strong><span>Documentos generados</span></div>
       </div>
-      <section class="panel">
-        <h2>Gestión de expedientes activa</h2>
-        <p class="muted">Los expedientes se guardan en PostgreSQL. Puedes crear, consultar, actualizar su valoración y eliminar registros desde el módulo de expedientes. Parcelas, cálculo económico e informes siguen en fase de desarrollo.</p>
-        <a class="button primary" href="/app/expedientes.html">Abrir expedientes</a>
+      <section class="panel dashboard-feature">
+        <div><p class="eyebrow">PRIMER FLUJO OPERATIVO</p><h2>Empieza por una referencia catastral</h2><p class="muted">Obtén la descripción catastral no protegida, la geometría parcelaria y un dossier territorial en PDF con las fuentes identificadas.</p></div>
+        <a class="button primary" href="/app/analisis-catastral.html">Nuevo análisis catastral</a>
       </section>
       <section class="panel">
         <h2>Cambiar contraseña</h2>
