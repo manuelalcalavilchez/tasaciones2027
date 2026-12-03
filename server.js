@@ -9,6 +9,7 @@ import { fetchCadastralData, normaliseReference } from './cadastre.js';
 import { buildCadastralPdf } from './report.js';
 import { calculateValuation } from './valuation-engine/calculation.js';
 import { buildValuationPdf } from './valuation-engine/report.js';
+import { analyzeTerritorialContext } from './territorial.js';
 
 const { Pool } = pg;
 const app = express();
@@ -490,6 +491,29 @@ app.get('/api/valuations/:id/report.pdf', requireAuth, async (req, res, next) =>
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
     res.setHeader('Content-Length', String(pdf.length));
     res.send(pdf);
+  } catch (error) { next(error); }
+});
+
+
+app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT id, data, geometry_geojson FROM cadastral_analyses WHERE id=$1'
+      : 'SELECT id, data, geometry_geojson FROM cadastral_analyses WHERE id=$1 AND created_by=$2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado.' });
+    const row = result.rows[0];
+    const geometry = row.geometry_geojson || row.data?.geometry;
+    if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para estudiar el relieve y las afecciones.' });
+    const territorial = await analyzeTerritorialContext(geometry);
+    await pool.query("UPDATE cadastral_analyses SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{territorial}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(territorial)]);
+    await audit(req, 'analyze_territorial_context', 'cadastral_analysis', row.id, {
+      terrainStatus: territorial.terrain?.status,
+      protectedAreasStatus: territorial.protectedAreas?.status,
+      protectedIntersectionCount: territorial.protectedAreas?.intersections?.length || 0,
+    });
+    res.json(territorial);
   } catch (error) { next(error); }
 });
 

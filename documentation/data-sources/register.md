@@ -41,3 +41,20 @@ La consulta `Consulta_DNPRC` acepta referencias de 14, 18 o 20 posiciones; una r
 | IDERM / Región de Murcia | WMS `clases_plu_ze_37mun`, `plu_ze_37_mun_uso_suelo` | Contexto regional de Murcia |
 
 Los servicios de Red Natura, montes y vías pecuarias anotados en el inventario histórico no se han activado: durante la comprobación actual no devolvieron un documento XML WMS válido. Se mantienen pendientes de verificación, no como fuentes operativas.
+
+## Relieve y espacios protegidos (segunda integración)
+
+| Fuente | Servicio / capa | Estado | Límites |
+|---|---|---|---|
+| IGN / CNIG / IDEE | WCS 2.0.1 `Elevacion4258_5`, `Elevacion4258_25`, `Elevacion4258_200` | Descarga real probada; cálculo de elevación, pendiente y orientación integrado bajo demanda | MDT05 de paso de malla 5 m; las resoluciones 25/200 m se seleccionan para parcelas extensas. La ficha de producto identifica alturas ortométricas y licencia CC BY 4.0. La descripción `DescribeCoverage` del WCS presenta una unidad de rango genérica no coherente con el MDT; se conserva una advertencia explícita en el expediente y PDF. La estadística es sensible a resolución, número de celdas y geometría. |
+| MITECO / IEPNB | WFS 2.0.0 `RN2000:rn2000_2024` | GetFeature GeoJSON probado; intersección exacta local con la parcela | Capa de referencia 2024. Un resultado sin intersección solo se informa si la respuesta fue completa y válida. |
+| MITECO / IEPNB | WFS 2.0.0 `ENP:enp_2024` | GetFeature GeoJSON probado; intersección exacta local con la parcela | Capa de referencia 2024. No sustituye informe sectorial o certificación administrativa. |
+| MITECO / IEPNB | WMS `RN2000:rn2000_2024` y `ENP:enp_2024` | GetMap PNG probado; añadido como overlay del visor | Visualización orientativa, no certifica afección ni ausencia de ella. |
+| REDIAM / Junta de Andalucía | WMS/WFS Red Natura 2000 y RENPA | Catálogo oficial identificado; endpoint WMS ensayado devolvió HTML de error MapServer | No se usa en los cálculos mientras no responda correctamente. Se conserva MITECO/IEPNB como fuente interoperable consultada. |
+
+### Reglas del análisis territorial
+
+- El relieve se descarga como ASCII Grid a partir del WCS y se recorta estadísticamente por los centros de celda que caen dentro de la geometría parcelaria. La pendiente se estima mediante diferencias finitas de vecindad 3×3; la orientación se expresa en grados y rumbo cardinal.
+- Para evitar solicitudes excesivas, la resolución se selecciona según el tamaño de la parcela y se limita el número de celdas procesadas. Las parcelas con pocas celdas se marcan con muestra reducida.
+- Las capas protegidas se consultan mediante BBOX como filtro inicial; después se calcula la intersección geométrica entre polígonos, incluidos huecos interiores. Los resultados truncados o fuentes no disponibles se marcan como parciales y nunca como “sin afecciones”.
+- Fuentes oficiales: [WCS MDT en IDEE](https://servicios.idee.es/wcs-inspire/mdt?service=WCS&version=2.0.1&request=GetCapabilities), [ficha del MDT05](https://datos.gob.es/es/catalogo/e00125901-spaignmdt05), [producto MDT del IGN](https://pnoa.ign.es/pnoa-lidar/modelo-digital-del-terreno), [servicios WMS/WFS REDIAM](https://www.juntadeandalucia.es/medioambiente/portal/acceso-rediam/geoportal/servicios-ogc), [Red Natura 2000 Andalucía](https://www.juntadeandalucia.es/medioambiente/portal/landing-page-servicio-ogc/-/asset_publisher/1qlWV3LW9vV6/content/rediam-wms-wfs-red-natura-2000-lic-zec-y-zepa-en-andalucia/20151) y [catálogo WMS Biodiversidad y Bosques MITECO](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/biodiversidad/wms_bdn.html).

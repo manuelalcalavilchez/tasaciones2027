@@ -184,3 +184,12 @@ footer small { margin-left:12px; color:#97a199; }
 @media(max-width:700px){.valuation-create{align-items:stretch;flex-direction:column}.valuation-create .button{width:100%}.valuation-results{grid-template-columns:1fr}}
 .batch-import-panel textarea { width:100%; min-height:100px; padding:12px; border:1px solid var(--line); background:#fbfcf9; color:var(--ink); font:inherit; resize:vertical; }
 .batch-import-panel label { display:block; margin:14px 0 8px; font-size:12px; font-weight:700; }
+
+.territorial-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:18px 0 24px; }
+.territorial-stats article { display:flex; flex-direction:column; gap:8px; padding:15px; border:1px solid var(--line); background:#f7faf8; }
+.territorial-stats article span,.territorial-sources span { color:var(--muted); font-size:10px; line-height:1.5; }
+.territorial-stats article strong { color:var(--ink); font-family:var(--serif); font-size:20px; font-weight:400; }
+.territorial-protection h3 { margin:0 0 8px; font-family:var(--serif); font-size:20px; font-weight:400; }
+.territorial-sources { display:grid; gap:5px; margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+.territorial-panel .list-heading { align-items:center; }
+@media(max-width:700px){.territorial-panel .list-heading{align-items:flex-start;flex-direction:column}.territorial-panel .list-heading .button{width:100%}}
