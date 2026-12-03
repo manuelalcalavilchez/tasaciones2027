@@ -105,4 +105,161 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }).catch(() => {});
   }
+
+  const expedientesPage = document.querySelector('[data-expedientes-page]');
+  if (expedientesPage) {
+    const listNode = document.querySelector('[data-appraisals-list]');
+    const countNode = document.querySelector('[data-expedientes-count]');
+    const messageNode = document.querySelector('[data-expedientes-message]');
+    const form = document.querySelector('[data-appraisal-form]');
+    const createButton = document.querySelector('[data-create-submit]');
+    const refreshButton = document.querySelector('[data-refresh-expedientes]');
+
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[char]));
+    const money = (value) => new Intl.NumberFormat('es-ES', {
+      style: 'currency', currency: 'EUR', maximumFractionDigits: 0
+    }).format(Number(value || 0));
+
+    const showMessage = (message, isError = false) => {
+      if (!messageNode) return;
+      messageNode.textContent = message;
+      messageNode.style.color = isError ? '#9b3d34' : '';
+    };
+
+    const renderRows = (records) => {
+      if (!listNode) return;
+      if (!records.length) {
+        listNode.innerHTML = '<tr><td colspan="7" class="table-empty">Todavía no hay expedientes. Puedes crear el primero desde el formulario.</td></tr>';
+        return;
+      }
+      listNode.innerHTML = records.map((item) => {
+        const id = escapeHtml(item.id);
+        return '<tr>' +
+          '<td><strong>' + escapeHtml(item.expediente) + '</strong><br><span class="muted">' + escapeHtml(item.status || 'Pendiente') + '</span></td>' +
+          '<td>' + escapeHtml(item.client || item.titular || '—') + '</td>' +
+          '<td>' + escapeHtml(item.referenceCatastral || '—') + '</td>' +
+          '<td>' + escapeHtml(item.municipality || '—') + '</td>' +
+          '<td>' + (item.surfaceArea ? escapeHtml(item.surfaceArea) + ' m²' : '—') + '</td>' +
+          '<td>' + money(item.valuation) + '</td>' +
+          '<td><div class="table-actions">' +
+            '<input aria-label="Nueva valoración" type="number" min="0" step="0.01" value="' + escapeHtml(item.valuation ?? 0) + '" data-valuation-id="' + id + '">' +
+            '<button type="button" data-save-valuation="' + id + '">Guardar</button>' +
+            '<button type="button" class="danger" data-delete-appraisal="' + id + '">Borrar</button>' +
+          '</div></td>' +
+        '</tr>';
+      }).join('');
+    };
+
+    const loadAppraisals = async () => {
+      if (countNode) countNode.textContent = 'Consultando PostgreSQL…';
+      try {
+        const response = await fetch('/api/appraisals', { credentials: 'same-origin' });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+          window.location.replace('/app/login.html');
+          return;
+        }
+        if (!response.ok) throw new Error(data.detail || 'No se pudieron cargar los expedientes');
+        const records = Array.isArray(data) ? data : [];
+        renderRows(records);
+        if (countNode) countNode.textContent = records.length + (records.length === 1 ? ' expediente guardado' : ' expedientes guardados');
+      } catch (error) {
+        if (countNode) countNode.textContent = 'Error de conexión';
+        if (listNode) listNode.innerHTML = '<tr><td colspan="7" class="table-empty">No se han podido consultar los datos. ' + escapeHtml(error.message) + '</td></tr>';
+      }
+    };
+
+    if (form) {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (createButton) createButton.disabled = true;
+        showMessage('Guardando expediente…');
+        const values = new FormData(form);
+        const record = {
+          id: window.crypto?.randomUUID ? window.crypto.randomUUID() : 'TAS-' + Date.now(),
+          expediente: String(values.get('expediente') || '').trim(),
+          client: String(values.get('client') || '').trim(),
+          referenceCatastral: String(values.get('referenceCatastral') || '').trim(),
+          municipality: String(values.get('municipality') || '').trim(),
+          address: String(values.get('address') || '').trim(),
+          surfaceArea: values.get('surfaceArea') ? Number(values.get('surfaceArea')) : null,
+          valuation: values.get('valuation') ? Number(values.get('valuation')) : 0,
+          status: String(values.get('status') || 'Pendiente'),
+          date: new Date().toISOString().slice(0, 10)
+        };
+        try {
+          const response = await fetch('/api/appraisals', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(record)
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || 'No se pudo guardar el expediente');
+          form.reset();
+          showMessage('Expediente guardado correctamente en PostgreSQL.');
+          await loadAppraisals();
+        } catch (error) {
+          showMessage(error.message, true);
+        } finally {
+          if (createButton) createButton.disabled = false;
+        }
+      });
+    }
+
+    if (listNode) {
+      listNode.addEventListener('click', async (event) => {
+        const saveButton = event.target.closest('[data-save-valuation]');
+        const deleteButton = event.target.closest('[data-delete-appraisal]');
+
+        if (saveButton) {
+          const id = saveButton.getAttribute('data-save-valuation');
+          const input = Array.from(listNode.querySelectorAll('[data-valuation-id]')).find((node) => node.dataset.valuationId === id);
+          const valuation = Number(input?.value);
+          if (!Number.isFinite(valuation) || valuation < 0) {
+            window.alert('Introduce una valoración válida.');
+            return;
+          }
+          saveButton.disabled = true;
+          try {
+            const response = await fetch('/api/appraisals/' + encodeURIComponent(id), {
+              method: 'PATCH',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ valuation })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.detail || 'No se pudo actualizar la valoración');
+            await loadAppraisals();
+          } catch (error) {
+            window.alert(error.message);
+            saveButton.disabled = false;
+          }
+        }
+
+        if (deleteButton) {
+          const id = deleteButton.getAttribute('data-delete-appraisal');
+          if (!window.confirm('¿Borrar definitivamente este expediente?')) return;
+          deleteButton.disabled = true;
+          try {
+            const response = await fetch('/api/appraisals/' + encodeURIComponent(id), {
+              method: 'DELETE',
+              credentials: 'same-origin'
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.detail || 'No se pudo borrar el expediente');
+            await loadAppraisals();
+          } catch (error) {
+            window.alert(error.message);
+            deleteButton.disabled = false;
+          }
+        }
+      });
+    }
+
+    if (refreshButton) refreshButton.addEventListener('click', loadAppraisals);
+    loadAppraisals();
+  }
 });
