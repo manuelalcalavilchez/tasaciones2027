@@ -12,3 +12,11 @@
 
 ## 0.1.0 — scaffold inicial
 - Primera estructura del frontend, API, documentación y despliegue Docker.
+
+## 0.3.0 — Visor territorial y cartografía contextual
+
+- Visor Leaflet con bases PNOA, IGN raster, IGN Base, Esri y OpenStreetMap.
+- Capas Catastro y SIU; planeamiento GVA/Murcia según provincia obtenida de Catastro, no inferida de la referencia.
+- Selección de PNOA histórico 2004–2024 y vuelos históricos disponibles.
+- Exportación de geometría parcelaria a GeoJSON y KML.
+- Dossier PDF ampliado con mapa de planeamiento/clasificación del suelo y fuente registrada.

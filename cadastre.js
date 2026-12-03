@@ -4,6 +4,12 @@ import proj4 from 'proj4';
 const CATASTRO_JSON = 'https://ovc.catastro.meh.es/OVCServWeb/OVCWcfCallejero/COVCCallejero.svc/json/Consulta_DNPRC';
 const CATASTRO_WFS = 'https://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx';
 const PNOA_WMS = 'https://www.ign.es/wms-inspire/pnoa-ma';
+const PNOA_HISTORIC_WMS = 'https://www.ign.es/wms/pnoa-historico';
+const IGN_RASTER_WMS = 'https://www.ign.es/wms-inspire/mapa-raster';
+const CATASTRO_WMS = 'https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx';
+const SIU_WMS = 'https://mapas.fomento.gob.es/arcgis/services/SIU/Servicios_OGC/MapServer/WMSServer';
+const GVA_PLANNING_WMS = 'https://terramapas.icv.gva.es/0702_Planeamiento';
+const MURCIA_PLANNING_WMS = 'https://mapas-gis-inter.carm.es/geoserver/SIT_USU_PLA_URB_CARM/wms';
 const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
@@ -260,12 +266,12 @@ export function projectToMercator(point) {
   return proj4('EPSG:4326', 'EPSG:3857', point);
 }
 
-export async function fetchPnoaMap(geometry, width = 1100, height = 760) {
-  if (!geometry?.coordinates?.length) return null;
+function mapExtent(geometry, width, height) {
+  if (!geometry?.coordinates?.length) throw new Error('No hay geometría parcelaria para encuadrar el mapa.');
   const points = geometry.coordinates.flat(2).map(projectToMercator);
   let [minX, minY, maxX, maxY] = [
-    Math.min(...points.map((p) => p[0])), Math.min(...points.map((p) => p[1])),
-    Math.max(...points.map((p) => p[0])), Math.max(...points.map((p) => p[1])),
+    Math.min(...points.map((point) => point[0])), Math.min(...points.map((point) => point[1])),
+    Math.max(...points.map((point) => point[0])), Math.max(...points.map((point) => point[1])),
   ];
   const padX = Math.max((maxX - minX) * 0.22, 35);
   const padY = Math.max((maxY - minY) * 0.22, 35);
@@ -277,12 +283,76 @@ export async function fetchPnoaMap(geometry, width = 1100, height = 760) {
   let spanY = maxY - minY;
   if (spanX / spanY < aspect) spanX = spanY * aspect;
   else spanY = spanX / aspect;
-  const bbox = [centerX - spanX / 2, centerY - spanY / 2, centerX + spanX / 2, centerY + spanY / 2];
-  const url = new URL(PNOA_WMS);
-  for (const [key, value] of Object.entries({ SERVICE: 'WMS', VERSION: '1.3.0', REQUEST: 'GetMap', LAYERS: 'OI.OrthoimageCoverage', STYLES: '', CRS: 'EPSG:3857', BBOX: bbox.join(','), WIDTH: String(width), HEIGHT: String(height), FORMAT: 'image/png', TRANSPARENT: 'false' })) url.searchParams.set(key, value);
-  const response = await fetch(url, { headers: { 'User-Agent': 'TerritorialAnalysisPlatform/1.0' }, signal: AbortSignal.timeout(18000) });
-  if (!response.ok) throw new Error(`PNOA WMS HTTP ${response.status}`);
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.length < 1000 || buffer.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw new Error('PNOA no devolvió una imagen PNG válida.');
-  return { buffer, bbox, width, height, sourceUrl: PNOA_WMS };
+  return [centerX - spanX / 2, centerY - spanY / 2, centerX + spanX / 2, centerY + spanY / 2];
 }
+
+async function fetchWmsMap({ url, layers, version = '1.3.0', geometry, width = 1100, height = 760, transparent = true }) {
+  const bbox = mapExtent(geometry, width, height);
+  const requestUrl = new URL(url);
+  const params = {
+    SERVICE: 'WMS', VERSION: version, REQUEST: 'GetMap', LAYERS: layers, STYLES: '',
+    BBOX: bbox.join(','), WIDTH: String(width), HEIGHT: String(height), FORMAT: 'image/png',
+    TRANSPARENT: transparent ? 'true' : 'false',
+  };
+  params[version === '1.3.0' ? 'CRS' : 'SRS'] = 'EPSG:3857';
+  for (const [key, value] of Object.entries(params)) requestUrl.searchParams.set(key, value);
+  const response = await fetch(requestUrl, {
+    headers: { 'User-Agent': 'TerritorialAnalysisPlatform/1.0', Accept: 'image/png' },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error(`WMS HTTP ${response.status}`);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.length < 1000 || buffer.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
+    throw new Error('El servicio cartográfico no devolvió una imagen PNG válida.');
+  }
+  return { buffer, bbox, width, height, sourceUrl: url, layers, version };
+}
+
+export function getPlanningSourceForProvince(province) {
+  const value = String(province || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  const code = value.slice(0, 2);
+  const provinceNames = value.split(/[\/,]/).map((part) => part.trim());
+  const isValencianCommunity = provinceNames.some((part) => ['alicante', 'alacant', 'castellon', 'castello', 'valencia'].includes(part)) || ['03', '12', '46'].includes(value);
+  if (isValencianCommunity) {
+    return {
+      name: 'Institut Cartogràfic Valencià — Planeamiento urbanístico',
+      service: 'WMS Planeamiento.Clasificacion + Planeamiento.Zonificacion',
+      url: GVA_PLANNING_WMS,
+      layers: 'Planeamiento.Clasificacion,Planeamiento.Zonificacion',
+      version: '1.3.0',
+    };
+  }
+  if (value === 'murcia' || value === 'region de murcia' || code === '30') {
+    return {
+      name: 'IDERM — Planeamiento urbanístico de la Región de Murcia',
+      service: 'WMS clases_plu_ze_37mun + plu_ze_37_mun_uso_suelo',
+      url: MURCIA_PLANNING_WMS,
+      layers: 'clases_plu_ze_37mun,plu_ze_37_mun_uso_suelo',
+      version: '1.3.0',
+    };
+  }
+  return {
+    name: 'Sistema de Información Urbana — Ministerio de Vivienda y Agenda Urbana',
+    service: 'WMS OGC_Clases_Suelo',
+    url: SIU_WMS,
+    layers: 'OGC_Clases_Suelo',
+    version: '1.1.1',
+  };
+}
+
+export async function fetchPnoaMap(geometry, width = 1100, height = 760) {
+  return fetchWmsMap({ url: PNOA_WMS, layers: 'OI.OrthoimageCoverage', version: '1.3.0', geometry, width, height, transparent: false });
+}
+
+export async function fetchPlanningMap(geometry, parcelReference, width = 1100, height = 760) {
+  const source = getPlanningSourceForProvince(parcelReference);
+  const map = await fetchWmsMap({ ...source, geometry, width, height, transparent: true });
+  return { ...map, name: source.name, service: source.service };
+}
+
+export const CARTOGRAPHIC_SOURCES = {
+  pnoa: { url: PNOA_WMS, layer: 'OI.OrthoimageCoverage', version: '1.3.0' },
+  pnoaHistoric: { url: PNOA_HISTORIC_WMS, version: '1.1.1' },
+  ignRaster: { url: IGN_RASTER_WMS, layer: 'mtn_rasterizado', version: '1.3.0' },
+  catastro: { url: CATASTRO_WMS, layer: 'Catastro', version: '1.1.1' },
+};

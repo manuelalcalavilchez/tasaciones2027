@@ -4,8 +4,131 @@ document.addEventListener('DOMContentLoaded', () => {
   const status = document.querySelector('#analysis-status');
   const button = document.querySelector('#analyse-button');
   const result = document.querySelector('#analysis-result');
+  const mapPanel = document.querySelector('#map-panel');
+  const historySelect = document.querySelector('#pnoa-historical');
+  let mapInstance = null;
+  let parcelLayer = null;
+  let historicalLayer = null;
+  let currentGeometry = null;
+  let currentReference = null;
+  let currentArea = null;
+  let currentPlace = null;
+
   const number = (value) => value == null ? '—' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(Number(value));
   const esc = (value) => String(value ?? '—').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
+  const xmlEscape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&apos;' }[char]));
+
+  function downloadFile(filename, content, mime) {
+    const url = URL.createObjectURL(new Blob([content], { type: mime }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+  }
+
+  function polygonToKml(rings) {
+    const ring = (points) => `<LinearRing><coordinates>${points.map(([lng, lat]) => `${lng},${lat},0`).join(' ')}</coordinates></LinearRing>`;
+    const outer = rings?.[0] || [];
+    if (!outer.length) return '';
+    const inner = (rings || []).slice(1).map((points) => `<innerBoundaryIs>${ring(points)}</innerBoundaryIs>`).join('');
+    return `<Polygon><outerBoundaryIs>${ring(outer)}</outerBoundaryIs>${inner}</Polygon>`;
+  }
+
+  function geometryToKml(geometry, reference) {
+    if (!geometry) return '';
+    let body = '';
+    if (geometry.type === 'Polygon') body = polygonToKml(geometry.coordinates);
+    else if (geometry.type === 'MultiPolygon') body = `<MultiGeometry>${geometry.coordinates.map(polygonToKml).join('')}</MultiGeometry>`;
+    return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xmlEscape(reference)}</name><Placemark><name>${xmlEscape(reference)}</name><description>Geometría catastral INSPIRE · ${xmlEscape(currentPlace || '')}</description>${body}</Placemark></Document></kml>`;
+  }
+
+  function createMap(geometry, reference, area, place, province) {
+    if (!geometry || !window.L) {
+      mapPanel.hidden = true;
+      return;
+    }
+    mapPanel.hidden = false;
+    currentGeometry = geometry;
+    currentReference = reference;
+    currentArea = area;
+    currentPlace = place;
+    historySelect.value = '';
+    if (mapInstance) mapInstance.remove();
+    historicalLayer = null;
+    parcelLayer = null;
+
+    const L = window.L;
+    mapInstance = L.map('parcel-map', { zoomControl: true, maxZoom: 23, preferCanvas: true });
+    const pnoa = L.tileLayer.wms('https://www.ign.es/wms-inspire/pnoa-ma', {
+      layers: 'OI.OrthoimageCoverage', format: 'image/png', transparent: false, version: '1.3.0', maxZoom: 23, attribution: '© IGN/CNIG · PNOA',
+    });
+    const ignRaster = L.tileLayer.wms('https://www.ign.es/wms-inspire/mapa-raster', {
+      layers: 'mtn_rasterizado', format: 'image/png', transparent: false, version: '1.3.0', maxZoom: 23, attribution: '© IGN',
+    });
+    const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxNativeZoom: 18, maxZoom: 23, attribution: 'Tiles © Esri',
+    });
+    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxNativeZoom: 19, maxZoom: 23, attribution: '© OpenStreetMap contributors',
+    });
+    const ignBase = L.tileLayer('https://www.ign.es/wmts/ign-base?layer=IGNBaseTodo&style=default&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0&Format=image/jpeg&TileMatrix={z}&TileCol={x}&TileRow={y}', {
+      maxNativeZoom: 19, maxZoom: 23, attribution: '© IGN',
+    });
+    const baseLayers = { 'Ortofoto PNOA actual': pnoa, 'IGN mapa raster': ignRaster, 'Satélite Esri': esri, 'IGN Base': ignBase, 'OpenStreetMap': osm };
+    const overlays = {
+      'Cartografía catastral': L.tileLayer.wms('https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx', { layers: 'Catastro', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.9, attribution: '© Dirección General del Catastro' }),
+      'Sistema de Información Urbana': L.tileLayer.wms('https://mapas.fomento.gob.es/arcgis/services/SIU/Servicios_OGC/MapServer/WMSServer', { layers: 'OGC_Clases_Suelo', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© Sistema de Información Urbana' }),
+    };
+    const normalizedProvince = String(province || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const provinceNames = normalizedProvince.split(/[\/,]/).map((part) => part.trim());
+    if (provinceNames.some((part) => ['alicante', 'alacant', 'castellon', 'castello', 'valencia'].includes(part))) {
+      overlays['GVA · Clasificación'] = L.tileLayer.wms('https://terramapas.icv.gva.es/0702_Planeamiento', { layers: 'Planeamiento.Clasificacion', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© Institut Cartogràfic Valencià' });
+      overlays['GVA · Zonificación'] = L.tileLayer.wms('https://terramapas.icv.gva.es/0702_Planeamiento', { layers: 'Planeamiento.Zonificacion', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© Institut Cartogràfic Valencià' });
+    }
+    if (normalizedProvince === 'murcia' || normalizedProvince === 'region de murcia') {
+      overlays['Murcia · Clasificación'] = L.tileLayer.wms('https://mapas-gis-inter.carm.es/geoserver/SIT_USU_PLA_URB_CARM/wms', { layers: 'clases_plu_ze_37mun', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© IDERM · Región de Murcia' });
+      overlays['Murcia · Usos del suelo'] = L.tileLayer.wms('https://mapas-gis-inter.carm.es/geoserver/SIT_USU_PLA_URB_CARM/wms', { layers: 'plu_ze_37_mun_uso_suelo', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© IDERM · Región de Murcia' });
+    }
+    pnoa.addTo(mapInstance);
+    L.control.layers(baseLayers, overlays, { collapsed: true, position: 'topright' }).addTo(mapInstance);
+    L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(mapInstance);
+
+    parcelLayer = L.geoJSON(geometry, {
+      style: { color: '#0f766e', weight: 3, opacity: 1, fillColor: '#14b8a6', fillOpacity: 0.16 },
+      onEachFeature: (_feature, layer) => layer.bindPopup(`<strong>${esc(reference)}</strong><br>${esc(place || 'Localización catastral')}<br>${area == null ? 'Superficie no disponible' : `${number(area)} m²`}`),
+    }).addTo(mapInstance);
+    if (parcelLayer.getBounds().isValid()) mapInstance.fitBounds(parcelLayer.getBounds(), { padding: [45, 45], maxZoom: 19 });
+    const coordinateLabel = document.querySelector('#map-coordinates');
+    mapInstance.on('mousemove', (event) => { coordinateLabel.textContent = `Lat ${event.latlng.lat.toFixed(6)} · Lon ${event.latlng.lng.toFixed(6)} · Capas de Catastro, IGN/CNIG y planeamiento territorial`; });
+    mapInstance.on('mouseout', () => { coordinateLabel.textContent = 'Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. La disponibilidad varía según cobertura.'; });
+    window.setTimeout(() => mapInstance?.invalidateSize(), 120);
+  }
+
+  function exportGeoJSON() {
+    if (!currentGeometry) return;
+    const feature = { type: 'Feature', geometry: currentGeometry, properties: { referenceCatastral: currentReference, municipality: currentPlace, areaM2: currentArea, generatedAt: new Date().toISOString(), source: 'Catastro INSPIRE WFS GetParcel' } };
+    downloadFile(`parcela-${currentReference}.geojson`, JSON.stringify(feature, null, 2), 'application/geo+json;charset=utf-8');
+  }
+
+  function exportKML() {
+    if (!currentGeometry) return;
+    downloadFile(`parcela-${currentReference}.kml`, geometryToKml(currentGeometry, currentReference), 'application/vnd.google-earth.kml+xml;charset=utf-8');
+  }
+
+  document.querySelector('#export-geojson')?.addEventListener('click', exportGeoJSON);
+  document.querySelector('#export-kml')?.addEventListener('click', exportKML);
+  historySelect?.addEventListener('change', () => {
+    if (!mapInstance) return;
+    if (historicalLayer) { mapInstance.removeLayer(historicalLayer); historicalLayer = null; }
+    if (historySelect.value) {
+      historicalLayer = window.L.tileLayer.wms('https://www.ign.es/wms/pnoa-historico', {
+        layers: historySelect.value, format: 'image/jpeg', transparent: false, version: '1.1.1', maxZoom: 23, attribution: '© IGN/CNIG · PNOA histórico',
+      }).addTo(mapInstance);
+    }
+  });
 
   function renderAnalysis(payload) {
     const data = payload.data || payload;
@@ -15,9 +138,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const primary = units[0] || {};
     const property = data.property || {};
     const parcel = data.parcel || {};
-    document.querySelector('#result-reference').textContent = payload.referenceCatastral || data.referenceInput || '—';
-    document.querySelector('#result-location').textContent = [primary.address || property.address, primary.municipality, primary.province].filter(Boolean).join(' · ') || 'Localización no disponible';
-    document.querySelector('#result-area').textContent = number(parcel.areaM2 ?? property.landSurfaceM2);
+    const reference = payload.referenceCatastral || data.referenceInput || '—';
+    const place = [primary.address || property.address, primary.municipality, primary.province].filter(Boolean).join(' · ') || 'Localización no disponible';
+    const area = parcel.areaM2 ?? property.landSurfaceM2 ?? null;
+    document.querySelector('#result-reference').textContent = reference;
+    document.querySelector('#result-location').textContent = place;
+    document.querySelector('#result-area').textContent = number(area);
     document.querySelector('#result-units').textContent = units.length;
     document.querySelector('#result-buildings').textContent = constructions.length;
     document.querySelector('#result-subparcels').textContent = subparcels.length;
@@ -36,6 +162,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const pdf = document.querySelector('#pdf-link');
     pdf.href = `/api/cadastre/analyses/${encodeURIComponent(payload.id)}/report.pdf`;
     result.hidden = false;
+    createMap(data.geometry, reference, area, place, primary.province);
     result.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 

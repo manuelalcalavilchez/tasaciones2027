@@ -46,7 +46,8 @@ La base de producción actual es el servicio compartido `bbdd_db`, con base lóg
 ## Fuentes
 
 - Dirección General del Catastro: `Consulta_DNPRC` y cartografía INSPIRE WFS `GetParcel`.
-- IGN/CNIG: PNOA Máxima Actualidad WMS (`OI.OrthoimageCoverage`).
+- IGN/CNIG: PNOA Máxima Actualidad, PNOA histórico y mapa raster WMS.
+- Catastro WMS para cartografía parcelaria; SIU nacional; planeamiento GVA y Murcia según provincia.
 - Inventario de integración futura: orquestador catastral, KML, altimetría, pendientes, urbanismo, Red Natura 2000, geovisores, CAD, clima y herramientas documentales.
 
 ## Desarrollo y despliegue

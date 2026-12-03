@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { fetchPnoaMap, projectToMercator } from './cadastre.js';
+import { fetchPnoaMap, fetchPlanningMap, projectToMercator } from './cadastre.js';
 
 const COLORS = { ink: '#172A35', muted: '#63727B', teal: '#147D78', pale: '#EAF2F1', line: '#D9E2E4', white: '#FFFFFF', amber: '#A56A16' };
 const fmt = (value, decimals = 0) => value == null || value === '' ? 'No disponible' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: decimals }).format(Number(value));
@@ -71,8 +71,12 @@ function drawMapOverlay(doc, map, geometry, box) {
 
 export async function buildCadastralPdf(analysis) {
   const data = analysis.data || {};
+  const geometry = analysis.geometry_geojson || data.geometry;
+  const primaryUnit = data.cadastralUnits?.[0] || {};
   let map = null;
-  try { map = await fetchPnoaMap(analysis.geometry_geojson || data.geometry); } catch { /* PDF remains useful without remote imagery */ }
+  let planningMap = null;
+  try { map = await fetchPnoaMap(geometry); } catch { /* PDF remains useful without remote imagery */ }
+  try { planningMap = await fetchPlanningMap(geometry, primaryUnit.province || data.province); } catch { /* Regional planning coverage is not universal. */ }
 
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 48, bufferPages: true, info: { Title: `Dossier territorial ${analysis.reference_catastral}`, Author: 'Plataforma de análisis territorial', Subject: 'Análisis catastral y territorial' } });
@@ -163,11 +167,29 @@ export async function buildCadastralPdf(analysis) {
     sectionTitle(doc, 'Fuentes, fecha y trazabilidad', 'Cada fuente se identifica por separado; los datos no disponibles no se sustituyen por estimaciones.');
     const reportSources = [...list(data.sources)];
     if (map) reportSources.push({ name: 'Instituto Geográfico Nacional / CNIG — PNOA Máxima Actualidad', service: 'WMS OI.OrthoimageCoverage', accessedAt: new Date().toISOString(), status: 'ok' });
+    if (planningMap) reportSources.push({ name: planningMap.name, service: planningMap.service, accessedAt: new Date().toISOString(), status: 'ok' });
     for (const source of reportSources) {
       doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text(source.name, 48, doc.y, { width: 499 });
       doc.moveDown(0.2).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${source.service} · ${source.accessedAt ? new Date(source.accessedAt).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' }) : 'fecha no disponible'} · ${source.status || 'consultado'}`, { width: 499 });
       doc.moveDown(0.6);
     }
+    // Page 4: urban planning / land classification context (regional when available, national fallback).
+    doc.addPage();
+    sectionTitle(doc, 'Planeamiento y clasificación del suelo', 'Capa cartográfica territorial seleccionada según la provincia de la parcela.');
+    const planningBox = { x: 48, y: doc.y, width: 499, height: 345 };
+    if (planningMap) {
+      doc.image(planningMap.buffer, planningBox.x, planningBox.y, { width: planningBox.width, height: planningBox.height });
+      if (geometry) drawMapOverlay(doc, planningMap, geometry, [planningBox.x, planningBox.y, planningBox.width, planningBox.height]);
+      doc.y = planningBox.y + planningBox.height + 12;
+      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${planningMap.name} · ${planningMap.service}. La disponibilidad y el detalle dependen de la cobertura publicada por el proveedor.`, 48, doc.y, { width: 499 });
+    } else {
+      doc.roundedRect(planningBox.x, planningBox.y, planningBox.width, planningBox.height, 4).fill('#F1F4F4');
+      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(11).text('No se ha podido recuperar una capa de planeamiento para esta ubicación. La ausencia de capa no implica ausencia de afecciones urbanísticas.', planningBox.x + 30, planningBox.y + 145, { width: planningBox.width - 60, align: 'center' });
+      doc.y = planningBox.y + planningBox.height + 12;
+    }
+    doc.moveDown(1).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('LECTURA URBANÍSTICA');
+    doc.moveDown(0.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('La representación cartográfica es orientativa y depende de la escala, fecha, precisión y cobertura del servicio. No sustituye la consulta del planeamiento vigente ni un certificado urbanístico municipal. La clasificación y calificación aplicables deben verificarse ante la administración competente.', { width: 499, lineGap: 3 });
+
     doc.moveDown(0.5).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('ALCANCE Y LIMITACIONES');
     doc.moveDown(0.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('Este documento es un dossier informativo generado a partir de datos catastrales no protegidos y servicios cartográficos identificados. No es una certificación catastral, nota simple registral ni tasación homologada. No incluye titularidad ni valor de mercado. La valoración económica requerirá metodología, evidencias de mercado y revisión técnica independiente.', { width: 499, lineGap: 3 });
 

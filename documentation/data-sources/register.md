@@ -26,3 +26,18 @@ La consulta `Consulta_DNPRC` acepta referencias de 14, 18 o 20 posiciones; una r
 - Catastro, [servicios web libres de la Sede Electrónica](https://www.catastro.hacienda.gob.es/ws/Webservices_Libres.pdf), versión 2.62: consulta por referencia, campos devueltos y limitaciones de datos no protegidos.
 - Catastro, [ayuda de servicios web](https://www.catastro.hacienda.gob.es/ayuda/servicios_web.htm): documentación de servicios libres e INSPIRE.
 - IGN / PNOA, [visualizadores y servicios web](https://pnoa.ign.es/pnoa-imagen/visualizadores-y-servicios-web): servicios de ortofotografía actual e histórica.
+
+
+## Cartografía contextual validada en diciembre de 2026
+
+| Fuente | Servicio / capa | Cobertura y uso |
+|---|---|---|
+| IGN/CNIG | PNOA Máxima Actualidad WMS `OI.OrthoimageCoverage` | Ortofotografía actual y base del dossier |
+| IGN/CNIG | PNOA histórico WMS `PNOA2004`–`PNOA2024`, SIGPAC y vuelos históricos | Comparación temporal desde el visor |
+| IGN | Mapa raster WMS `mtn_rasterizado` | Base cartográfica |
+| Dirección General del Catastro | WMS `Catastro` | Cartografía parcelaria superpuesta |
+| Sistema de Información Urbana | WMS `OGC_Clases_Suelo` | Contexto de clasificación del suelo nacional |
+| Institut Cartogràfic Valencià | WMS `Planeamiento.Clasificacion`, `Planeamiento.Zonificacion` | Provincias de Alicante, Castellón y Valencia |
+| IDERM / Región de Murcia | WMS `clases_plu_ze_37mun`, `plu_ze_37_mun_uso_suelo` | Contexto regional de Murcia |
+
+Los servicios de Red Natura, montes y vías pecuarias anotados en el inventario histórico no se han activado: durante la comprobación actual no devolvieron un documento XML WMS válido. Se mantienen pendientes de verificación, no como fuentes operativas.
