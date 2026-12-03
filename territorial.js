@@ -1,3 +1,6 @@
+import turfIntersect from '@turf/intersect';
+import turfArea from '@turf/area';
+
 const MDT_WCS = 'https://servicios.idee.es/wcs-inspire/mdt';
 const RN2000_WFS = 'https://iepnb.gob.es/geoserver/RN2000/ows';
 const ENP_WFS = 'https://iepnb.gob.es/geoserver/ENP/ows';
@@ -213,7 +216,27 @@ function wfsUrl(base,workspace,layer,bbox,count=100) {
   return url.toString();
 }
 
-function protectedFeature(feature,category) {
+export function intersectionDetails(parcelGeometry, sourceGeometry) {
+  const polygonal=['Polygon','MultiPolygon'].includes(sourceGeometry?.type);
+  if(polygonal && ['Polygon','MultiPolygon'].includes(parcelGeometry?.type)) {
+    try {
+      const clipped=turfIntersect({type:'FeatureCollection',features:[
+        {type:'Feature',properties:{},geometry:parcelGeometry},
+        {type:'Feature',properties:{},geometry:sourceGeometry},
+      ]});
+      if(clipped?.geometry) return {geometry:clipped.geometry,areaM2:Number(turfArea(clipped).toFixed(2)),measure:'area'};
+    } catch { /* Invalid overlay geometry must not be assigned a fabricated area. */ }
+    return {geometry:null,areaM2:null,measure:'area'};
+  }
+  if(lineParts(sourceGeometry).length && ['Polygon','MultiPolygon'].includes(parcelGeometry?.type)) {
+    return {geometry:sourceGeometry,areaM2:null,measure:'linear'};
+  }
+  return {geometry:null,areaM2:null,measure:'unknown'};
+}
+
+function protectedFeature(feature,category,parcelGeometry) {
+  const sourceGeometry=feature.geometry;
+  const overlap=intersectionDetails(parcelGeometry,sourceGeometry);
   const p=feature.properties||{};
   const rawYear=p.anio_alta||p.fecha_apro||p.fecha||p.fecha_reso||p.fc_clasif||null;
   const yearMatch=String(rawYear||'').match(/(?:19|20)\d{2}/);
@@ -228,7 +251,10 @@ function protectedFeature(feature,category) {
     areaHa:Number.isFinite(area)&&area>0?area:Number.isFinite(areaFromShape)&&areaFromShape>0?areaFromShape/10000:null,
     designationYear:Number.isFinite(Number(p.anio_alta))?Number(p.anio_alta):yearMatch?Number(yearMatch[0]):null,
     authority:p.nombre_organismo||p.organismo||null,
-    geometryType:feature.geometry?.type||null,
+    geometryType:sourceGeometry?.type||null,
+    intersectionGeometry:overlap.geometry,
+    intersectionAreaM2:overlap.areaM2,
+    intersectionMeasure:overlap.measure,
   };
 }
 
@@ -238,7 +264,7 @@ async function queryProtectedLayer({base,workspace,layer,category,bbox,geometry,
   let payload;
   try{payload=JSON.parse(data.toString('utf8'));}catch{throw new Error('La respuesta WFS no es GeoJSON válido.');}
   const features=Array.isArray(payload.features)?payload.features:[];
-  const intersecting=features.filter(feature=>feature.geometry&&geometriesIntersect(geometry,feature.geometry)).map(feature=>protectedFeature(feature,category));
+  const intersecting=features.filter(feature=>feature.geometry&&geometriesIntersect(geometry,feature.geometry)).map(feature=>protectedFeature(feature,category,geometry));
   const matched=Number(payload.numberMatched);
   return {
     status:!Number.isFinite(matched)||matched>features.length?'partial':'ok',
@@ -274,7 +300,9 @@ export async function fetchProtectedAreaAnalysis(geometry) {
     }
   }
   await Promise.all(Array.from({length:4},worker));
-  return {status:results.every(r=>r.status==='ok')?'ok':'partial',intersections:results.flatMap(r=>r.intersections),layers:results,queriedBbox:bbox};
+  const parcelAreaM2=Number(turfArea({type:'Feature',properties:{},geometry}).toFixed(2));
+  const intersections=results.flatMap(r=>r.intersections).map(item=>({...item,intersectionPercent:item.intersectionAreaM2==null||!parcelAreaM2?null:Number((item.intersectionAreaM2/parcelAreaM2*100).toFixed(3))}));
+  return {status:results.every(r=>r.status==='ok')?'ok':'partial',intersections,layers:results,queriedBbox:bbox,parcelAreaM2};
 }
 
 export async function analyzeTerritorialContext(geometry) {
