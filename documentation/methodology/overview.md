@@ -1,60 +1,48 @@
-# Metodología de análisis y valoración
+# Metodología de análisis — versión desplegada
 
-## Fase A — Identificación catastral (implementada)
+La explicación pública completa se mantiene en `frontend/pages/metodologia.html`; este documento recoge el flujo técnico implementado.
 
-- Validar la referencia catastral.
-- Consultar datos no protegidos de Catastro.
-- Diferenciar finca/parcela e inmuebles asociados.
-- Recuperar dirección/localización, naturaleza, uso, superficies, antigüedad, unidades constructivas y subparcelas cuando la fuente los devuelva.
-- Recuperar geometría INSPIRE y registrar CRS, fuente y fecha.
+## 1. Identificación catastral
 
-## Fase B — Contexto territorial (parcialmente implementada)
+1. Normalizar referencia (mayúsculas, sin espacios ni guiones).
+2. Aceptar longitudes 14, 18 o 20 y caracteres alfanuméricos.
+3. Consultar Catastro `Consulta_DNPRC` para datos no protegidos.
+4. Consultar Catastro INSPIRE WFS `GetParcel` con la referencia de parcela de 14 caracteres.
+5. Interpretar la geometría y normalizarla a GeoJSON EPSG:4326.
 
-- Visor con PNOA actual e histórico, IGN raster, IGN Base, Catastro WMS y OpenStreetMap/Esri.
-- Clasificación del suelo del SIU nacional.
-- Planeamiento y zonificación GVA para Alicante, Castellón y Valencia; capas IDERM para Murcia.
-- Exportación de geometría parcelaria a GeoJSON y KML.
-- Pendientes: altimetría, pendiente, orientación, accesibilidad, espacios protegidos, Red Natura 2000, montes, vías pecuarias, clima y otras variables pertinentes. Los servicios no integrados requieren validar disponibilidad y cobertura.
+## 2. Contexto territorial
 
-Cada capa deberá guardar proveedor, fecha, escala/resolución, CRS, licencia, cobertura y limitaciones.
+- Leaflet representa cartografía base y overlays WMS.
+- BBOX se utiliza como filtro inicial para solicitudes espaciales.
+- Las capas WFS devuelven entidades vectoriales y se cruzan localmente con la parcela.
+- WMS se utiliza para visualización; no se atribuye intersección exacta a una imagen WMS.
 
-## Fase C — Valoración económica (pendiente de implementación)
+## 3. Relieve
 
-Métodos previstos, según naturaleza y disponibilidad de evidencia:
+- WCS 2.0.1 del IGN/IDEE, coberturas de 5, 25 o 200 m.
+- Selección de resolución en función de extensión y límite de celdas.
+- Lectura ASCII Grid y selección de centros de celda dentro de la geometría.
+- Estadísticas de elevación; pendiente por diferencias finitas 3×3 y orientación en grados/rumbo.
+- Se informa resolución y número de celdas; se conservan advertencias de metadatos.
 
-- Comparación con muestras verificables y ajustes justificados.
-- Capitalización de rentas para activos productivos cuando existan datos suficientes.
-- Coste de reposición de construcciones y mejoras cuando corresponda.
-- Conciliación de métodos, escenarios y sensibilidad.
+## 4. Afecciones
 
-No se generará un valor de mercado automático por el mero hecho de disponer de una referencia catastral. No se inventarán comparables, rentas, precios ni coeficientes. El cálculo deberá conservar fórmula, parámetros, fuente, fecha, hipótesis y responsable de revisión.
+WFS de IEPNB/MITECO: Red Natura 2000, ENP, vías pecuarias, DPH deslindado/estimado, zona de flujo preferente y escenarios q10/q50/q100/q500. La BBOX reduce candidatos; la intersección local determina los cruces. Se respetan límites de respuesta. Una capa parcial o no disponible nunca se presenta como «sin afección».
 
-## Fase D — Documento
+## 5. SIGPAC
 
-La plataforma conserva los datos catastrales, la geometría y los resultados de análisis territorial y agrícola. Las hojas de valoración documentan entradas, evidencias, hipótesis y cálculos; no generan informes PDF ni constituyen tasación homologada.
+Se consultan las colecciones OGC API Features `recintos` y `cultivo_declarado`. Los recintos se intersectan con la parcela y las declaraciones se asocian mediante la clave SIGPAC compuesta. Paginación y tamaño limitados; se informa estado parcial cuando procede.
 
-### Fase C — primera implementación técnica
+## 6. Valoración económica
 
-Se dispone de una hoja de valoración por análisis catastral con tres cálculos condicionados a datos aportados:
+Los métodos se calculan sobre datos introducidos por el usuario:
 
-- Comparación: media simple de los precios unitarios de comparables marcados como verificados, tras aplicar el ajuste porcentual introducido para cada muestra.
-- Capitalización: renta anual declarada dividida por la tasa de capitalización declarada.
-- Coste: suma de coste de reposición y mejoras, reducida por la depreciación declarada.
+- Comparación: media simple de los precios unitarios ajustados de comparables marcados como verificados.
+- Capitalización: renta anual / tasa de capitalización expresada como fracción.
+- Coste: (reposición + mejoras) × (1 − depreciación).
 
-El valor adoptado permanece como decisión manual. El PDF conserva los datos de partida, resultados, comparables, hipótesis y limitaciones. La etiqueta de verificación es una declaración del usuario, no una validación automática de la fuente.
+No se importan automáticamente comparables ni precios. El valor adoptado es manual y requiere justificación.
 
-La hoja conserva además la descripción de cultivos y aprovechamientos catastrales y campos de documentación para rendimientos, mejoras, instalaciones, reservas y afecciones. Estos campos descriptivos no se convierten en valores económicos sin evidencia y parámetros explícitos.
+## 7. Principios de transparencia
 
-### Fase D — relieve y afecciones espaciales
-
-El análisis territorial bajo demanda obtiene una rejilla MDT del WCS del IGN/IDEE, calcula estadísticas de elevación sobre celdas interiores a la parcela y estima pendiente/orientación con una ventana 3×3. La resolución se adapta a la extensión y se documenta el tamaño de muestra. La ficha oficial del producto MDT05 indica paso de malla de 5 m y alturas ortométricas; el metadato de unidad del rango en `DescribeCoverage` no es coherente con el producto y se advierte expresamente.
-
-Para espacios protegidos se consultan las capas MITECO/IEPNB 2024 de Red Natura 2000 y Espacios Naturales Protegidos. La BBOX limita candidatos y la aplicación calcula la intersección real de polígonos con la geometría de parcela. Las fuentes fallidas o resultados truncados dejan el resultado en estado parcial; no se interpreta una consulta incompleta como ausencia de afecciones.
-
-### Fase E — afecciones hidráulicas y vías pecuarias
-
-Se amplía el cruce espacial con la Red General de Vías Pecuarias 2024 (geometría lineal) y con las capas del SNCZI: DPH deslindado, DPH estimado, zona de flujo preferente y zonas inundables T=10/50/100/500. El motor admite intersecciones línea-polígono y polígono-polígono, y mantiene cada figura y periodo de retorno separados. Las consultas limitadas, incompletas o fallidas se muestran como parciales; no se traducen en ausencia de afección. La cartografía de apoyo no sustituye la resolución ni el informe de la autoridad competente.
-
-### Fase F — contexto de incendios y erosión
-
-Se incorporan al visor las capas WMS de frecuencia histórica de incendios (1996–2005 y 2006–2015) y las capas INES de erosión laminar, eólica, potencial, movimientos en masa y cárcavas. Se mantienen como visualización contextual; no se generan alertas actuales ni se declaran intersecciones o niveles de riesgo parcelario sin una fuente de consulta y un método de cálculo verificables.
+Cada servicio debe identificar proveedor, nombre del servicio, URL, fecha de acceso y estado cuando estén disponibles. La fecha de acceso no implica actualización del dataset. Se diferencian fuente original, transformación del software, resultado calculado e interpretación profesional. Los valores ausentes no se inventan.

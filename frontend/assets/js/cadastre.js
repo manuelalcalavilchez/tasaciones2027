@@ -19,6 +19,34 @@ document.addEventListener('DOMContentLoaded', () => {
   const esc = (value) => String(value ?? '—').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
   const xmlEscape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&apos;' }[char]));
 
+  function sourceDocHref(source = {}) {
+    const name = String(source.name || '').toLowerCase();
+    const service = String(source.service || '').toLowerCase();
+    if (name.includes('sigpac') || name.includes('fega')) return '/pages/fuentes-datos.html#sigpac';
+    if (service.includes('wcs') || name.includes('modelo digital')) return '/pages/fuentes-datos.html#mdt';
+    if (service.includes('getparcel') || (name.includes('catastro') && service.includes('wfs'))) return '/pages/fuentes-datos.html#inspire';
+    if (name.includes('catastro')) return '/pages/fuentes-datos.html#catastro';
+    if (service.includes('vias_pecuarias') || name.includes('pecuaria')) return '/pages/fuentes-datos.html#vias-pecuarias';
+    if (service.includes('agua:') || name.includes('snczi') || name.includes('cartografía de zonas inundables')) return '/pages/fuentes-datos.html#snczi';
+    if (name.includes('iepnb') || service.includes('rn2000') || service.includes('enp:')) return '/pages/fuentes-datos.html#miteco-natura';
+    if (name.includes('ines') || service.includes('incend') || service.includes('erosion')) return '/pages/fuentes-datos.html#incendios-erosion';
+    return '/pages/fuentes-datos.html#cartografia';
+  }
+
+  function sourceServiceLink(source = {}) {
+    try {
+      const url = new URL(source.url || '');
+      if (url.protocol === 'https:' || url.protocol === 'http:') return `<a href="${esc(url.href)}" target="_blank" rel="noopener">Abrir servicio ↗</a>`;
+    } catch {}
+    return '';
+  }
+
+  function renderSourceLine(source = {}) {
+    const status = source.status || 'consultado';
+    const accessed = source.accessedAt ? ` · Acceso: ${new Date(source.accessedAt).toLocaleString('es-ES')}` : '';
+    return `<span>${esc(source.name || 'Fuente externa')} · ${esc(source.service || 'Servicio')} · ${esc(status)}${esc(accessed)}</span><div class="source-actions">${sourceServiceLink(source)}<a href="${sourceDocHref(source)}">Origen y método</a></div>${source.warning ? `<small class="source-warning">${esc(source.warning)}</small>` : ''}`;
+  }
+
   function downloadFile(filename, content, mime) {
     const url = URL.createObjectURL(new Blob([content], { type: mime }));
     const anchor = document.createElement('a');
@@ -163,7 +191,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const protectionMessage=protectedAreas.status==='ok'&&!protectedAreas.layers?.some(x=>x.truncated)
       ?(protectedRows.length?`Se han detectado ${protectedRows.length} intersecciones espaciales.`:'No se han detectado intersecciones en las capas consultadas. Esto no sustituye certificados ni comprobaciones administrativas.')
       :'Consulta parcial: alguna capa no respondió o devolvió resultados limitados. No puede concluirse ausencia de afecciones.';
-    host.innerHTML=`<div class="territorial-stats">${terrainCards.map(([label,value])=>`<article><span>${esc(label)}</span><strong>${esc(value)}</strong></article>`).join('')}</div><div class="territorial-protection"><h3>Afecciones ambientales, hidráulicas y pecuarias</h3><p class="muted">${esc(protectionMessage)}</p>${protectedRows.length?`<div class="table-scroll"><table class="data-table"><thead><tr><th>Tipo de afección</th><th>Elemento / espacio</th><th>Ámbito</th><th>Superficie oficial</th><th>Año</th></tr></thead><tbody>${protectedRows.map(x=>`<tr><td>${esc(x.category)}</td><td><strong>${esc(x.name||'—')}</strong><br><small>${esc(x.reference||'')}</small></td><td>${esc(x.scope||'—')}</td><td>${x.areaHa==null?'—':`${number(x.areaHa)} ha`}</td><td>${esc(x.designationYear||'—')}</td></tr>`).join('')}</tbody></table></div>`:''}<div class="territorial-sources">${(protectedAreas.layers||[]).map(x=>`<span>${esc(x.source?.service||'WFS')} · ${esc(x.status)} · ${esc(x.warning||`${x.candidateCount} candidatos`)}</span>`).join('')}<span>${esc(terrain.source?.service||'WCS MDT')} · ${esc(terrain.status)}${terrain.warning?` · ${esc(terrain.warning)}`:''}${terrain.source?.metadataWarning?` · ${esc(terrain.source.metadataWarning)}`:''}</span></div></div>`;
+    host.innerHTML=`<div class="territorial-stats">${terrainCards.map(([label,value])=>`<article><span>${esc(label)}</span><strong>${esc(value)}</strong></article>`).join('')}</div><div class="territorial-protection"><h3>Afecciones ambientales, hidráulicas y pecuarias</h3><p class="muted">${esc(protectionMessage)}</p>${protectedRows.length?`<div class="table-scroll"><table class="data-table"><thead><tr><th>Tipo de afección</th><th>Elemento / espacio</th><th>Ámbito</th><th>Superficie oficial</th><th>Año</th></tr></thead><tbody>${protectedRows.map(x=>`<tr><td>${esc(x.category)}</td><td><strong>${esc(x.name||'—')}</strong><br><small>${esc(x.reference||'')}</small></td><td>${esc(x.scope||'—')}</td><td>${x.areaHa==null?'—':`${number(x.areaHa)} ha`}</td><td>${esc(x.designationYear||'—')}</td></tr>`).join('')}</tbody></table></div>`:''}<div class="territorial-sources">${(protectedAreas.layers||[]).map(x=>`<div>${renderSourceLine({...x.source,status:x.status,warning:x.warning||`${x.candidateCount} entidades candidatas`})}</div>`).join('')}<div>${renderSourceLine({...terrain.source,status:terrain.status,warning:[terrain.warning,terrain.source?.metadataWarning].filter(Boolean).join(' · ')})}</div></div></div>`;
     host.hidden=false;
     status.textContent=territorial.queriedAt?`Consulta realizada: ${new Date(territorial.queriedAt).toLocaleString('es-ES')}`:'Contexto territorial guardado.';
     button.disabled=!currentGeometry;
@@ -193,7 +221,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ${rows ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Referencia SIGPAC</th><th>Uso</th><th>Superficie oficial del recinto</th><th>Pendiente media</th><th>Altitud media</th><th>Cultivo declarado</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No se han detectado recintos intersectados en los datos recuperados.</p>'}
       <p class="muted">Las superficies del recinto son las publicadas por SIGPAC y corresponden al recinto completo, no a la porción de intersección con la parcela catastral. La superficie de cultivo declarado se conserva separada. Los códigos de producto y uso no se traducen sin un catálogo oficial de campaña.</p>
       ${(sigpac.warnings || []).map(warning => `<p class="notice">${esc(warning)}</p>`).join('')}
-      <div class="territorial-sources">${(sigpac.sources || []).map(source => `<span>${esc(source.service)} · ${esc(source.status)} · ${esc(source.license || '')}</span>`).join('')}</div>`;
+      <div class="territorial-sources">${(sigpac.sources || []).map(source => `<div>${renderSourceLine(source)}${source.license ? `<small>Licencia indicada: ${esc(source.license)}</small>` : ''}</div>`).join('')}</div>`;
     host.hidden = false;
     status.textContent = sigpac.queriedAt ? `Consulta SIGPAC: ${new Date(sigpac.queriedAt).toLocaleString('es-ES')} · ${esc(sigpac.status)}` : 'Resultado SIGPAC guardado.';
     button.disabled = !currentGeometry;
@@ -214,6 +242,9 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#result-reference').textContent = reference;
     document.querySelector('#result-location').textContent = place;
     document.querySelector('#result-area').textContent = number(area);
+    const areaSource = parcel.areaSource || (parcel.areaM2 != null ? 'INSPIRE / Catastro' : 'No disponible');
+    const areaSourceNode = document.querySelector('#result-area-source');
+    if (areaSourceNode) areaSourceNode.textContent = `Fuente: ${areaSource}`;
     document.querySelector('#result-units').textContent = units.length;
     document.querySelector('#result-buildings').textContent = constructions.length;
     document.querySelector('#result-subparcels').textContent = subparcels.length;
@@ -224,7 +255,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ['Polígono / parcela', [primary.polygon, primary.parcel].filter(Boolean).join(' / ')],
     ];
     document.querySelector('#property-details').innerHTML = details.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value || 'No disponible')}</dd></div>`).join('');
-    document.querySelector('#source-list').innerHTML = (data.sources || []).map((source) => `<article><strong>${esc(source.name)}</strong><span>${esc(source.service)} · ${esc(source.status || 'consultado')}</span></article>`).join('') || '<p class="muted">No hay fuentes registradas.</p>';
+    document.querySelector('#source-list').innerHTML = (data.sources || []).map((source) => `<article><strong>${esc(source.name)}</strong>${renderSourceLine(source)}</article>`).join('') || '<p class="muted">No hay fuentes registradas.</p>';
     document.querySelector('#construction-rows').innerHTML = constructions.length ? constructions.map((item) => `<tr><td>${esc(item.use)}</td><td>${esc(item.typology)}</td><td>${item.surfaceM2 == null ? '—' : `${number(item.surfaceM2)} m²`}</td></tr>`).join('') : '<tr><td colspan="3">Sin unidades constructivas devueltas por Catastro.</td></tr>';
     document.querySelector('#subparcel-rows').innerHTML = subparcels.length ? subparcels.map((item) => `<tr><td>${esc(item.code)}</td><td>${esc([item.cadastralClassification, item.crop].filter(Boolean).join(' · '))}</td><td>${esc(item.productiveIntensity)}</td><td>${item.surfaceM2 == null ? '—' : `${number(item.surfaceM2)} m²`}</td></tr>`).join('') : '<tr><td colspan="4">Sin subparcelas devueltas por Catastro.</td></tr>';
     const warnings = document.querySelector('#analysis-warnings');
