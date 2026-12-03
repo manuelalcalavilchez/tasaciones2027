@@ -35,7 +35,16 @@ const pool = new Pool({
 });
 
 app.set('trust proxy', 1);
+// Authenticated API responses must never be cached: a 304 has no JSON body
+// and fetch() treats it as !response.ok, which hides admin controls.
+app.set('etag', false);
 app.use(express.json({ limit: '2mb' }));
+app.use('/api', (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  next();
+});
 
 const PgSession = connectPgSimple(session);
 app.use(session({
