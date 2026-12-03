@@ -88,6 +88,8 @@ def initialize_database():
         email = os.getenv("ADMIN_EMAIL", "").strip().lower()
         password = os.getenv("ADMIN_PASSWORD", "")
         if email and password:
+            if len(password) < 14:
+                raise RuntimeError("ADMIN_PASSWORD must contain at least 14 characters")
             count = conn.execute("SELECT COUNT(*) FROM auth_users").fetchone()[0]
             if count == 0:
                 conn.execute(
