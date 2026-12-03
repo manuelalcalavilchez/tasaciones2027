@@ -14,3 +14,6 @@ venv/
 *.dump
 *.tar.gz
 backups/
+node_modules/
+*.pdf
+reports/

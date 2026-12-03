@@ -4,6 +4,9 @@ import connectPgSimple from 'connect-pg-simple';
 import bcrypt from 'bcryptjs';
 import pg from 'pg';
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { fetchCadastralData, normaliseReference } from './cadastre.js';
+import { buildCadastralPdf } from './report.js';
 
 const { Pool } = pg;
 const app = express();
@@ -65,22 +68,23 @@ async function migrate() {
 
   const adminPassword = readSecret('INITIAL_ADMIN_PASSWORD_FILE', 'INITIAL_ADMIN_PASSWORD');
   const adminUsername = process.env.INITIAL_ADMIN_USER || 'admin';
-  if (!adminPassword || adminPassword.length < 14) {
-    throw new Error('La contraseña inicial del administrador debe tener al menos 14 caracteres');
-  }
-
   const existingUser = await pool.query('SELECT id FROM app_users WHERE username = $1', [adminUsername]);
   if (existingUser.rowCount === 0) {
+    if (!adminPassword || adminPassword.length < 14) {
+      throw new Error('Para crear el primer administrador, INITIAL_ADMIN_PASSWORD debe tener al menos 14 caracteres');
+    }
     const hash = await bcrypt.hash(adminPassword, 12);
     await pool.query(
       'INSERT INTO app_users (username, password_hash, role) VALUES ($1, $2, $3)',
       [adminUsername, hash, 'admin'],
     );
     console.log('Administrador inicial creado.');
+  } else {
+    console.log('Administrador existente verificado; no se modifica ninguna cuenta.');
   }
 
   const config = {
-    appName: 'Tasaciones 2027',
+    appName: 'Análisis territorial',
     subTitle: 'ANÁLISIS TERRITORIAL Y VALORACIÓN',
     defaultMunicipality: 'Almería',
     defaultTaxRate: 21,
@@ -252,7 +256,93 @@ app.put('/api/config', requireAuth, requireAdmin, async (req, res) => {
 
 app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
   const result = await pool.query('SELECT COUNT(*)::int AS count FROM appraisals');
-  res.json({ expedientes: result.rows[0].count, parcelas: 0, valoraciones: result.rows[0].count, informes: 0 });
+  const analyses = await pool.query('SELECT COUNT(*)::int AS count FROM cadastral_analyses');
+  const reports = await pool.query('SELECT COUNT(*)::int AS count FROM cadastral_reports');
+  const parcels = await pool.query('SELECT COUNT(DISTINCT parcel_reference)::int AS count FROM cadastral_analyses');
+  res.json({ expedientes: result.rows[0].count, parcelas: parcels.rows[0].count, valoraciones: result.rows[0].count, informes: reports.rows[0].count });
+});
+
+
+// Cadastral intelligence workflow: official non-protected data + INSPIRE geometry.
+app.get('/api/cadastre/lookup/:reference', requireAuth, async (req, res, next) => {
+  try {
+    const data = await fetchCadastralData(req.params.reference);
+    res.json(data);
+  } catch (error) {
+    res.status(error.status || 502).json({ detail: error.message || 'No se pudo consultar Catastro.' });
+  }
+});
+
+app.get('/api/cadastre/analyses', requireAuth, async (_req, res, next) => {
+  try {
+    const isAdmin = _req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT id, reference_catastral, parcel_reference, created_at, data FROM cadastral_analyses ORDER BY created_at DESC LIMIT 100'
+      : 'SELECT id, reference_catastral, parcel_reference, created_at, data FROM cadastral_analyses WHERE created_by = $1 ORDER BY created_at DESC LIMIT 100';
+    const result = await pool.query(query, isAdmin ? [] : [_req.session.user.id]);
+    res.json(result.rows.map(row => ({
+      id: row.id,
+      referenceCatastral: row.reference_catastral,
+      parcelReference: row.parcel_reference,
+      createdAt: row.created_at,
+      municipality: row.data?.cadastralUnits?.[0]?.municipality || null,
+      province: row.data?.cadastralUnits?.[0]?.province || null,
+      areaM2: row.data?.parcel?.areaM2 || row.data?.property?.landSurfaceM2 || null,
+    })));
+  } catch (error) { next(error); }
+});
+
+app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
+  try {
+    const reference = normaliseReference(req.body?.referenceCatastral);
+    const data = await fetchCadastralData(reference);
+    const id = randomUUID();
+    const geometry = data.geometry || null;
+    await pool.query(
+      'INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7)',
+      [id, reference, data.parcelReference, JSON.stringify(data), JSON.stringify(geometry), JSON.stringify(data.sources), req.session.user.id],
+    );
+    await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: reference });
+    res.status(201).json({ id, referenceCatastral: reference, parcelReference: data.parcelReference, createdAt: new Date().toISOString(), data });
+  } catch (error) {
+    res.status(error.status || 502).json({ detail: error.message || 'No se pudo crear el análisis catastral.' });
+  }
+});
+
+app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT * FROM cadastral_analyses WHERE id = $1'
+      : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
+    const row = result.rows[0];
+    res.json({ id: row.id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, createdAt: row.created_at, data: row.data, geometry: row.geometry_geojson, sources: row.source_metadata });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT * FROM cadastral_analyses WHERE id = $1'
+      : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
+    const row = result.rows[0];
+    const pdf = await buildCadastralPdf(row);
+    const fileName = `dossier-catastral-${row.parcel_reference}.pdf`;
+    await pool.query(
+      'INSERT INTO cadastral_reports (id, analysis_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5)',
+      [randomUUID(), row.id, req.session.user.id, fileName, pdf.length],
+    );
+    await audit(req, 'generate_pdf', 'cadastral_analysis', row.id, { fileName, byteLength: pdf.length });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    res.send(pdf);
+  } catch (error) { next(error); }
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ detail: 'Endpoint no encontrado' }));

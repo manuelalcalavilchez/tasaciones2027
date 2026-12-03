@@ -1,91 +1,75 @@
-# Tasaciones 2027
+# Plataforma de análisis territorial y valoración
 
-Plataforma web para organizar expedientes de análisis territorial y valoración. La aplicación dispone de autenticación, sesiones persistentes, almacenamiento PostgreSQL y una primera pantalla operativa de gestión de expedientes.
+Producto independiente, todavía sin denominación comercial. El objetivo es partir de una referencia catastral, recuperar y enriquecer los datos territoriales disponibles, analizar el inmueble o la finca y generar documentación técnica de alta calidad. La interfaz y la identidad son nuevas; los desarrollos técnicos previos se aprovechan como inventario de capacidades.
+
+## Flujo operativo disponible
+
+1. Introducir una referencia catastral de 14, 18 o 20 caracteres.
+2. Consultar los datos catastrales no protegidos (`Consulta_DNPRC`) y la geometría INSPIRE (`GetParcel`).
+3. Normalizar localización, naturaleza, usos, superficies, bienes asociados, unidades constructivas y subparcelas que devuelva la fuente.
+4. Guardar la geometría como GeoJSON junto con los datos, fuente, servicio y fecha de consulta.
+5. Generar un dossier PDF con identificación, datos descriptivos, tablas, cartografía y ortofotografía PNOA cuando esté disponible.
+
+El dossier es informativo: no es certificación catastral ni tasación homologada. Los servicios públicos consultados no incluyen titularidad ni valor de mercado. El motor económico se desarrollará separadamente y no inventará comparables, rentas ni precios.
 
 ## Arquitectura desplegada
 
-- Dominio: `https://tasaciones.tecnologiaalcala.com`
-- Frontend: HTML/CSS/JavaScript nativo servido por Nginx.
-- API: Node.js + Express, detrás de Nginx en `/api`.
-- Base de datos: PostgreSQL, base lógica independiente `tasaciones2027`, usuario dedicado `tasaciones_app`.
-- Sesiones: PostgreSQL mediante `connect-pg-simple`.
-- Contraseñas: hashes bcrypt; las credenciales se suministran al contenedor mediante ficheros de solo lectura.
-- El frontend y la API no guardan datos de negocio dentro del contenedor.
+- Frontend HTML/CSS/JavaScript nativo servido por Nginx.
+- API Node.js 22 + Express en `server.js`, detrás de Nginx en `/api`.
+- PostgreSQL con sesiones persistentes (`connect-pg-simple`), bcrypt y auditoría.
+- Catastro JSON + INSPIRE WFS; PNOA WMS para el mapa.
+- PDFKit para el dossier documental.
+- `backend/` conserva un prototipo FastAPI anterior, no forma parte del contenedor API desplegado.
+- `valuation-engine/` queda reservado para comparación, rentas, coste, ajustes y conciliación.
 
-En el VPS actual, la base lógica vive en el servicio PostgreSQL compartido `bbdd_db`. El servicio de frontend no requiere volumen. La persistencia está en la base de datos.
+La base de producción actual es el servicio compartido `bbdd_db`, con base lógica `tasaciones2027` y usuario `tasaciones_app`. Se mantienen los expedientes y usuarios existentes. El PostgreSQL de producción no tiene PostGIS instalado; esta primera fase conserva geometrías GeoJSON en JSONB para evitar una migración destructiva. La adopción de PostGIS se planificará por separado.
 
-## Funciones operativas
+## Funciones existentes que se conservan
 
-- Inicio y cierre de sesión.
-- Cambio de contraseña desde el panel.
-- Alta de expedientes.
-- Consulta de expedientes almacenados.
-- Actualización de valoración de un expediente.
-- Eliminación de expedientes, solo para administradores.
-- Persistencia de la configuración de la aplicación.
-- Registro de auditoría de accesos y cambios.
-- Protección del área privada mediante autenticación Nginx y sesión HTTP.
-
-La base actual conserva 10 expedientes de demostración. `seed-appraisals.json` permite inicializarlos en una base vacía.
+- Inicio y cierre de sesión, sesiones PostgreSQL y cambio de contraseña.
+- Alta, consulta, actualización y eliminación administrativa de expedientes.
+- Configuración de la aplicación y auditoría.
+- Nuevo análisis catastral, historial por usuario y generación de PDF.
 
 ## API
 
-- `GET /api/health`: estado de API y conexión a PostgreSQL.
-- `POST /api/auth/login`, `GET /api/auth/me`, `GET /api/auth/verify`, `POST /api/auth/logout`.
-- `POST /api/auth/change-password`.
-- `GET/POST /api/appraisals`.
-- `PATCH/DELETE /api/appraisals/{id}`.
-- `GET/PUT /api/config`.
-- `GET /api/dashboard/summary`.
+- `GET /api/health`
+- `POST /api/auth/login`, `GET /api/auth/me`, `GET /api/auth/verify`, `POST /api/auth/logout`, `POST /api/auth/change-password`
+- `GET/POST /api/appraisals`, `PATCH/DELETE /api/appraisals/:id`
+- `GET/PUT /api/config`, `GET /api/dashboard/summary`
+- `GET /api/cadastre/lookup/:reference` — consulta sin persistir.
+- `POST /api/cadastre/analyses` — consulta y guarda un análisis.
+- `GET /api/cadastre/analyses` — historial.
+- `GET /api/cadastre/analyses/:id` — detalle.
+- `GET /api/cadastre/analyses/:id/report.pdf` — genera y registra el dossier.
 
-Las rutas de expedientes y configuración requieren sesión. La eliminación de expedientes y la modificación de configuración requieren rol administrador.
+## Fuentes
 
-## Datos
+- Dirección General del Catastro: `Consulta_DNPRC` y cartografía INSPIRE WFS `GetParcel`.
+- IGN/CNIG: PNOA Máxima Actualidad WMS (`OI.OrthoimageCoverage`).
+- Inventario de integración futura: orquestador catastral, KML, altimetría, pendientes, urbanismo, Red Natura 2000, geovisores, CAD, clima y herramientas documentales.
 
-- `app_users`: cuentas de usuario y hashes de contraseña.
-- `user_sessions`: sesiones HTTP.
-- `auth_login_attempts`: intentos de acceso.
-- `appraisals`: expedientes JSONB, identificador y número de expediente indexados.
-- `app_config`: configuración de la aplicación.
-- `app_audit_events`: auditoría.
+## Desarrollo y despliegue
 
-## Seguridad
+GitHub es la fuente de verdad y EasyPanel construye desde `main`.
 
-- Cookie de sesión HttpOnly, Secure bajo HTTPS y SameSite Strict.
-- Sesiones de 12 horas guardadas en PostgreSQL.
-- Límite de cinco intentos fallidos por usuario e IP en una ventana de 15 minutos.
-- Contraseña inicial del administrador fuera del repositorio. Usuario inicial: `admin`; el acceso se realiza con el correo `admin@tecnologiaalcala.com`.
-- Cambia la contraseña inicial desde el panel tras el primer acceso.
-- No subir `.env`, credenciales ni datos reales a Git.
+- Repositorio: `https://github.com/manuelalcalavilchez/tasaciones2027`
+- Frontend: `frontend/Dockerfile`.
+- API: `Dockerfile.api` en la raíz, contexto `/`, puerto interno `3001`.
+- Dominio actual: `https://tasaciones.tecnologiaalcala.com` (dirección técnica provisional, no nombre comercial).
+- La API no debe exponerse directamente a Internet; Nginx la alcanza por la red interna usando el alias `bbdd-tasaciones2027-api`.
 
-## Despliegue y migración
+Para un entorno Compose autónomo, completar `.env` a partir de `.env.example` y disponer de la red externa `easypanel`. En una base nueva se requiere `INITIAL_ADMIN_PASSWORD` de al menos 14 caracteres. No subir secretos al repositorio.
 
-El despliegue portable está descrito por `docker-compose.yml`, `Dockerfile.api` y `frontend/Dockerfile`. Compose crea tres servicios: PostGIS/PostgreSQL, API y frontend. La API y la base de datos no publican puertos al exterior; solo el frontend se expone mediante el proxy.
+## Seguridad y datos
 
-1. Copiar el repositorio al nuevo VPS.
-2. Crear `.env` a partir de `.env.example` y generar secretos nuevos.
-3. Ejecutar `docker compose up -d --build`.
-4. Restaurar el dump PostgreSQL en la base `tasaciones2027`.
-5. Configurar el dominio TLS en EasyPanel o en el túnel Cloudflare.
-6. Verificar `/api/health`, login, alta, actualización y lectura de expedientes.
+- El área `/app/` y los endpoints de negocio requieren sesión.
+- Cookie HttpOnly, Secure bajo HTTPS y SameSite Strict; sesiones PostgreSQL de 12 horas.
+- Límite de intentos fallidos y contraseñas bcrypt.
+- Los análisis guardan fuente y fecha; solo se consultan datos catastrales no protegidos.
+- No borrar volúmenes ni recrear la base de producción durante despliegues.
+- Realizar y verificar backups antes de cualquier migración de base de datos.
 
-Copia de seguridad de la base actual:
+## Validación
 
-```bash
-DBCID=$(docker ps -q --filter label=com.docker.swarm.service.name=bbdd_db | head -1)
-docker exec "$DBCID" sh -lc 'pg_dump -U "$POSTGRES_USER" -d tasaciones2027 -Fc' > tasaciones2027.dump
-```
-
-Restauración en la base nueva:
-
-```bash
-pg_restore --no-owner -U tasaciones_app -d tasaciones2027 tasaciones2027.dump
-```
-
-Los secretos actuales están en el VPS bajo `/root/backups/tasaciones2027-secrets/`. Mantener esa carpeta fuera de Git y guardar una copia cifrada en un lugar seguro.
-
-## Estado y límites
-
-La persistencia de expedientes y configuración está implementada. Parcelas, cálculo económico, comparables, generación de informes y validación profesional siguen pendientes. La aplicación no debe utilizarse para emitir tasaciones profesionales ni atribuirse homologación oficial. No se inventarán comparables ni precios de compraventa.
-
-La carpeta `backend/` conserva el prototipo FastAPI anterior; el despliegue activo y el Compose portable usan la API Node/Express definida por `server.js` y `Dockerfile.api`.
+La referencia de ejemplo publicada por Catastro `2749704YJ0624N0001DI` ha devuelto Godelleta (Valencia), 839 m² y tres unidades constructivas. Se ha recuperado geometría INSPIRE, ortofoto PNOA y generado un PDF de prueba. Las pruebas unitarias cubren validación de referencias y conversión de ejes EPSG:4258. La cobertura rural, la revisión visual completa y la metodología económica siguen pendientes.
