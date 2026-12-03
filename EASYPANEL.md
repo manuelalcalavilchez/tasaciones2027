@@ -1,8 +1,8 @@
 # EasyPanel — Tasaciones 2027
 
-## Servicios activos
+## Servicios
 
-| Servicio | Función | Puerto interno |
+| Servicio Swarm | Función | Puerto interno |
 |---|---|---:|
 | `bbdd_tasaciones2027` | Frontend Nginx y proxy inverso | 80 |
 | `bbdd_tasaciones2027_api` | API Node/Express | 3001 |
@@ -10,28 +10,71 @@
 
 Dominio: `https://tasaciones.tecnologiaalcala.com`
 
-El router Traefik del dominio reenvía al servicio frontend. Nginx sirve los ficheros estáticos y reenvía `/api/*` al alias interno `tasaciones2027-api:3001`. El área `/app/*` está protegida con `auth_request`.
+El router Traefik reenvía al frontend. Nginx sirve los ficheros estáticos y reenvía `/api/*` al alias interno `tasaciones2027-api:3001`. El área `/app/*` está protegida con `auth_request`.
 
-## Base de datos
+Nginx usa el DNS embebido de Docker (`127.0.0.11`) y resuelve el alias en tiempo de petición. Así el frontend puede arrancar aunque la API esté reiniciándose durante un despliegue.
+
+## Fuente GitHub
+
+Repositorio: `manuelalcalavilchez/tasaciones2027`  
+Rama: `main`  
+Ruta de compilación: `/`
+
+### Frontend
+
+- Servicio: `bbdd_tasaciones2027`
+- Builder: Dockerfile
+- Archivo: `Dockerfile` (raíz del repositorio)
+- Puerto: `80`
+- No necesita volúmenes persistentes.
+
+### API
+
+- Servicio: `bbdd_tasaciones2027_api`
+- Fuente: el mismo repositorio y rama.
+- Builder: Dockerfile
+- Archivo: `Dockerfile.api` (raíz del repositorio)
+- Puerto: `3001`
+- Comando: `node server.js`
+- La imagen instala las dependencias con `npm ci --omit=dev`.
+
+**No usar `easypanel/bbdd/app:latest` como imagen de la API.** Esa imagen genérica no contiene las dependencias de este proyecto y provoca `ERR_MODULE_NOT_FOUND` (por ejemplo, `express-session`).
+
+La API debe estar conectada a la red overlay `easypanel-bbdd` con el alias de red `tasaciones2027-api`. El frontend también debe estar conectado a esa red. No basta con que ambos servicios estén en la red general `easypanel`.
+
+Variables de entorno de la API:
+
+- `NODE_ENV=production`
+- `PORT=3001`
+- `DATABASE_HOST=bbdd_db`
+- `DATABASE_PORT=5432`
+- `DATABASE_NAME=tasaciones2027`
+- `DATABASE_USER=tasaciones_app`
+- `DATABASE_PASSWORD_FILE=/run/secrets/tasaciones-db-password`
+- `INITIAL_ADMIN_USER=manuelalcalavilchez@gmail.com`
+- `INITIAL_ADMIN_PASSWORD_FILE=/run/secrets/tasaciones-admin-password`
+- `SESSION_SECRET_FILE=/run/secrets/tasaciones-session-secret`
+
+Montar únicamente los tres ficheros de secretos indicados, en solo lectura. El código (`server.js`, `schema.sql` y `seed-appraisals.json`) ya se incluye en la imagen de `Dockerfile.api`; no montar esos archivos ni `node_modules` desde el host.
+
+## Base de datos y persistencia
 
 - Base lógica: `tasaciones2027`
 - Usuario: `tasaciones_app`
 - Motor: PostgreSQL del servicio `bbdd_db`
-- Persistencia física actual: `/etc/easypanel/projects/bbdd/db/data`, montada en `/var/lib/postgresql/data` dentro del servicio PostgreSQL.
+- Persistencia física: `/etc/easypanel/projects/bbdd/db/data`, montada en `/var/lib/postgresql/data` dentro del servicio PostgreSQL.
 
-No crear un volumen para el frontend. Los datos de negocio, usuarios, sesiones y auditoría se guardan en la base lógica independiente.
+No recrear la base de datos ni cambiar su volumen durante la reparación. Los expedientes, usuarios, sesiones y auditoría se guardan en la base lógica independiente.
 
-## Ficheros y secretos
+## Secretos
 
-Código actual: `/etc/easypanel/projects/bbdd/tasaciones2027/code`
+Los secretos actuales están fuera del repositorio, bajo:
 
-El servicio API recibe mediante montajes de solo lectura:
-- `server.js`, `schema.sql`, `seed-appraisals.json` y `node_modules`;
-- `/root/backups/tasaciones2027-secrets/db-password`;
-- `/root/backups/tasaciones2027-secrets/initial-admin-password`;
-- `/root/backups/tasaciones2027-secrets/session-secret`.
+- `/root/backups/tasaciones2027-secrets/db-password`
+- `/root/backups/tasaciones2027-secrets/initial-admin-password`
+- `/root/backups/tasaciones2027-secrets/session-secret`
 
-No copiar estos secretos a Git ni a logs. La carpeta de secretos está bajo `/root`, fuera del repositorio. Guardar una copia cifrada en almacenamiento seguro antes de migrar.
+No copiar estos secretos a Git ni a logs. Montarlos en la API como ficheros de solo lectura.
 
 ## Comprobaciones
 
@@ -39,6 +82,7 @@ No copiar estos secretos a Git ni a logs. La carpeta de secretos está bajo `/ro
 - `GET /api/appraisals` sin sesión: HTTP 401.
 - `/app/expedientes.html` sin sesión: redirección al login.
 - `/app/login.html`: página pública de acceso.
+- Tras iniciar sesión: `GET /api/auth/me` debe devolver el usuario autenticado.
 
 ## Backup y restauración
 
@@ -56,10 +100,8 @@ createdb -U tasaciones_app tasaciones2027
 pg_restore --no-owner -U tasaciones_app -d tasaciones2027 tasaciones2027.dump
 ```
 
+Antes de cualquier cambio de servicio, generar y verificar una copia de la base. No ejecutar `docker compose down -v`, no eliminar volúmenes y no recrear `bbdd_db`.
+
 ## Migración completa
 
 El `docker-compose.yml` y los Dockerfiles permiten reconstruir los servicios en un VPS nuevo con una base PostgreSQL/PostGIS dedicada. Crear `.env` a partir de `.env.example`, generar secretos nuevos, desplegar con `docker compose up -d --build`, restaurar el dump y verificar login y expedientes antes de cambiar el tráfico DNS.
-
-## Aviso de sincronización
-
-Los cambios de esta corrección están aplicados en el VPS. Deben sincronizarse con el repositorio Git antes de ejecutar otro despliegue automático desde GitHub, para evitar que un despliegue remoto sustituya estos archivos.
