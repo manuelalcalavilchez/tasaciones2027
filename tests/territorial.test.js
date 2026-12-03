@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArcGrid, analyzeTerrainGrid, geometryBbox, geometriesIntersect } from '../territorial.js';
+import { parseArcGrid, analyzeTerrainGrid, geometryBbox, geometriesIntersect, intersectionDetails } from '../territorial.js';
 
 const square=(x1,y1,x2,y2)=>({type:'Polygon',coordinates:[[[x1,y1],[x2,y1],[x2,y2],[x1,y2],[x1,y1]]]});
 
@@ -46,4 +46,24 @@ test('parcel intersection supports protected-area line geometries such as livest
 test('ArcGrid parser accepts WCS grids with separate dx and dy axes',()=>{
   const grid=parseArcGrid('ncols 2\nnrows 2\nxllcorner -2\nyllcorner 36\ndx 0.0000439\ndy 0.0000432\n91 92\n93 94\n');
   assert.equal(grid.cellsizeX,0.0000439);assert.equal(grid.cellsizeY,0.0000432);assert.equal(grid.values.length,4);
+});
+
+
+test('polygon affection stores the exact clipped geometry and intersection area',()=>{
+  const parcel=square(0,0,2,2);
+  const affection=square(1,1,3,3);
+  const result=intersectionDetails(parcel,affection);
+  assert.equal(result.measure,'area');
+  assert.equal(result.geometry.type,'Polygon');
+  assert.deepEqual(result.geometry.coordinates[0],[[1,1],[2,1],[2,2],[1,2],[1,1]]);
+  assert.ok(result.areaM2>0);
+});
+
+test('linear affection is preserved as a clipped-to-parcel visual overlay without invented area',()=>{
+  const parcel=square(0,0,1,1);
+  const line={type:'MultiLineString',coordinates:[[[-1,.5],[2,.5]]]};
+  const result=intersectionDetails(parcel,line);
+  assert.equal(result.measure,'linear');
+  assert.equal(result.geometry,line);
+  assert.equal(result.areaM2,null);
 });
