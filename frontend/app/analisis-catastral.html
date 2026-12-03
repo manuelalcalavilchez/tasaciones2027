@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Análisis catastral | Análisis territorial</title>
   <link rel="stylesheet" href="/assets/css/main.css">
+  <link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
 </head>
 <body>
   <div class="app-shell">
@@ -54,6 +55,22 @@
           <div class="stat">Construcciones<strong id="result-buildings">—</strong><span>Unidades constructivas</span></div>
           <div class="stat">Subparcelas<strong id="result-subparcels">—</strong><span>Cultivos y aprovechamientos</span></div>
         </div>
+        <section id="map-panel" class="panel map-panel" hidden>
+          <div class="map-heading">
+            <div><p class="eyebrow">CARTOGRAFÍA MULTICAPA</p><h2>Contexto territorial</h2><p class="muted">Ortofotografía, Catastro, cartografía IGN y planeamiento disponible para la provincia.</p></div>
+            <div class="map-actions">
+              <label for="pnoa-historical">Vuelo histórico</label>
+              <select id="pnoa-historical">
+                <option value="">PNOA actual</option>
+                <option value="PNOA2024">PNOA 2024</option><option value="PNOA2023">PNOA 2023</option><option value="PNOA2022">PNOA 2022</option><option value="PNOA2021">PNOA 2021</option><option value="PNOA2020">PNOA 2020</option><option value="PNOA2019">PNOA 2019</option><option value="PNOA2018">PNOA 2018</option><option value="PNOA2017">PNOA 2017</option><option value="PNOA2016">PNOA 2016</option><option value="PNOA2015">PNOA 2015</option><option value="PNOA2014">PNOA 2014</option><option value="PNOA2013">PNOA 2013</option><option value="PNOA2012">PNOA 2012</option><option value="PNOA2011">PNOA 2011</option><option value="PNOA2010">PNOA 2010</option><option value="PNOA2009">PNOA 2009</option><option value="PNOA2008">PNOA 2008</option><option value="PNOA2007">PNOA 2007</option><option value="PNOA2006">PNOA 2006</option><option value="PNOA2005">PNOA 2005</option><option value="PNOA2004">PNOA 2004</option>
+                <option value="SIGPAC">SIGPAC histórico</option><option value="OLISTAT">Vuelo OLISTAT 1997–1998</option><option value="Nacional_1981-1986">Vuelo Nacional 1981–1986</option><option value="Interministerial_1973-1986">Vuelo Interministerial 1973–1986</option><option value="AMS_1956-1957">Vuelo americano 1956–1957</option>
+              </select>
+              <div class="map-export"><button class="button small-button" type="button" id="export-geojson">GeoJSON</button><button class="button small-button" type="button" id="export-kml">KML</button></div>
+            </div>
+          </div>
+          <div id="parcel-map" role="application" aria-label="Mapa interactivo de la parcela catastral"></div>
+          <p id="map-coordinates" class="map-attribution">Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. La disponibilidad varía según cobertura.</p>
+        </section>
         <div class="analysis-columns">
           <section class="panel"><h2>Identificación y finca</h2><dl id="property-details" class="detail-list"></dl></section>
           <section class="panel"><h2>Fuentes consultadas</h2><div id="source-list" class="source-list"></div></section>
@@ -70,6 +87,7 @@
       </section>
     </main>
   </div>
+  <script src="/assets/vendor/leaflet/leaflet.js"></script>
   <script src="/assets/js/app.js"></script>
   <script src="/assets/js/cadastre.js"></script>
 </body>
