@@ -47,10 +47,14 @@
       <section class="panel batch-import-panel">
         <form id="batch-form">
           <h2>Importación por lotes</h2>
-          <p class="muted">Pega hasta 20 referencias catastrales, separadas por líneas, espacios, comas o punto y coma. Las consultas se ejecutan con concurrencia limitada y se guarda cada resultado individualmente.</p>
+          <p class="muted">Pega hasta 20 referencias catastrales, separadas por líneas, espacios, comas o punto y coma. Cada consulta queda guardada como análisis individual; además puedes crear automáticamente un lote conjunto con todas las referencias procesadas correctamente.</p>
           <label for="batch-file">Cargar archivo CSV o TXT</label><input id="batch-file" type="file" accept=".csv,.txt,text/csv,text/plain"><label for="batch-references">Referencias catastrales</label>
           <textarea id="batch-references" rows="4" maxlength="1000" placeholder="2749704YJ0624N0001DI&#10;Otra referencia catastral…"></textarea>
-          <div class="form-actions"><button class="button primary" id="batch-button" type="submit">Procesar lote</button><span id="batch-status" class="muted" role="status" aria-live="polite"></span></div>
+          <div class="form-grid">
+            <label for="batch-mode">Cómo guardar el resultado<select id="batch-mode"><option value="individual">Solo análisis individuales</option><option value="cadastral">Análisis individuales + un lote catastral unificado</option><option value="sigpac">Análisis individuales + un lote SIGPAC unificado</option></select></label>
+            <label id="batch-lot-name-wrap" for="batch-lot-name" hidden>Nombre del lote conjunto<input id="batch-lot-name" type="text" maxlength="120" placeholder="Ej. Finca completa - Polígono 12"></label>
+          </div>
+          <div class="form-actions"><button class="button primary" id="batch-button" type="submit">Procesar referencias</button><span id="batch-status" class="muted" role="status" aria-live="polite"></span></div>
           <div id="batch-results" class="table-scroll" hidden></div>
         </form>
       </section>
@@ -133,6 +137,6 @@
   </div>
   <script src="/assets/vendor/leaflet/leaflet.js"></script>
   <script src="/assets/js/app.js"></script>
-  <script src="/assets/js/cadastre.js?v=lot-grouping-v2"></script>
+  <script src="/assets/js/cadastre.js?v=batch-lot-mode-v1"></script>
 </body>
 </html>
