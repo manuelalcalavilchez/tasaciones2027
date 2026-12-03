@@ -348,13 +348,28 @@ document.addEventListener('DOMContentLoaded', () => {
     const batchButton = document.querySelector('#batch-button');
     const batchStatus = document.querySelector('#batch-status');
     const batchResults = document.querySelector('#batch-results');
-    batchButton.disabled = true;
-    batchStatus.textContent = 'Procesando referencias (máximo 2 consultas simultáneas)…';
+    const batchInput = document.querySelector('#batch-references');
+    const references = [...new Set(batchInput.value.split(/[\s,;]+/).map(value => value.trim().toUpperCase()).filter(Boolean))];
     batchResults.hidden = true;
+    if (!references.length) {
+      batchStatus.textContent = 'Escribe o carga al menos una referencia catastral antes de procesar el lote.';
+      batchStatus.className = 'muted error';
+      batchInput.focus();
+      return;
+    }
+    if (references.length > 20) {
+      batchStatus.textContent = `Has introducido ${references.length} referencias distintas. El máximo es 20 por lote; divide el archivo en varios lotes.`;
+      batchStatus.className = 'muted error';
+      batchInput.focus();
+      return;
+    }
+    batchButton.disabled = true;
+    batchStatus.className = 'muted';
+    batchStatus.textContent = `Procesando ${references.length} referencias (máximo 2 consultas simultáneas)…`;
     try {
       const response = await fetch('/api/cadastre/batch', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ references: document.querySelector('#batch-references').value }),
+        body: JSON.stringify({ references }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'No se pudo procesar el lote.');
@@ -362,7 +377,10 @@ document.addEventListener('DOMContentLoaded', () => {
       batchResults.hidden = false;
       batchResults.innerHTML = `<table class="data-table"><thead><tr><th>Referencia</th><th>Resultado</th><th>Detalle</th></tr></thead><tbody>${data.results.map(item => `<tr><td>${esc(item.reference)}</td><td>${esc(item.status)}</td><td>${esc(item.municipality || item.detail || item.analysisId || '—')}</td></tr>`).join('')}</tbody></table>`;
       await loadRecent();
-    } catch (error) { batchStatus.textContent = error.message; }
+    } catch (error) {
+      batchStatus.textContent = error.message;
+      batchStatus.className = 'muted error';
+    }
     finally { batchButton.disabled = false; }
   });
 
