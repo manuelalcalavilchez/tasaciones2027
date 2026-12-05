@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseArcGrid, analyzeTerrainGrid, geometryBbox, geometriesIntersect, intersectionDetails } from '../territorial.js';
+import { parseArcGrid, analyzeTerrainGrid, geometryBbox, geometriesIntersect, intersectionDetails, clipGeometryToBbox } from '../territorial.js';
 
 const square=(x1,y1,x2,y2)=>({type:'Polygon',coordinates:[[[x1,y1],[x2,y1],[x2,y2],[x1,y2],[x1,y1]]]});
 
@@ -28,6 +28,24 @@ test('a parcel completely inside a protected polygon hole is not considered inte
 
 test('geometry bbox is returned in longitude-latitude order',()=>{
   assert.deepEqual(geometryBbox(square(-2.5,36.8,-2.4,36.9)),[-2.5,36.8,-2.4,36.9]);
+});
+
+test('large polygon rings are checked without spreading hundreds of thousands of coordinates',()=>{
+  const ring=Array.from({length:150000},(_,i)=>{const a=i/150000*Math.PI*2;return [10+Math.cos(a),10+Math.sin(a)];});
+  ring.push(ring[0]);
+  assert.equal(geometriesIntersect(square(0,0,1,1),{type:'Polygon',coordinates:[ring]}),false);
+});
+
+test('bbox clipping removes distant multipolygon parts before exact parcel intersection',()=>{
+  const source={type:'MultiPolygon',coordinates:[
+    [[[-2,-2],[2,-2],[2,2],[-2,2],[-2,-2]]],
+    [[[5,5],[6,5],[6,6],[5,6],[5,5]]],
+  ]};
+  const clipped=clipGeometryToBbox(source,[-1,-1,1,1]);
+  assert.equal(clipped.type,'Polygon');
+  assert.equal(clipped.coordinates[0].length,5);
+  assert.equal(geometriesIntersect(square(0,0,.5,.5),clipped),true);
+  assert.equal(clipGeometryToBbox(source,[10,10,11,11]),null);
 });
 
 
@@ -67,3 +85,4 @@ test('linear affection is preserved as a clipped-to-parcel visual overlay withou
   assert.equal(result.geometry,line);
   assert.equal(result.areaM2,null);
 });
+
