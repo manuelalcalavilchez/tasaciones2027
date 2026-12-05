@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@turf/area": "7.5.1",
+    "@turf/bbox-clip": "7.5.1",
     "@turf/intersect": "^7.5.1",
     "@turf/union": "7.5.1",
     "bcryptjs": "3.0.3",
@@ -20,3 +21,4 @@
     "proj4": "^2.19.10"
   }
 }
+

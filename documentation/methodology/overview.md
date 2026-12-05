@@ -27,7 +27,7 @@ La explicación pública completa se mantiene en `frontend/pages/metodologia.htm
 
 ## 4. Afecciones
 
-WFS de IEPNB/MITECO: Red Natura 2000, ENP, vías pecuarias, DPH deslindado/estimado, zona de flujo preferente y escenarios q10/q50/q100/q500. La BBOX reduce candidatos; la intersección local determina los cruces. Se respetan límites de respuesta. Una capa parcial o no disponible nunca se presenta como «sin afección».
+WFS de IEPNB/MITECO: Red Natura 2000, ENP, vías pecuarias, DPH deslindado/estimado, zona de flujo preferente y escenarios q10/q50/q100/q500. La BBOX reduce candidatos y las geometrías devueltas se recortan a esa BBOX antes de la intersección local exacta; el recorte conserva la geometría dentro de la parcela y evita procesar partes multiparte ajenas. Se respetan límites de respuesta (8 MiB general; 16 MiB para q500 por sus entidades extensas). Una capa parcial o no disponible nunca se presenta como «sin afección».
 
 ## 5. SIGPAC
 
@@ -62,3 +62,4 @@ Los análisis originales no se sustituyen ni se borran. El lote guarda los ident
 ## 9. Repeticiones e histórico
 
 Una consulta repetida de la misma referencia constituye una nueva ejecución y genera un identificador y una fecha propios. El procesamiento por lotes conserva también las referencias repetidas introducidas en el mismo envío; no las descarta como duplicados. En el historial, las ejecuciones de la misma parcela se agrupan consecutivamente, con las repeticiones debajo de su primera entrada, para facilitar su comparación temporal.
+
