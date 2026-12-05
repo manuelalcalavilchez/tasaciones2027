@@ -1,5 +1,6 @@
 import turfIntersect from '@turf/intersect';
 import turfArea from '@turf/area';
+import bboxClip from '@turf/bbox-clip';
 
 const MDT_WCS = 'https://servicios.idee.es/wcs-inspire/mdt';
 const RN2000_WFS = 'https://iepnb.gob.es/geoserver/RN2000/ows';
@@ -76,15 +77,28 @@ function segmentsIntersect(a,b,c,d) {
   return (Math.abs(o1)<1e-10&&onSegment(a,b,c))||(Math.abs(o2)<1e-10&&onSegment(a,b,d))||(Math.abs(o3)<1e-10&&onSegment(c,d,a))||(Math.abs(o4)<1e-10&&onSegment(c,d,b));
 }
 function polygonParts(geometry) { return geometry?.type==='Polygon'?[geometry.coordinates]:geometry?.type==='MultiPolygon'?geometry.coordinates:[]; }
+function coordinateBounds(coordinates) {
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  const visit=value=>{
+    if(!Array.isArray(value))return;
+    if(value.length>=2&&Number.isFinite(Number(value[0]))&&Number.isFinite(Number(value[1]))) {
+      const x=Number(value[0]),y=Number(value[1]);
+      minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
+      return;
+    }
+    for(const item of value)visit(item);
+  };
+  visit(coordinates);
+  return Number.isFinite(minX)?[minX,minY,maxX,maxY]:null;
+}
+
 function polygonIntersects(a,b) {
-  const pa=allCoordinates({coordinates:a}),pb=allCoordinates({coordinates:b});
-  if(!pa.length||!pb.length)return false;
-  const ba=[Math.min(...pa.map(p=>p[0])),Math.min(...pa.map(p=>p[1])),Math.max(...pa.map(p=>p[0])),Math.max(...pa.map(p=>p[1]))];
-  const bb=[Math.min(...pb.map(p=>p[0])),Math.min(...pb.map(p=>p[1])),Math.max(...pb.map(p=>p[0])),Math.max(...pb.map(p=>p[1]))];
-  if(ba[2]<bb[0]||bb[2]<ba[0]||ba[3]<bb[1]||bb[3]<ba[1])return false;
+  const ba=coordinateBounds(a),bb=coordinateBounds(b);
+  if(!ba||!bb||ba[2]<bb[0]||bb[2]<ba[0]||ba[3]<bb[1]||bb[3]<ba[1])return false;
   const ga={type:'Polygon',coordinates:a},gb={type:'Polygon',coordinates:b};
-  if(pa.some(p=>pointInGeometry(p,gb))||pb.some(p=>pointInGeometry(p,ga)))return true;
-  for(const ra of a) for(const rb of b) for(let i=1;i<ra.length;i++) for(let j=1;j<rb.length;j++) if(segmentsIntersect(ra[i-1],ra[i],rb[j-1],rb[j]))return true;
+  for(const ring of a)for(const point of ring)if(pointInGeometry(point,gb))return true;
+  for(const ring of b)for(const point of ring)if(pointInGeometry(point,ga))return true;
+  for(const ra of a)for(const rb of b)for(let i=1;i<ra.length;i++)for(let j=1;j<rb.length;j++)if(segmentsIntersect(ra[i-1],ra[i],rb[j-1],rb[j]))return true;
   return false;
 }
 
@@ -216,6 +230,29 @@ function wfsUrl(base,workspace,layer,bbox,count=100) {
   return url.toString();
 }
 
+export function clipGeometryToBbox(geometry,bbox) {
+  if(!geometry)return null;
+  if(geometry.type==='GeometryCollection') {
+    const geometries=(geometry.geometries||[]).map(item=>clipGeometryToBbox(item,bbox)).filter(Boolean);
+    return geometries.length?{type:'GeometryCollection',geometries}:null;
+  }
+  const clipped=bboxClip({type:'Feature',properties:{},geometry},bbox)?.geometry;
+  if(!clipped)return null;
+  if(clipped.type==='Polygon')return clipped.coordinates?.[0]?.length>=4?clipped:null;
+  if(clipped.type==='MultiPolygon') {
+    const polygons=(clipped.coordinates||[]).filter(polygon=>polygon?.[0]?.length>=4);
+    if(!polygons.length)return null;
+    return polygons.length===1?{type:'Polygon',coordinates:polygons[0]}:{type:'MultiPolygon',coordinates:polygons};
+  }
+  if(clipped.type==='LineString')return clipped.coordinates?.length>=2?clipped:null;
+  if(clipped.type==='MultiLineString') {
+    const lines=(clipped.coordinates||[]).filter(line=>line?.length>=2);
+    if(!lines.length)return null;
+    return lines.length===1?{type:'LineString',coordinates:lines[0]}:{type:'MultiLineString',coordinates:lines};
+  }
+  return clipped;
+}
+
 export function intersectionDetails(parcelGeometry, sourceGeometry) {
   const polygonal=['Polygon','MultiPolygon'].includes(sourceGeometry?.type);
   if(polygonal && ['Polygon','MultiPolygon'].includes(parcelGeometry?.type)) {
@@ -251,20 +288,26 @@ function protectedFeature(feature,category,parcelGeometry) {
     areaHa:Number.isFinite(area)&&area>0?area:Number.isFinite(areaFromShape)&&areaFromShape>0?areaFromShape/10000:null,
     designationYear:Number.isFinite(Number(p.anio_alta))?Number(p.anio_alta):yearMatch?Number(yearMatch[0]):null,
     authority:p.nombre_organismo||p.organismo||null,
-    geometryType:sourceGeometry?.type||null,
+    geometryType:feature.sourceGeometryType||sourceGeometry?.type||null,
     intersectionGeometry:overlap.geometry,
     intersectionAreaM2:overlap.areaM2,
     intersectionMeasure:overlap.measure,
   };
 }
 
-async function queryProtectedLayer({base,workspace,layer,category,bbox,geometry,count=100,sourceName='Ministerio para la Transición Ecológica y el Reto Demográfico — IEPNB'}) {
+async function queryProtectedLayer({base,workspace,layer,category,bbox,geometry,count=100,maxBytes=MAX_WFS_BYTES,sourceName='Ministerio para la Transición Ecológica y el Reto Demográfico — IEPNB'}) {
   const url=wfsUrl(base,workspace,layer,bbox,count);
-  const {data}=await getBytes(url,MAX_WFS_BYTES,18000);
+  const {data}=await getBytes(url,maxBytes,18000);
   let payload;
   try{payload=JSON.parse(data.toString('utf8'));}catch{throw new Error('La respuesta WFS no es GeoJSON válido.');}
   const features=Array.isArray(payload.features)?payload.features:[];
-  const intersecting=features.filter(feature=>feature.geometry&&geometriesIntersect(geometry,feature.geometry)).map(feature=>protectedFeature(feature,category,geometry));
+  const intersecting=features.flatMap(feature=>{
+    if(!feature.geometry)return [];
+    const sourceGeometryType=feature.geometry.type;
+    const clippedGeometry=clipGeometryToBbox(feature.geometry,bbox);
+    if(!clippedGeometry||!geometriesIntersect(geometry,clippedGeometry))return [];
+    return [protectedFeature({...feature,geometry:clippedGeometry,sourceGeometryType},category,geometry)];
+  });
   const matched=Number(payload.numberMatched);
   return {
     status:!Number.isFinite(matched)||matched>features.length?'partial':'ok',
@@ -288,7 +331,7 @@ export async function fetchProtectedAreaAnalysis(geometry) {
     {base:'https://gis.miteco.gob.es/geoserver/agua/ows',workspace:'agua',layer:'Zi_laminas_q10',category:'Zona inundable · T=10 años',count:20,sourceName:'MITECO — Sistema Nacional de Cartografía de Zonas Inundables'},
     {base:'https://gis.miteco.gob.es/geoserver/agua/ows',workspace:'agua',layer:'Zi_laminas_q50',category:'Zona inundable · T=50 años',count:20,sourceName:'MITECO — Sistema Nacional de Cartografía de Zonas Inundables'},
     {base:'https://gis.miteco.gob.es/geoserver/agua/ows',workspace:'agua',layer:'Zi_laminas_q100',category:'Zona inundable · T=100 años',count:20,sourceName:'MITECO — Sistema Nacional de Cartografía de Zonas Inundables'},
-    {base:'https://gis.miteco.gob.es/geoserver/agua/ows',workspace:'agua',layer:'Zi_laminas_q500',category:'Zona inundable · T=500 años',count:20,sourceName:'MITECO — Sistema Nacional de Cartografía de Zonas Inundables'},
+    {base:'https://gis.miteco.gob.es/geoserver/agua/ows',workspace:'agua',layer:'Zi_laminas_q500',category:'Zona inundable · T=500 años',count:20,maxBytes:16*1024*1024,sourceName:'MITECO — Sistema Nacional de Cartografía de Zonas Inundables'},
   ];
   const results=new Array(definitions.length);let cursor=0;
   async function worker(){
@@ -312,3 +355,4 @@ export async function analyzeTerritorialContext(geometry) {
   ]);
   return {queriedAt:new Date().toISOString(),terrain,protectedAreas};
 }
+
