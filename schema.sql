@@ -1,5 +1,4 @@
-DROP TABLE IF EXISTS cadastral_reports;
-
+-- Preserve legacy report metadata and all existing records during startup migrations.
 CREATE TABLE IF NOT EXISTS app_users (
   id BIGSERIAL PRIMARY KEY,
   username TEXT NOT NULL UNIQUE,
@@ -110,3 +109,5 @@ CREATE TABLE IF NOT EXISTS valuation_comparables (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS valuation_comparables_case_idx ON valuation_comparables (valuation_id, created_at);
+
+[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
