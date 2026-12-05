@@ -89,10 +89,11 @@
                 <option value="SIGPAC">SIGPAC histórico</option><option value="OLISTAT">Vuelo OLISTAT 1997–1998</option><option value="Nacional_1981-1986">Vuelo Nacional 1981–1986</option><option value="Interministerial_1973-1986">Vuelo Interministerial 1973–1986</option><option value="AMS_1956-1957">Vuelo americano 1956–1957</option>
               </select>
               <div class="map-export"><button class="button small-button" type="button" id="export-geojson">GeoJSON</button><button class="button small-button" type="button" id="export-kml">KML</button></div>
+              <small class="muted">El KML puede incluir geometría catastral original; su redistribución está sujeta a las condiciones de la DGC.</small>
             </div>
           </div>
           <div id="parcel-map" role="application" aria-label="Mapa interactivo de la parcela catastral"></div>
-          <p id="map-coordinates" class="map-attribution">Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. La disponibilidad varía según cobertura. <a href="/pages/fuentes-datos.html#cartografia">Procedencia de las capas ↗</a></p>
+          <p id="map-coordinates" class="map-attribution">Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. El WMS PNOA puede mostrar Copernicus Sentinel-2 a escalas pequeñas; la fecha/año por tesela no se expone en esta vista. <a href="/pages/fuentes-datos.html#cartografia">Procedencia, licencias y vigencia ↗</a></p>
         </section>
         <div class="analysis-columns">
           <section class="panel"><h2>Identificación y finca</h2><p class="muted">Los datos descriptivos proceden de la consulta oficial no protegida de Catastro.</p><dl id="property-details" class="detail-list"></dl></section>
@@ -133,6 +134,10 @@
         <div id="lot-members-summary"></div>
         <p id="lot-territorial-status" class="analysis-status" role="status" aria-live="polite"></p>
         <div id="lot-territorial-summary" hidden></div>
+        <section id="lot-sources-panel" class="panel source-list-panel">
+          <h3>Fuentes, licencias y trazabilidad</h3>
+          <div id="lot-source-list" class="source-list"><p class="muted">Las fuentes se recuperarán de los análisis que componen el lote.</p></div>
+        </section>
       </section>
     </main>
   </div>

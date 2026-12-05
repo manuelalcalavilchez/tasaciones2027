@@ -10,6 +10,7 @@ import { calculateValuation } from './valuation-engine/calculation.js';
 import { analyzeTerritorialContext } from './territorial.js';
 import { fetchSigpacAnalysis } from './sigpac.js';
 import { mergePolygonGeometries } from './lots.js';
+import { collectLotSourceRecords, publicAnalysisData } from './source-metadata.js';
 
 const { Pool } = pg;
 const app = express();
@@ -318,7 +319,7 @@ app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
 app.get('/api/cadastre/lookup/:reference', requireAuth, async (req, res, next) => {
   try {
     const data = await fetchCadastralData(req.params.reference);
-    res.json(data);
+    res.json(publicAnalysisData(data));
   } catch (error) {
     res.status(error.status || 502).json({ detail: error.message || 'No se pudo consultar Catastro.' });
   }
@@ -385,7 +386,7 @@ app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
       [id, reference, data.parcelReference, JSON.stringify(data), JSON.stringify(geometry), JSON.stringify(data.sources), req.session.user.id],
     );
     await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: reference });
-    res.status(201).json({ id, referenceCatastral: reference, parcelReference: data.parcelReference, createdAt: new Date().toISOString(), data });
+    res.status(201).json({ id, referenceCatastral: reference, parcelReference: data.parcelReference, createdAt: new Date().toISOString(), data: publicAnalysisData(data) });
   } catch (error) {
     res.status(error.status || 502).json({ detail: error.message || 'No se pudo crear el análisis catastral.' });
   }
@@ -400,7 +401,7 @@ app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
     const row = result.rows[0];
-    res.json({ id: row.id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, createdAt: row.created_at, data: row.data, geometry: row.geometry_geojson, sources: row.source_metadata });
+    res.json({ id: row.id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, createdAt: row.created_at, data: publicAnalysisData(row.data), geometry: row.geometry_geojson, sources: row.source_metadata });
   } catch (error) { next(error); }
 });
 
@@ -471,6 +472,7 @@ app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
       geometries = recintos.map(item => item.geometry);
       lotData = { ...lotData, unit: 'recintos SIGPAC', recintos: recintos.map(({ geometry, ...item }) => item), recintosCount: recintos.length, sources: sigpacSources, warnings: [...new Set(sigpacWarnings)] };
     }
+    lotData.sources = collectLotSourceRecords(rows, lotData);
     const merged = mergePolygonGeometries(geometries);
     const id = randomUUID();
     const result = await pool.query(
@@ -492,21 +494,38 @@ app.get('/api/cadastre/lots/:id', requireAuth, async (req, res, next) => {
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });
     const row = result.rows[0];
-    res.json({ id: row.id, type: row.lot_type, name: row.name, memberAnalysisIds: row.member_analysis_ids, areaM2: row.area_m2, geometry: row.geometry_geojson, data: row.data, territorial: row.data?.territorial || null, createdAt: row.created_at });
+    const memberQuery = isAdmin
+      ? 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[])'
+      : 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
+    const memberIds = row.member_analysis_ids || row.data?.sourceAnalysisIds || [];
+    const members = await pool.query(memberQuery, isAdmin ? [memberIds] : [memberIds, req.session.user.id]);
+    const data = { ...(row.data || {}), sources: collectLotSourceRecords(members.rows, row.data || {}) };
+    if (members.rowCount !== memberIds.length) data.sourceProvenanceWarning = 'No se pudieron recuperar las fuentes de todos los análisis de origen.';
+    else delete data.sourceProvenanceWarning;
+    res.json({ id: row.id, type: row.lot_type, name: row.name, memberAnalysisIds: row.member_analysis_ids, areaM2: row.area_m2, geometry: row.geometry_geojson, data, sources: data.sources, territorial: data.territorial || null, createdAt: row.created_at });
   } catch (error) { next(error); }
 });
 
 app.post('/api/cadastre/lots/:id/territorial', requireAuth, async (req, res, next) => {
   try {
     const isAdmin = req.session.user.role === 'admin';
-    const query = isAdmin ? 'SELECT id, geometry_geojson, data FROM cadastral_lots WHERE id=$1' : 'SELECT id, geometry_geojson, data FROM cadastral_lots WHERE id=$1 AND created_by=$2';
+    const query = isAdmin ? 'SELECT id, geometry_geojson, data, member_analysis_ids FROM cadastral_lots WHERE id=$1' : 'SELECT id, geometry_geojson, data, member_analysis_ids FROM cadastral_lots WHERE id=$1 AND created_by=$2';
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });
     const row = result.rows[0];
     const territorial = await analyzeTerritorialContext(row.geometry_geojson);
-    await pool.query("UPDATE cadastral_lots SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{territorial}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(territorial)]);
+    const memberQuery = isAdmin
+      ? 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[])'
+      : 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
+    const memberIds = row.member_analysis_ids || row.data?.sourceAnalysisIds || [];
+    const members = await pool.query(memberQuery, isAdmin ? [memberIds] : [memberIds, req.session.user.id]);
+    const updatedData = { ...(row.data || {}), territorial };
+    updatedData.sources = collectLotSourceRecords(members.rows, updatedData);
+    if (members.rowCount !== memberIds.length) updatedData.sourceProvenanceWarning = 'No se pudieron recuperar las fuentes de todos los análisis de origen.';
+    else delete updatedData.sourceProvenanceWarning;
+    await pool.query('UPDATE cadastral_lots SET data=$2::jsonb WHERE id=$1', [row.id, JSON.stringify(updatedData)]);
     await audit(req, 'analyze_territorial_context', 'cadastral_lot', row.id, { terrainStatus: territorial.terrain?.status, protectedIntersectionCount: territorial.protectedAreas?.intersections?.length || 0 });
-    res.json(territorial);
+    res.json({ ...territorial, sources: updatedData.sources, sourceProvenanceWarning: updatedData.sourceProvenanceWarning || null });
   } catch (error) { next(error); }
 });
 
@@ -557,7 +576,7 @@ app.get('/api/valuations/:id', requireAuth, async (req, res, next) => {
     const row = await getValuationCase(req, req.params.id);
     if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
     const comps = await pool.query('SELECT id, source, source_url AS "sourceUrl", reference, municipality, transaction_date AS "transactionDate", surface_m2 AS "surfaceM2", price_eur AS "priceEur", adjustment_pct AS "adjustmentPct", verified, notes FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [row.id]);
-    res.json({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, data: row.data, analysisData: row.analysis_data, calculations: row.calculations, comparables: comps.rows });
+    res.json({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, data: row.data, analysisData: publicAnalysisData(row.analysis_data), calculations: row.calculations, comparables: comps.rows });
   } catch (error) { next(error); }
 });
 

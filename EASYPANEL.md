@@ -55,7 +55,7 @@ Variables de entorno de la API:
 - `INITIAL_ADMIN_PASSWORD_FILE=/run/secrets/tasaciones-admin-password`
 - `SESSION_SECRET_FILE=/run/secrets/tasaciones-session-secret`
 
-Montar únicamente los tres ficheros de secretos indicados, en solo lectura. El código (`server.js`, `schema.sql` y `seed-appraisals.json`) ya se incluye en la imagen de `Dockerfile.api`; no montar esos archivos ni `node_modules` desde el host.
+Montar únicamente los tres ficheros de secretos indicados, en solo lectura. El código de API (`server.js`, `schema.sql`, `seed-appraisals.json`, `cadastre.js`, `sigpac.js`, `territorial.js`, `lots.js` y `source-metadata.js`) se incluye en la imagen de `Dockerfile.api`; no montar esos archivos ni `node_modules` desde el host.
 
 ## Base de datos y persistencia
 

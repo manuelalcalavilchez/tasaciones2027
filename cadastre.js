@@ -256,8 +256,20 @@ export async function fetchCadastralData(input) {
     geometry: geometry.geometry,
     warnings: [geometry.warning].filter(Boolean),
     sources: [
-      { name: 'Dirección General del Catastro — datos catastrales no protegidos', service: 'COVCCallejero.svc / Consulta_DNPRC (JSON)', url: dataUrl.toString(), accessedAt: now },
-      { name: 'Dirección General del Catastro — cartografía INSPIRE', service: 'WFS GetParcel', url: geometryUrl.toString(), accessedAt: now, status: geometryResult.status === 'fulfilled' && geometry.geometry ? 'ok' : 'unavailable' },
+      {
+        name: 'Dirección General del Catastro — datos catastrales no protegidos', service: 'COVCCallejero.svc / Consulta_DNPRC (JSON)', url: dataUrl.toString(), accessedAt: now,
+        license: 'Servicio web libre para datos catastrales no protegidos; no se declara una licencia CC BY específica. Aplican las condiciones de uso de la Sede Electrónica y las limitaciones operativas del servicio.',
+        licenseStatus: 'conditions', licenseUrl: 'https://www.sedecatastro.gob.es/Accesos/SECAccDescargaDatos.aspx',
+        attribution: 'Dirección General del Catastro', coverage: 'Territorio nacional bajo competencia de la DGC; excluye País Vasco y Navarra.',
+        datasetDate: 'El servicio no expone fecha de actualización por inmueble; se registra la fecha de consulta.', licenseReviewedAt: '2026-12-06',
+      },
+      {
+        name: 'Dirección General del Catastro — cartografía INSPIRE', service: 'WFS GetParcel', url: geometryUrl.toString(), accessedAt: now, status: geometryResult.status === 'fulfilled' && geometry.geometry ? 'ok' : 'unavailable',
+        license: 'Licencia DGC INSPIRE v1.0 (julio de 2016): permite el uso propio y productos de valor añadido transformados; no redistribuir la información catastral original sin transformación.',
+        licenseStatus: 'verified', licenseUrl: 'https://www.catastro.hacienda.gob.es/webinspire/documentos/Licencia.pdf',
+        attribution: 'Dirección General del Catastro', coverage: 'Territorio nacional bajo competencia de la DGC; excluye País Vasco y Navarra.',
+        datasetDate: 'El servicio WFS no expone fecha de actualización por inmueble; se registra la fecha de consulta.', licenseReviewedAt: '2026-12-06',
+      },
     ],
     raw: { catastro: root },
   };
