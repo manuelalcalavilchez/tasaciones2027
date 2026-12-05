@@ -296,6 +296,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderAnalysis(payload) {
     currentLotId = null;
+    document.querySelector('#analysis-result').classList.remove('lot-map-only');
+    document.querySelector('#generate-analysis-report').hidden = false;
     document.querySelector('#lot-result').hidden = true;
     const data = payload.data || payload;
     currentAnalysisId = payload.id || null;
@@ -526,6 +528,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderLot(lot) {
     currentLotId = lot.id;
+    document.querySelector('#analysis-result').classList.add('lot-map-only');
+    document.querySelector('#generate-analysis-report').hidden = true;
     currentGeometry = lot.geometry || null;
     currentAnalysisId = null;
     const panel = document.querySelector('#lot-result');
@@ -567,6 +571,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function generatePdfReport(kind) {
     const isLot = kind === 'lot';
+    if (!isLot && currentLotId) return;
+    if (isLot && !currentLotId) {
+      window.alert('Primero abre un lote para generar su informe.');
+      return;
+    }
     const title = isLot
       ? document.querySelector('#lot-result-name')?.textContent || 'Lote conjunto'
       : document.querySelector('#result-reference')?.textContent || 'Análisis catastral';
@@ -717,3 +726,5 @@ ${sections}
   loadRecent();
   loadLots();
 });
+
+[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
