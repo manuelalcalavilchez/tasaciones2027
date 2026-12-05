@@ -11,7 +11,7 @@ La web pública presenta el detalle legible para usuarios en `frontend/pages/fue
 | IGN / CNIG / IDEE | WCS 2.0.1 `Elevacion4258_5`, `Elevacion4258_25`, `Elevacion4258_200` | Elevación, pendiente y orientación | ASCII Grid, selección de resolución y celdas dentro del polígono. Diferencias finitas 3×3. Límite de 180.000 celdas. Licencia de ficha MDT05 CC BY 4.0; advertencia de metadatos WCS conservada. |
 | MITECO / IEPNB | WFS `RN2000:rn2000_2024`, `ENP:enp_2024` | Intersecciones con Red Natura 2000 y espacios protegidos | BBOX inicial, GeoJSON e intersección geométrica local. Límites de entidades y tamaño; truncamiento se marca parcial. |
 | MITECO / IEPNB | WFS `vias_pecuarias:rgvp_2024` | Intersección de vías pecuarias | Geometrías lineales y comprobación de cruce/tacto/interior. La situación jurídica debe confirmarse con la autoridad competente. |
-| MITECO / SNCZI | WFS `agua:DPH_Deslindado`, `DPH_Estimado`, `ZI_Laminas_ZFP`, `Zi_laminas_q10/q50/q100/q500` | Intersecciones hidráulicas y zonas inundables | BBOX + intersección local. Se mantienen separadas las categorías y periodos de retorno. No es un dictamen jurídico ni una probabilidad parcelaria. |
+| MITECO / SNCZI | WFS `agua:DPH_Deslindado`, `DPH_Estimado`, `ZI_Laminas_ZFP`, `Zi_laminas_q10/q50/q100/q500` | Intersecciones hidráulicas y zonas inundables | BBOX + recorte de geometrías a la BBOX parcelaria + intersección local exacta. Límite general de respuesta 8 MiB y 16 MiB para q500 por sus entidades multiparte extensas. Se mantienen separadas las categorías y periodos de retorno. Si se supera el límite, se informa fuente no disponible/parcial; nunca se interpreta como ausencia de afección. No es un dictamen jurídico ni una probabilidad parcelaria. |
 | FEGA / SIGPAC-Hubcloud | OGC API Features colecciones `recintos`, `cultivo_declarado` | Recintos agrícolas y declaraciones de cultivo | BBOX, paginación limitada, normalización e intersección local. Unión por clave SIGPAC compuesta. Máximo 3 páginas/3.000 entidades por colección; resultado parcial si se alcanza el límite. Licencia declarada CC BY 4.0. |
 
 ## Capas de visualización del mapa
@@ -62,3 +62,4 @@ La fecha `accessedAt` representa el instante de consulta, no necesariamente la f
 - [Catálogo WMS Biodiversidad y Bosques — MITECO](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/biodiversidad/wms_bdn.html)
 - [FEGA](https://www.fega.gob.es/)
 - [SIGPAC OGC API Features](https://sigpac-hubcloud.es/ogcapi)
+
