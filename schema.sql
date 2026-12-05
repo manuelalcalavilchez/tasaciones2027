@@ -110,4 +110,3 @@ CREATE TABLE IF NOT EXISTS valuation_comparables (
 );
 CREATE INDEX IF NOT EXISTS valuation_comparables_case_idx ON valuation_comparables (valuation_id, created_at);
 
-[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
