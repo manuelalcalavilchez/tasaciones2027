@@ -52,9 +52,11 @@ export function aggregateSourceRecords(records = []) {
     for (const warning of [...(Array.isArray(source.warnings) ? source.warnings : []), source.warning].filter(Boolean)) {
       if (!group.warnings.includes(warning)) group.warnings.push(warning);
     }
+    const sourceLicensePriority = licensePriority(source.licenseStatus);
+    const groupLicensePriority = licensePriority(group.licenseStatus);
     for (const field of SOURCE_FIELDS) {
       if (!source[field]) continue;
-      if (!group[field] || licensePriority(source.licenseStatus) > licensePriority(group.licenseStatus)) group[field] = source[field];
+      if (!group[field] || sourceLicensePriority > groupLicensePriority) group[field] = source[field];
     }
   }
   return [...groups.values()].map(group => {

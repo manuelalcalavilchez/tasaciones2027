@@ -51,12 +51,14 @@ test('removes original Catastro response payloads from public API data without c
 
 test('prefers verified legal metadata when older access records did not store it', () => {
   const result = aggregateSourceRecords([
-    source({ license: undefined, licenseStatus: undefined, licenseUrl: undefined, accessedAt: '2026-11-30T10:00:00.000Z' }),
-    source({ license: 'CC BY 4.0', licenseStatus: 'verified', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/deed.es', accessedAt: '2026-12-01T10:00:00.000Z' }),
+    source({ license: 'Condiciones antiguas', licenseStatus: 'conditions', licenseUrl: 'https://example.test/old-terms', attribution: 'Atribución antigua', accessedAt: '2026-11-30T10:00:00.000Z' }),
+    source({ license: 'CC BY 4.0', licenseStatus: 'verified', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/deed.es', attribution: 'Atribución actual', accessedAt: '2026-12-01T10:00:00.000Z' }),
   ]);
   assert.equal(result.length, 1);
   assert.equal(result[0].license, 'CC BY 4.0');
   assert.equal(result[0].licenseStatus, 'verified');
+  assert.equal(result[0].licenseUrl, 'https://creativecommons.org/licenses/by/4.0/deed.es');
+  assert.equal(result[0].attribution, 'Atribución actual');
   assert.equal(result[0].accessCount, 2);
 });
 
