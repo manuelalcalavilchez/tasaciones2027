@@ -10,4 +10,3 @@ test('startup schema does not drop, truncate or delete existing application data
   assert.doesNotMatch(schema, /^\s*DELETE\s+FROM\b/im);
 });
 
-[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
