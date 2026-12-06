@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fetchCadastralData, normaliseReference } from './cadastre.js';
 import { calculateValuation } from './valuation-engine/calculation.js';
+import { normalizeCropBudgets } from './valuation-engine/agrarian-income.js';
 import { analyzeTerritorialContext } from './territorial.js';
 import { fetchSigpacAnalysis } from './sigpac.js';
 import { mergePolygonGeometries } from './lots.js';
@@ -648,6 +649,7 @@ app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
     data.cultivationNotes = String(body.cultivationNotes || '').slice(0, 10000);
     data.improvementsDescription = String(body.improvementsDescription || '').slice(0, 10000);
     data.reservesNotes = String(body.reservesNotes || '').slice(0, 10000);
+    data.cropBudgets = body.cropBudgets === undefined ? (data.cropBudgets || []) : normalizeCropBudgets(body.cropBudgets, data.surfaceM2);
     const comparables = Array.isArray(body.comparables) ? body.comparables : [];
     if (comparables.length > 100) return res.status(422).json({ detail: 'Máximo 100 comparables por hoja.' });
     for (const item of comparables) {
