@@ -14,6 +14,16 @@ export const OFFICIAL_SOURCE_RESOURCES = [
     note: 'Descarga de conjuntos cartográficos oficiales. No equivale a una ficha PDF individual del recinto.',
   },
   {
+    id: 'sigpac-graphical-pdf-service',
+    category: 'SIGPAC',
+    title: 'Servicio oficial de salidas gráficas SIGPAC en PDF por recinto',
+    publisher: 'FEGA',
+    url: 'https://sigpac-hubcloud.es/html/ssgs/descServicio.html',
+    formats: ['PDF'],
+    availability: 'official-pdf-service',
+    note: 'Permite generar una salida gráfica con información gráfica y alfanumérica de cada recinto; el PDF se genera al abrir el enlace individual.',
+  },
+  {
     id: 'sigpac-fega-viewer',
     category: 'SIGPAC',
     title: 'Visor oficial SIGPAC',
@@ -94,6 +104,12 @@ export const OFFICIAL_SOURCE_RESOURCES = [
     note: 'Ortofotografía y cartografía de referencia; el servicio WMS no es un PDF original parcelario.',
   },
 ];
+
+export function buildSigpacGraphicalPdfUrl(reference) {
+  const parts = String(reference ?? '').trim().split(/[/:]/);
+  if (parts.length !== 7 || parts.some(part => !/^\d{1,3}$/.test(part))) return null;
+  return `https://sigpac-hubcloud.es/salidasgraficassigpac/?recinto/${parts.join('/')}`;
+}
 
 export function buildSigpacFeatureCollection(analysis) {
   const data = analysis?.data && typeof analysis.data === 'object' ? analysis.data : analysis || {};

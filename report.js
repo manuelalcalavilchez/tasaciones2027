@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { fetchPnoaMap, projectToMercator, geometryPolygonRings } from './cadastre.js';
-import { OFFICIAL_SOURCE_RESOURCES } from './source-documents.js';
+import { OFFICIAL_SOURCE_RESOURCES, buildSigpacGraphicalPdfUrl } from './source-documents.js';
 
 const COLORS = { ink: '#172A35', muted: '#63727B', teal: '#147D78', pale: '#EAF2F1', line: '#D9E2E4', white: '#FFFFFF', amber: '#A56A16' };
 const fmt = (value, decimals = 0) => value == null || value === '' ? 'No disponible' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: decimals }).format(Number(value));
@@ -349,6 +349,20 @@ export async function buildCadastralPdf(analysis) {
     for (const warning of list(data.sourceDocumentWarnings)) {
       doc.fillColor(COLORS.amber).font('Helvetica').fontSize(7).text(warning, { width: 499 });
       doc.moveDown(0.3);
+    }
+    const graphicalPdfLinks = [...new Set(list(data.sigpac?.recintos).map(item => item.sigpacReference).filter(Boolean))]
+      .map(reference => ({ reference, url: buildSigpacGraphicalPdfUrl(reference) }))
+      .filter(item => item.url);
+    if (graphicalPdfLinks.length) {
+      doc.moveDown(0.35).fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text('SALIDAS GRÁFICAS OFICIALES SIGPAC (PDF)', { width: 499 });
+      doc.moveDown(0.15).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text('El servicio del FEGA genera el PDF gráfico y alfanumérico del recinto al abrir cada enlace. El PDF se obtiene directamente del servicio oficial; no es un documento creado por esta plataforma.', { width: 499, lineGap: 2 });
+      for (const item of graphicalPdfLinks.slice(0, 40)) {
+        doc.moveDown(0.12).fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(7).text(`Recinto ${item.reference}`, { width: 499 });
+        doc.fillColor(COLORS.teal).font('Helvetica').fontSize(7).text('Generar / descargar salida gráfica oficial en PDF', { link: item.url, underline: true, width: 499 });
+      }
+      if (graphicalPdfLinks.length > 40) {
+        doc.moveDown(0.15).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`Se muestran 40 de ${graphicalPdfLinks.length} recintos. Los restantes pueden consultarse desde el visor SIGPAC.`, { width: 499 });
+      }
     }
     doc.moveDown(0.4).fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text('PORTALES Y DESCARGAS OFICIALES');
     doc.moveDown(0.3);
