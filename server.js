@@ -1,5 +1,3 @@
-[Reading 1000 lines from start (total: 1414 lines, 414 remaining)]
-
 import express from 'express';
 import session from 'express-session';
 import connectPgSimple from 'connect-pg-simple';

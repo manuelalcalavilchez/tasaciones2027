@@ -1,5 +1,3 @@
-[Reading 170 lines from start (total: 170 lines, 0 remaining)]
-
 -- Preserve legacy report metadata and all existing records during startup migrations.
 CREATE TABLE IF NOT EXISTS app_users (
   id BIGSERIAL PRIMARY KEY,
