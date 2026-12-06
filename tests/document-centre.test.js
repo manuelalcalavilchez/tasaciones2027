@@ -31,6 +31,14 @@ test('PDF generation endpoints enforce analysis and valuation ownership', async 
   assert.match(server, /const row = await getValuationCase\(req, req\.params\.id\)/);
 });
 
+test('API startup serializes concurrent schema migrations with a session advisory lock', async () => {
+  const server = await read('server.js');
+  assert.match(server, /const migrationClient = await pool\.connect\(\)/);
+  assert.match(server, /pg_advisory_lock\(\$1::bigint\)/);
+  assert.match(server, /pg_advisory_unlock\(\$1::bigint\)/);
+  assert.match(server, /migrationClient\.release\(\)/);
+});
+
 test('document registry migration is additive and retains legacy report rows', async () => {
   const schema = await read('schema.sql');
   assert.match(schema, /CREATE TABLE IF NOT EXISTS cadastral_reports/);
