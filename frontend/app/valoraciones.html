@@ -5,7 +5,7 @@
 <section class="panel"><h2>Crear hoja de valoración</h2><div class="valuation-create"><select id="analysis-select" aria-label="Análisis catastral"><option value="">Cargando análisis catastrales…</option></select><button class="button primary" id="create-valuation" type="button">Crear hoja</button></div><p id="valuation-status" class="analysis-status" role="status" aria-live="polite"></p></section>
 <section class="panel"><div class="list-heading"><div><h2>Hojas existentes</h2><p class="muted">Abre una hoja para continuar su elaboración.</p></div></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Referencia catastral</th><th>Municipio</th><th>Estado</th><th>Valor adoptado</th><th>Actualización</th><th></th></tr></thead><tbody id="valuation-list"><tr><td colspan="6">Cargando…</td></tr></tbody></table></div></section>
 <section id="valuation-editor" hidden>
-<div class="panel"><div class="result-heading"><div><p class="eyebrow">HOJA DE TRABAJO</p><h2 id="case-reference">—</h2><p id="case-meta" class="muted"></p></div><span id="case-status" class="case-status">BORRADOR</span></div>
+<div class="panel"><div class="result-heading"><div><p class="eyebrow">HOJA DE TRABAJO</p><h2 id="case-reference">—</h2><p id="case-meta" class="muted"></p></div><div class="result-actions"><span id="case-status" class="case-status">BORRADOR</span><button class="button" type="button" id="download-valuation-report">Descargar informe PDF</button></div></div>
 <h2>Datos de cálculo</h2><div class="app-form-grid">
 <label>Superficie objeto de valoración (m²)<input id="surface-m2" type="number" min="0" step="0.01"></label>
 <label>Renta anual acreditada (€)<input id="annual-rent" type="number" min="0" step="0.01" placeholder="Sin dato"></label>

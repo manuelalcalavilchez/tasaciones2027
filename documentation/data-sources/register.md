@@ -25,7 +25,6 @@ La web pública presenta el detalle legible para usuarios en `frontend/pages/fue
 | OpenStreetMap | Tiles estándar | Cartografía colaborativa, con atribución a sus colaboradores. |
 | Catastro | WMS `Catastro` | Representación parcelaria visual; la geometría de análisis procede del WFS INSPIRE. |
 | Sistema de Información Urbana | WMS `OGC_Clases_Suelo` | Contexto de clasificación del suelo nacional. |
-| Institut Cartogràfic Valencià | WMS `Planeamiento.Clasificacion`, `Planeamiento.Zonificacion` | Solo provincias de Alicante, Castellón y Valencia. No equivale a certificado urbanístico municipal. |
 | MITECO / IEPNB | WMS de Red Natura, ENP y vías pecuarias | Visualización de capas nacionales. |
 | MITECO / SNCZI | WMS DPH, ZFP y escenarios q10/q50/q100/q500 | Visualización de cartografía hidráulica. |
 | MITECO / IEPNB / INES | WMS incendios históricos 1996–2005 y 2006–2015; erosión laminar/eólica/potencial, movimientos en masa y cárcavas | Solo overlays visuales; no se calculan intersecciones parcelarias ni índices numéricos de riesgo. |

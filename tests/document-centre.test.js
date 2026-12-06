@@ -59,3 +59,26 @@ test('download filenames are safe for HTTP headers', () => {
   assert.equal(safeDownloadName(''), 'informe.pdf');
   assert.equal(safeDownloadName('dossier-123'), 'dossier-123.pdf');
 });
+
+
+test('cadastral report action downloads the server PDF and records it in the document centre', async () => {
+  const script = await read('frontend/assets/js/cadastre.js');
+  assert.match(script, /\/api\/cadastre\/analyses\/\$\{encodeURIComponent\(currentAnalysisId\)\}\/report\.pdf/);
+  assert.match(script, /URL\.createObjectURL\(blob\)/);
+  assert.match(script, /generate-analysis-report/);
+});
+
+test('valuation screen exposes a working server-generated PDF download action', async () => {
+  const [html, script] = await Promise.all([read('frontend/app/valoraciones.html'), read('frontend/assets/js/valuaciones.js')]);
+  assert.match(html, /id="download-valuation-report"/);
+  assert.match(script, /\/api\/valuations\/\$\{encodeURIComponent\(current\.id\)\}\/report\.pdf/);
+  assert.match(script, /URL\.createObjectURL\(blob\)/);
+});
+
+
+test('cadastral PDF focuses on agrarian evidence and contains no urban-planning section', async () => {
+  const report = await read('report.js');
+  assert.match(report, /Información agraria y SIGPAC/);
+  assert.match(report, /ALCANCE DE LA INFORMACIÓN AGRARIA/);
+  assert.doesNotMatch(report, /Planeamiento y clasificación del suelo|LECTURA URBANÍSTICA|fetchPlanningMap/);
+});

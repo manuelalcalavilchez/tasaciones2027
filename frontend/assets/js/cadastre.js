@@ -134,14 +134,7 @@ document.addEventListener('DOMContentLoaded', () => {
       'Recintos SIGPAC · FEGA': L.tileLayer.wms('https://sigpac-hubcloud.es/wms', { layers: 'AU.Sigpac:recinto', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© FEGA · SIGPAC · CC BY 4.0' }),
       'Cultivo declarado SIGPAC · FEGA': L.tileLayer.wms('https://sigpac-hubcloud.es/wms', { layers: 'AU.Sigpac:cultivo_declarado', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© FEGA · SIGPAC · CC BY 4.0' }),
       'Cartografía catastral': L.tileLayer.wms('https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx', { layers: 'Catastro', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.9, attribution: '© Dirección General del Catastro' }),
-      'Sistema de Información Urbana': L.tileLayer.wms('https://mapas.fomento.gob.es/arcgis/services/SIU/Servicios_OGC/MapServer/WMSServer', { layers: 'OGC_Clases_Suelo', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© Sistema de Información Urbana' }),
     };
-    const normalizedProvince = String(province || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const provinceNames = normalizedProvince.split(/[\/,]/).map((part) => part.trim());
-    if (provinceNames.some((part) => ['alicante', 'alacant', 'castellon', 'castello', 'valencia'].includes(part))) {
-      overlays['GVA · Clasificación'] = L.tileLayer.wms('https://terramapas.icv.gva.es/0702_Planeamiento', { layers: 'Planeamiento.Clasificacion', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© Institut Cartogràfic Valencià' });
-      overlays['GVA · Zonificación'] = L.tileLayer.wms('https://terramapas.icv.gva.es/0702_Planeamiento', { layers: 'Planeamiento.Zonificacion', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© Institut Cartogràfic Valencià' });
-    }
     pnoa.addTo(mapInstance);
     L.control.layers(baseLayers, overlays, { collapsed: true, position: 'topright' }).addTo(mapInstance);
     L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(mapInstance);
@@ -152,7 +145,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }).addTo(mapInstance);
     if (parcelLayer.getBounds().isValid()) mapInstance.fitBounds(parcelLayer.getBounds(), { padding: [45, 45], maxZoom: 19 });
     const coordinateLabel = document.querySelector('#map-coordinates');
-    mapInstance.on('mousemove', (event) => { coordinateLabel.textContent = `Lat ${event.latlng.lat.toFixed(6)} · Lon ${event.latlng.lng.toFixed(6)} · Capas de Catastro, IGN/CNIG y planeamiento territorial`; });
+    mapInstance.on('mousemove', (event) => { coordinateLabel.textContent = `Lat ${event.latlng.lat.toFixed(6)} · Lon ${event.latlng.lng.toFixed(6)} · Capas de Catastro, IGN/CNIG, SIGPAC y medio rural`; });
     mapInstance.on('mouseout', () => { coordinateLabel.textContent = 'Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. La disponibilidad varía según cobertura.'; });
     window.setTimeout(() => mapInstance?.invalidateSize(), 120);
   }
@@ -569,9 +562,39 @@ document.addEventListener('DOMContentLoaded', () => {
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  function generatePdfReport(kind) {
+  async function generatePdfReport(kind) {
     const isLot = kind === 'lot';
     if (!isLot && currentLotId) return;
+    if (!isLot) {
+      if (!currentAnalysisId) {
+        window.alert('Primero realiza o abre un análisis para generar su informe.');
+        return;
+      }
+      const button = document.querySelector('#generate-analysis-report');
+      button.disabled = true;
+      try {
+        const response = await fetch(`/api/cadastre/analyses/${encodeURIComponent(currentAnalysisId)}/report.pdf`, { credentials: 'same-origin' });
+        if (!response.ok) {
+          const error = await response.json().catch(() => ({}));
+          throw new Error(error.detail || 'No se pudo generar el informe PDF.');
+        }
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const reference = document.querySelector('#result-reference')?.textContent || 'finca-rustica';
+        link.href = url;
+        link.download = `informe-agrario-${reference.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (error) {
+        window.alert(error.message);
+      } finally {
+        button.disabled = false;
+      }
+      return;
+    }
     if (isLot && !currentLotId) {
       window.alert('Primero abre un lote para generar su informe.');
       return;
@@ -644,8 +667,8 @@ ${sections}
     }, 1800);
   }
 
-  document.querySelector('#generate-analysis-report')?.addEventListener('click', () => generatePdfReport('analysis'));
-  document.querySelector('#generate-lot-report')?.addEventListener('click', () => generatePdfReport('lot'));
+  document.querySelector('#generate-analysis-report')?.addEventListener('click', () => { void generatePdfReport('analysis'); });
+  document.querySelector('#generate-lot-report')?.addEventListener('click', () => { void generatePdfReport('lot'); });
 
   document.querySelector('#recent-analyses').addEventListener('change', event => {
     const checkbox = event.target.closest('[data-select-analysis]');

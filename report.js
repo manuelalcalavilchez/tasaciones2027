@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { fetchPnoaMap, fetchPlanningMap, projectToMercator } from './cadastre.js';
+import { fetchPnoaMap, projectToMercator } from './cadastre.js';
 
 const COLORS = { ink: '#172A35', muted: '#63727B', teal: '#147D78', pale: '#EAF2F1', line: '#D9E2E4', white: '#FFFFFF', amber: '#A56A16' };
 const fmt = (value, decimals = 0) => value == null || value === '' ? 'No disponible' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: decimals }).format(Number(value));
@@ -74,12 +74,10 @@ export async function buildCadastralPdf(analysis) {
   const geometry = analysis.geometry_geojson || data.geometry;
   const primaryUnit = data.cadastralUnits?.[0] || {};
   let map = null;
-  let planningMap = null;
   try { map = await fetchPnoaMap(geometry); } catch { /* PDF remains useful without remote imagery */ }
-  try { planningMap = await fetchPlanningMap(geometry, primaryUnit.province || data.province); } catch { /* Regional planning coverage is not universal. */ }
 
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 48, bufferPages: true, info: { Title: `Dossier territorial ${analysis.reference_catastral}`, Author: 'Plataforma de análisis territorial', Subject: 'Análisis catastral y territorial' } });
+    const doc = new PDFDocument({ size: 'A4', margin: 48, bufferPages: true, info: { Title: `Dossier territorial ${analysis.reference_catastral}`, Author: 'Plataforma de análisis territorial', Subject: 'Análisis agrario y territorial' } });
     const chunks = [];
     doc.on('data', (chunk) => chunks.push(chunk));
     doc.on('error', reject);
@@ -96,7 +94,7 @@ export async function buildCadastralPdf(analysis) {
     // Cover / executive summary
     doc.rect(0, 0, 595.28, 250).fill(COLORS.ink);
     doc.fillColor('#8ED4C9').font('Helvetica-Bold').fontSize(9).text('PLATAFORMA DE ANÁLISIS TERRITORIAL', 48, 48, { characterSpacing: 1.6 });
-    doc.fillColor(COLORS.white).font('Helvetica').fontSize(27).text('Dossier catastral', 48, 92, { width: 470 });
+    doc.fillColor(COLORS.white).font('Helvetica').fontSize(27).text('Dossier agrario', 48, 92, { width: 470 });
     doc.fillColor('#D6E4E5').fontSize(11).text('Identificación, descripción física y contexto territorial de la parcela', 48, 132, { width: 460 });
     doc.fillColor('#8ED4C9').font('Helvetica-Bold').fontSize(8).text('REFERENCIA CATASTRAL', 48, 190, { characterSpacing: 1.2 });
     doc.fillColor(COLORS.white).fontSize(18).text(reference, 48, 205);
@@ -133,7 +131,7 @@ export async function buildCadastralPdf(analysis) {
     doc.addPage();
     sectionTitle(doc, 'Descripción catastral', 'Características descriptivas comunicadas por la Dirección General del Catastro.');
     const descriptionY = doc.y;
-    keyValue(doc, 'Naturaleza', primary.propertyType === 'UR' ? 'Urbana' : primary.propertyType === 'RU' ? 'Rústica' : primary.propertyType, 48, descriptionY, 245);
+    keyValue(doc, 'Código de naturaleza catastral', primary.propertyType, 48, descriptionY, 245);
     keyValue(doc, 'Uso principal', primary.use, 310, descriptionY, 237);
     keyValue(doc, 'Superficie de finca / solar', property.landSurfaceM2 ?? property.solarSurfaceM2, 48, descriptionY + 48, 245);
     keyValue(doc, 'Antigüedad catastral', primary.yearBuilt, 310, descriptionY + 48, 237);
@@ -168,31 +166,47 @@ export async function buildCadastralPdf(analysis) {
     sectionTitle(doc, 'Fuentes, fecha y trazabilidad', 'Cada fuente se identifica por separado; los datos no disponibles no se sustituyen por estimaciones.');
     const reportSources = [...list(data.sources)];
     if (map) reportSources.push({ name: 'Instituto Geográfico Nacional / CNIG — PNOA Máxima Actualidad', service: 'WMS OI.OrthoimageCoverage', accessedAt: new Date().toISOString(), status: 'ok' });
-    if (planningMap) reportSources.push({ name: planningMap.name, service: planningMap.service, accessedAt: new Date().toISOString(), status: 'ok' });
     for (const source of reportSources) {
       doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text(source.name, 48, doc.y, { width: 499 });
       doc.moveDown(0.2).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${source.service} · ${source.accessedAt ? new Date(source.accessedAt).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' }) : 'fecha no disponible'} · ${source.status || 'consultado'}`, { width: 499 });
       doc.moveDown(0.6);
     }
-    // Page 4: urban planning / land classification context (regional when available, national fallback).
+    // Page 4: agricultural evidence and SIGPAC coverage.
     doc.addPage();
-    sectionTitle(doc, 'Planeamiento y clasificación del suelo', 'Capa cartográfica territorial seleccionada según la provincia de la parcela.');
-    const planningBox = { x: 48, y: doc.y, width: 499, height: 345 };
-    if (planningMap) {
-      doc.image(planningMap.buffer, planningBox.x, planningBox.y, { width: planningBox.width, height: planningBox.height });
-      if (geometry) drawMapOverlay(doc, planningMap, geometry, [planningBox.x, planningBox.y, planningBox.width, planningBox.height]);
-      doc.y = planningBox.y + planningBox.height + 12;
-      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${planningMap.name} · ${planningMap.service}. La disponibilidad y el detalle dependen de la cobertura publicada por el proveedor.`, 48, doc.y, { width: 499 });
+    sectionTitle(doc, 'Información agraria y SIGPAC', 'Recintos y declaraciones de cultivo disponibles para la geometría consultada.');
+    const sigpac = data.sigpac || {};
+    keyValue(doc, 'Estado de consulta SIGPAC', sigpac.status || 'No consultado', 48, doc.y, 245);
+    keyValue(doc, 'Recintos intersectados', sigpac.recintosCount ?? 'No disponible', 310, doc.y, 237);
+    doc.y += 48;
+    keyValue(doc, 'Declaraciones de cultivo', sigpac.cropDeclarationsCount ?? 'No disponible', 48, doc.y, 245);
+    keyValue(doc, 'Fecha de consulta', sigpac.queriedAt ? new Date(sigpac.queriedAt).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' }) : 'No disponible', 310, doc.y, 237);
+    doc.y += 54;
+    if (list(sigpac.recintos).length) {
+      const rows = list(sigpac.recintos).map(item => [
+        item.sigpacReference || item.reference || '—',
+        [item.useCode, item.useDescription, ...list(item.cropDeclarations).map(crop => crop.cropDescription || crop.cropCode)].filter(Boolean).join(' · '),
+        item.surfaceHa == null ? '—' : `${fmt(item.surfaceHa, 4)} ha`,
+      ]);
+      table(doc, ['REFERENCIA SIGPAC', 'USO / CULTIVO DECLARADO', 'SUPERFICIE'], rows, [150, 260, 89], { rowHeight: 34 });
     } else {
-      doc.roundedRect(planningBox.x, planningBox.y, planningBox.width, planningBox.height, 4).fill('#F1F4F4');
-      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(11).text('No se ha podido recuperar una capa de planeamiento para esta ubicación. La ausencia de capa no implica ausencia de afecciones urbanísticas.', planningBox.x + 30, planningBox.y + 145, { width: planningBox.width - 60, align: 'center' });
-      doc.y = planningBox.y + planningBox.height + 12;
+      doc.fillColor(COLORS.amber).font('Helvetica').fontSize(9).text(
+        sigpac.status === 'unavailable' ? 'El servicio SIGPAC no ha devuelto datos utilizables en esta consulta.' : 'No hay recintos SIGPAC asociados en los datos guardados. La ausencia de resultados no acredita que la finca carezca de aprovechamiento agrícola.',
+        48, doc.y, { width: 499, lineGap: 3 },
+      );
     }
-    doc.moveDown(1).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('LECTURA URBANÍSTICA');
-    doc.moveDown(0.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('La representación cartográfica es orientativa y depende de la escala, fecha, precisión y cobertura del servicio. No sustituye la consulta del planeamiento vigente ni un certificado urbanístico municipal. La clasificación y calificación aplicables deben verificarse ante la administración competente.', { width: 499, lineGap: 3 });
-
-    doc.moveDown(0.5).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('ALCANCE Y LIMITACIONES');
-    doc.moveDown(0.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('Este documento es un dossier informativo generado a partir de datos catastrales no protegidos y servicios cartográficos identificados. No es una certificación catastral, nota simple registral ni tasación homologada. No incluye titularidad ni valor de mercado. La valoración económica requerirá metodología, evidencias de mercado y revisión técnica independiente.', { width: 499, lineGap: 3 });
+    for (const warning of list(sigpac.warnings)) {
+      doc.moveDown(0.35).fillColor(COLORS.amber).font('Helvetica').fontSize(8).text(warning, 48, doc.y, { width: 499, lineGap: 2 });
+    }
+    doc.moveDown(1).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('ALCANCE DE LA INFORMACIÓN AGRARIA');
+    doc.moveDown(0.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text(
+      'SIGPAC describe recintos y declaraciones publicadas para una campaña y fecha determinadas. No acredita por sí solo el cultivo realmente implantado, la titularidad o derechos de explotación, la disponibilidad legal de agua, los rendimientos, las ayudas percibidas ni la situación registral. Estas circunstancias requieren evidencias documentales específicas y comprobación profesional.',
+      { width: 499, lineGap: 3 },
+    );
+    doc.moveDown(0.7).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('ALCANCE Y LIMITACIONES');
+    doc.moveDown(0.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text(
+      'Este dossier se limita a la descripción catastral y al contexto agrario y territorial. No es una certificación catastral, nota simple registral ni tasación homologada. No incluye titularidad ni determina por sí solo el valor de mercado. La valoración económica requiere metodología, evidencias de mercado y revisión técnica independiente.',
+      { width: 499, lineGap: 3 },
+    );
 
     // Page 5: measured relief and official protected-area spatial checks.
     doc.addPage();
