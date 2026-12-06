@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 
 export const OFFICIAL_SOURCE_RESOURCES = [
@@ -178,8 +178,145 @@ export async function persistSigpacExtractDocument({ analysis, userId, pool, sto
 }
 
 export function resolveSourceDocumentPath(storageDir, storageKey) {
-  if (typeof storageKey !== 'string' || !/^[a-f0-9-]{36}\.geojson$/i.test(storageKey)) return null;
+  const allowed = /^[a-f0-9-]{36}\.(?:geojson|json|zip|gpkg|shp|shx|dbf|prj|cpg|gml|pdf|tif|tiff|xml|csv)$/i;
+  if (typeof storageKey !== 'string' || !allowed.test(storageKey)) return null;
   const root = path.resolve(storageDir);
   const filePath = path.resolve(root, storageKey);
   return filePath.startsWith(root + path.sep) ? filePath : null;
+}
+
+
+const FEGA_ATOM_ROOT = 'https://www.fega.gob.es/atom/es.fega.sigpac.xml';
+const FEGA_HOST = 'www.fega.gob.es';
+const MAX_OFFICIAL_PACKAGE_BYTES = 180 * 1024 * 1024;
+
+function atomEntries(xml) {
+  return [...String(xml).matchAll(/<entry\b[\s\S]*?<\/entry>/gi)].map(match => match[0]);
+}
+function htmlLinks(html) {
+  return [...String(html).matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
+    .map(match => ({ href: match[1], text: match[2].replace(/<[^>]+>/g, '').trim() }));
+}
+async function fetchOfficialText(url, fetchImpl) {
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:' || parsed.hostname !== FEGA_HOST) throw new Error('URL FEGA no permitida.');
+  const response = await fetchImpl(parsed, { headers: { Accept: 'application/atom+xml, application/xml, text/html' }, signal: AbortSignal.timeout(30000) });
+  if (!response.ok) throw new Error('FEGA respondió HTTP ' + response.status + '.');
+  const body = await response.text();
+  if (Buffer.byteLength(body, 'utf8') > 12 * 1024 * 1024) throw new Error('El índice FEGA supera el tamaño permitido.');
+  return body;
+}
+
+/**
+ * Conserva el paquete oficial de recintos SIGPAC del municipio catastral.
+ * Descarga bajo demanda el GPKG ZIP publicado por FEGA; nunca convierte
+ * el extracto OGC API en un supuesto original.
+ */
+export async function persistOfficialSigpacMunicipalityOriginal({
+  analysis, userId, pool,
+  storageDir = process.env.SOURCE_DOCUMENTS_DIR || '/app/data/source-documents',
+  fetchImpl = fetch,
+  campaign = null,
+  maxBytes = MAX_OFFICIAL_PACKAGE_BYTES,
+} = {}) {
+  const reference = String(analysis?.reference_catastral || analysis?.referenceCatastral || '');
+  const match = reference.match(/^(\d{2}\d{3})[A-Z]/i);
+  if (!match) throw new Error('La referencia catastral no permite identificar el código de municipio SIGPAC.');
+  const municipalityCode = match[1];
+  const rootXml = await fetchOfficialText(FEGA_ATOM_ROOT, fetchImpl);
+  const rootEntries = atomEntries(rootXml);
+  const campaigns = rootEntries.map(entry => {
+    const title = entry.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '';
+    const href = entry.match(/<link\b(?=[^>]*rel=["'](?:alternate|self)["'])[^>]*href=["']([^"']+)["']/i)?.[1]
+      || entry.match(/<link\b[^>]*href=["']([^"']+\.xml)["']/i)?.[1];
+    const year = title.match(/Recintos SIGPAC de (20\d{2})/i)?.[1];
+    return year && href ? { year, href } : null;
+  }).filter(Boolean).sort((a, b) => Number(b.year) - Number(a.year));
+  const selected = campaign ? campaigns.find(item => item.year === String(campaign)) : campaigns[0];
+  if (!selected) throw new Error(campaign ? 'FEGA no publica esa campaña de recintos.' : 'No se ha encontrado una campaña vigente de recintos SIGPAC en FEGA.');
+  const feedUrl = new URL(selected.href, FEGA_ATOM_ROOT).toString();
+  const feedXml = await fetchOfficialText(feedUrl, fetchImpl);
+  const entry = atomEntries(feedXml).find(item => /Descargas de Recintos SIGPAC/i.test(item));
+  const baseHref = entry?.match(/<link\b[^>]*rel=["']enclosure["'][^>]*href=["']([^"']+)["']/i)?.[1]
+    || entry?.match(/<link\b[^>]*href=["']([^"']+)["']/i)?.[1];
+  if (!baseHref) throw new Error('El catálogo ATOM FEGA no incluye la ubicación de descarga de recintos.');
+  const baseUrl = new URL(baseHref, feedUrl);
+  if (baseUrl.hostname !== FEGA_HOST || !baseUrl.pathname.startsWith('/atom/')) throw new Error('La distribución FEGA contiene una ubicación no permitida.');
+  if (!baseUrl.pathname.endsWith('/')) baseUrl.pathname += '/';
+  const provinceIndex = await fetchOfficialText(baseUrl.toString(), fetchImpl);
+  const provinceFolder = htmlLinks(provinceIndex).find(link => {
+    try { return decodeURIComponent(link.href).match(new RegExp('^' + municipalityCode.slice(0, 2) + '\\s+-\\s+.+/$')); } catch { return false; }
+  });
+  if (!provinceFolder) throw new Error('FEGA no ofrece una carpeta provincial para el municipio ' + municipalityCode + '.');
+  const provinceUrl = new URL(provinceFolder.href, baseUrl);
+  if (provinceUrl.hostname !== FEGA_HOST || !provinceUrl.pathname.startsWith(baseUrl.pathname)) throw new Error('La ruta provincial de FEGA no es válida.');
+  const municipalityIndex = await fetchOfficialText(provinceUrl.toString(), fetchImpl);
+  const archives = htmlLinks(municipalityIndex).filter(link => {
+    let name = link.text;
+    try { name = decodeURIComponent(name); } catch {}
+    return new RegExp('^' + municipalityCode + '_rec_' + selected.year + '_\\d{8}_(?:gpkg|shp)\\.zip$', 'i').test(name);
+  });
+  const chosen = archives.find(item => /_gpkg\.zip$/i.test(item.text)) || archives.find(item => /_shp\.zip$/i.test(item.text));
+  if (!chosen) throw new Error('No se ha localizado el paquete GPKG/SHP oficial de recintos para el municipio ' + municipalityCode + ' y campaña ' + selected.year + '.');
+  const archiveName = decodeURIComponent(chosen.text);
+  const archiveUrl = new URL(chosen.href, provinceUrl);
+  if (archiveUrl.hostname !== FEGA_HOST || !archiveUrl.pathname.startsWith(provinceUrl.pathname) || !archiveName.startsWith(municipalityCode + '_rec_' + selected.year + '_')) {
+    throw new Error('El enlace del paquete oficial no supera la validación de procedencia.');
+  }
+
+  const response = await fetchImpl(archiveUrl, { headers: { Accept: 'application/zip, application/octet-stream' }, signal: AbortSignal.timeout(120000) });
+  if (!response.ok) throw new Error('No se pudo descargar el paquete oficial FEGA (HTTP ' + response.status + ').');
+  const declaredLength = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) throw new Error('El paquete oficial supera el límite de ' + Math.round(maxBytes / 1024 / 1024) + ' MB.');
+  const chunks = [];
+  let receivedBytes = 0;
+  for await (const chunk of response.body || []) {
+    const part = Buffer.from(chunk);
+    receivedBytes += part.length;
+    if (receivedBytes > maxBytes) throw new Error('El paquete oficial supera el limite permitido.');
+    chunks.push(part);
+  }
+  const bytes = Buffer.concat(chunks, receivedBytes);
+  if (!bytes.length) throw new Error('El paquete oficial esta vacio.');
+  if (bytes.length > maxBytes) throw new Error('El paquete oficial supera el limite permitido.');
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('FEGA no ha devuelto un archivo ZIP válido.');
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const sourceKey = 'sigpac-recintos-' + municipalityCode + '-' + selected.year;
+  const existing = await pool.query(
+    'SELECT id, analysis_id AS "analysisId", title, document_kind AS "documentKind", file_name AS "fileName", mime_type AS "mimeType", byte_length AS "byteLength", sha256, campaign, dataset_date AS "datasetDate", accessed_at AS "accessedAt", source_url AS "sourceUrl", official_url AS "officialUrl", license, attribution, created_at AS "createdAt" FROM source_documents WHERE analysis_id = $1 AND source_key = $2 AND sha256 = $3',
+    [String(analysis.id), sourceKey, sha256],
+  );
+  if (existing.rowCount) return existing.rows[0];
+
+  const id = randomUUID();
+  const storageKey = id + '.zip';
+  const root = path.resolve(storageDir);
+  const filePath = path.resolve(root, storageKey);
+  if (!filePath.startsWith(root + path.sep)) throw new Error('Ruta de almacenamiento documental no válida.');
+  await mkdir(root, { recursive: true });
+  await writeFile(filePath, bytes, { flag: 'wx', mode: 0o640 });
+  const datasetDate = archiveName.match(/_(\d{8})_(?:gpkg|shp)\.zip$/i)?.[1] || null;
+  try {
+    const result = await pool.query(
+      `INSERT INTO source_documents
+        (id, analysis_id, created_by, source_key, document_kind, title, source_name, source_url, official_url, file_name, mime_type, storage_key, byte_length, sha256, campaign, dataset_date, accessed_at, license, attribution)
+       VALUES ($1,$2,$3,$4,'official_original',$5,$6,$7,$8,$9,'application/zip',$10,$11,$12,$13,$14,NOW(),'CC BY 4.0',$15)
+       ON CONFLICT (analysis_id, source_key, sha256) DO NOTHING
+       RETURNING id, analysis_id AS "analysisId", title, document_kind AS "documentKind", file_name AS "fileName", mime_type AS "mimeType", byte_length AS "byteLength", sha256, campaign, dataset_date AS "datasetDate", accessed_at AS "accessedAt", source_url AS "sourceUrl", official_url AS "officialUrl", license, attribution, created_at AS "createdAt"`,
+      [id, String(analysis.id), userId, sourceKey, 'Cartografía oficial SIGPAC de recintos · municipio ' + municipalityCode,
+        'Fondo Español de Garantía Agraria (FEGA) — SIGPAC', archiveUrl.toString(), feedUrl,
+        archiveName, storageKey, bytes.length, sha256, selected.year, datasetDate,
+        'FEGA · SIGPAC · licencia CC BY 4.0'],
+    );
+    if (result.rowCount) return result.rows[0];
+    const duplicate = await pool.query(
+      'SELECT id, analysis_id AS "analysisId", title, document_kind AS "documentKind", file_name AS "fileName", mime_type AS "mimeType", byte_length AS "byteLength", sha256, campaign, dataset_date AS "datasetDate", accessed_at AS "accessedAt", source_url AS "sourceUrl", official_url AS "officialUrl", license, attribution, created_at AS "createdAt" FROM source_documents WHERE analysis_id = $1 AND source_key = $2 AND sha256 = $3',
+      [String(analysis.id), sourceKey, sha256],
+    );
+    await unlink(filePath).catch(() => {});
+    return duplicate.rows[0] || null;
+  } catch (error) {
+    await unlink(filePath).catch(() => {});
+    throw error;
+  }
 }

@@ -270,3 +270,17 @@ footer small { margin-left:12px; color:#97a199; }
 .report-help-grid .button { margin-top:8px; }
 @media(max-width:760px) { .report-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } .report-help-grid { grid-template-columns:1fr; } .report-filters { grid-template-columns:1fr; } }
 @media(max-width:420px) { .report-stats { grid-template-columns:1fr 1fr; gap:8px; } .report-stats .stat { padding:14px; } .report-stats .stat strong { font-size:28px; } }
+
+/* SIGPAC source-document map */
+.source-map-panel { overflow: hidden; }
+.source-map { width: 100%; height: min(68vh, 680px); min-height: 390px; border: 1px solid var(--line); background: #e8ece6; z-index: 0; }
+.map-select-label { display:block; max-width:760px; margin:18px 0 10px; color:var(--ink); font-size:12px; font-weight:700; }
+.map-select-label select { display:block; width:100%; min-height:44px; margin-top:7px; padding:8px 12px; border:1px solid var(--line); background:#fff; color:var(--ink); font:inherit; }
+.source-row-actions { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.secondary-button { background:#e8eee8; color:var(--green); }
+.source-map .leaflet-popup-content { line-height:1.55; }
+.source-map .leaflet-control-attribution { font-size:9px; }
+@media (max-width: 760px) {
+  .source-map { min-height:340px; height:55vh; }
+  .source-row-actions { flex-direction:column; align-items:stretch; }
+}

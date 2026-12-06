@@ -7,6 +7,7 @@ import {
   OFFICIAL_SOURCE_RESOURCES,
   buildSigpacFeatureCollection,
   persistSigpacExtractDocument,
+  persistOfficialSigpacMunicipalityOriginal,
   resolveSourceDocumentPath,
 } from '../source-documents.js';
 
@@ -100,8 +101,51 @@ test('source document path resolver rejects traversal and malformed storage keys
   assert.equal(resolveSourceDocumentPath('C:/safe/docs', '../secret.geojson'), null);
   assert.equal(resolveSourceDocumentPath('C:/safe/docs', 'not-a-uuid.geojson'), null);
   assert.match(resolveSourceDocumentPath('C:/safe/docs', '123e4567-e89b-12d3-a456-426614174000.geojson'), /123e4567-e89b-12d3-a456-426614174000\.geojson$/);
+  assert.match(resolveSourceDocumentPath('C:/safe/docs', '123e4567-e89b-12d3-a456-426614174000.zip'), /123e4567-e89b-12d3-a456-426614174000\.zip$/);
+  assert.equal(resolveSourceDocumentPath('C:/safe/docs', '123e4567-e89b-12d3-a456-426614174000.exe'), null);
 });
 
 test('source document persistence does not silently classify a missing geometry as a downloadable original', async () => {
   assert.equal(buildSigpacFeatureCollection({ id: 'empty', data: { sigpac: { recintos: [{ geometry: null }] } } }), null);
+});
+
+
+test('preserves the official FEGA municipal GeoPackage ZIP as an immutable original', async () => {
+  const storageDir = await mkdtemp(path.join(os.tmpdir(), 'tasaciones-fega-original-'));
+  const urls = [];
+  const archive = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x01]);
+  const fetchImpl = async (input) => {
+    const url = String(input); urls.push(url);
+    if (url === 'https://www.fega.gob.es/atom/es.fega.sigpac.xml') return new Response('<feed><entry><title>Recintos SIGPAC de 2026</title><link rel="alternate" href="https://www.fega.gob.es/atom/es.fega.sigpac.rec.2026.xml" /></entry></feed>', { status: 200 });
+    if (url === 'https://www.fega.gob.es/atom/es.fega.sigpac.rec.2026.xml') return new Response('<feed><entry><title>Descargas de Recintos SIGPAC de 2026 con formato GPKG</title><link rel="enclosure" href="https://www.fega.gob.es/atom/2026/rec_2026" /></entry></feed>', { status: 200 });
+    if (url === 'https://www.fega.gob.es/atom/2026/rec_2026/') return new Response('<a href="30%20-%20MURCIA/">30 - MURCIA/</a>', { status: 200 });
+    if (url === 'https://www.fega.gob.es/atom/2026/rec_2026/30%20-%20MURCIA/') return new Response('<a href="30030_rec_2026_20251215_gpkg.zip">30030_rec_2026_20251215_gpkg.zip</a>', { status: 200 });
+    if (url === 'https://www.fega.gob.es/atom/2026/rec_2026/30%20-%20MURCIA/30030_rec_2026_20251215_gpkg.zip') return new Response(archive, { status: 200, headers: { 'content-type': 'application/zip', 'content-length': String(archive.length) } });
+    throw new Error('Unexpected FEGA URL: ' + url);
+  };
+  let inserted;
+  const pool = { async query(sql, params) {
+    if (sql.includes('SELECT id, analysis_id')) return { rowCount: 0, rows: [] };
+    if (sql.includes('INSERT INTO source_documents')) {
+      inserted = params;
+      return { rowCount: 1, rows: [{ id: params[0], analysisId: params[1], documentKind: 'official_original', fileName: params[8], mimeType: 'application/zip', byteLength: params[10], sha256: params[11], campaign: params[12], datasetDate: params[13], sourceUrl: params[6], officialUrl: params[7] }] };
+    }
+    throw new Error('Unexpected SQL');
+  } };
+  try {
+    const result = await persistOfficialSigpacMunicipalityOriginal({
+      analysis: { id: 'analysis-murcia', reference_catastral: '30030A044000480000WX' },
+      userId: 7, pool, storageDir, fetchImpl,
+    });
+    assert.equal(result.documentKind, 'official_original');
+    assert.equal(result.fileName, '30030_rec_2026_20251215_gpkg.zip');
+    assert.equal(result.campaign, '2026');
+    assert.equal(result.datasetDate, '20251215');
+    assert.match(result.sha256, /^[a-f0-9]{64}$/);
+    const file = resolveSourceDocumentPath(storageDir, inserted[9]);
+    assert.deepEqual(await readFile(file), archive);
+    assert.equal(urls.length, 5);
+  } finally {
+    await rm(storageDir, { recursive: true, force: true });
+  }
 });

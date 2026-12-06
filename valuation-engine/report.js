@@ -101,7 +101,10 @@ export async function buildValuationPdf(row, comparables=[]) {
         doc.moveDown(.15).fillColor(C.amber).font('Helvetica-Bold').fontSize(7).text(item.documentKind === 'official_original' ? 'ORIGINAL OFICIAL CONSERVADO' : 'EXTRACTO TÉCNICO DERIVADO · NO ES EL ORIGINAL OFICIAL', { width: 499 });
         doc.moveDown(.15).fillColor(C.muted).font('Helvetica').fontSize(7).text(`${item.sourceName || 'Fuente no indicada'} · ${item.fileName || 'archivo no disponible'} · ${item.byteLength == null ? 'tamaño no disponible' : `${fmt(item.byteLength)} bytes`}`, { width: 499 });
         if (item.sha256) doc.moveDown(.1).text(`SHA-256: ${item.sha256}`, { width: 499 });
-        if (item.officialUrl) doc.moveDown(.1).fillColor(C.teal).text('Abrir fuente oficial / descarga del conjunto', { link: item.officialUrl, underline: true, width: 499 });
+        if (item.campaign) doc.moveDown(.1).text(`Campana: ${item.campaign}${item.datasetDate ? ' | Fecha de distribucion: ' + item.datasetDate : ''}`, { width: 499 });
+        if (item.license || item.attribution) doc.moveDown(.1).text([item.license, item.attribution].filter(Boolean).join(' | '), { width: 499 });
+        const sourceLink = item.documentKind === 'official_original' ? item.sourceUrl : item.officialUrl;
+        if (sourceLink) doc.moveDown(.1).fillColor(C.teal).text(item.documentKind === 'official_original' ? 'Descargar original oficial FEGA' : 'Abrir portal oficial de la fuente', { link: sourceLink, underline: true, width: 499 });
         doc.moveDown(.45);
       }
     } else {
