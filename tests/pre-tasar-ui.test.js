@@ -45,5 +45,3 @@ test('valuation screen shows the specific CEE/document blockers returned by the 
 test('API Docker image copies the new pre-valuation validation module', () => {
   assert.match(apiDockerfile, /source-metadata\.js pre-tasar\.js/);
 });
-
-[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
