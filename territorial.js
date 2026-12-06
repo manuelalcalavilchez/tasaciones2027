@@ -12,13 +12,13 @@ const IEPNB_SOURCE_META = {
   license: 'La ficha del servicio WFS no declara una licencia específica por capa; comprobar el aviso legal MITECO y los posibles derechos de terceros antes de redistribuir.',
   licenseStatus: 'not-stated', licenseUrl: 'https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html',
   attribution: 'Ministerio para la Transición Ecológica y el Reto Demográfico (MITECO) — IEPNB', coverage: 'España; consulta espacial por BBOX de la parcela.',
-  datasetDate: 'Capas rn2000_2024, enp_2024 y rgvp_2024: versión 2024 indicada en el nombre; fecha de publicación exacta no expuesta.', licenseReviewedAt: '2026-12-06',
+  datasetDate: 'Capas rn2000_2024, enp_2024 y rgvp_2024: versión 2024 indicada en el nombre; fecha de publicación exacta no expuesta.',
 };
 const SNCZI_SOURCE_META = {
   license: 'La ficha del conjunto remite al aviso legal de MITECO; no declara una licencia CC BY específica para esta capa WFS.',
   licenseStatus: 'conditions', licenseUrl: 'https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html',
   attribution: 'MITECO — Sistema Nacional de Cartografía de Zonas Inundables (SNCZI)', coverage: 'España; consulta espacial por BBOX de la parcela.',
-  datasetDate: 'El catálogo de datos registra última actualización 2022-06-02 y frecuencia trimestral; la fecha de actualización de esta capa WFS no se expone en la respuesta.', licenseReviewedAt: '2026-12-06',
+  datasetDate: 'El catálogo de datos registra última actualización 2022-06-02 y frecuencia trimestral; la fecha de actualización de esta capa WFS no se expone en la respuesta.',
 };
 
 function allCoordinates(geometry) {
@@ -233,7 +233,7 @@ export async function fetchTerrainAnalysis(geometry) {
   const {data,contentType}=await getBytes(url.toString(),24*1024*1024,45000);
   const grid=parseArcGrid(arcGridPayload(data,contentType));
   const result=analyzeTerrainGrid(grid,geometry);
-  return {...result,source:{name:'IGN / CNIG — Modelo Digital del Terreno de España',service:`WCS 2.0.1 · Elevacion4258_${resolution} · ASCII Grid`,url:MDT_WCS,accessedAt:new Date().toISOString(),license:'Creative Commons Reconocimiento 4.0 Internacional (CC BY 4.0).',licenseStatus:'verified',licenseUrl:'https://centrodedescargas.cnig.es/CentroDescargas/',attribution:'© Instituto Geográfico Nacional (IGN) / Centro Nacional de Información Geográfica (CNIG)',coverage:`España; resolución seleccionada ${resolution} m según extensión de la parcela.`,datasetDate:'MDT05 primera cobertura; la fecha de adquisición varía por hoja y no se expone en la respuesta WCS.',licenseReviewedAt:'2026-12-06',verticalReference:'Alturas ortométricas según ficha del producto MDT05',metadataWarning:'La descripción WCS del rango contiene una unidad genérica no coherente con la ficha del MDT; se conserva esta advertencia de metadatos.',status:'ok'}};
+  return {...result,source:{name:'IGN / CNIG — Modelo Digital del Terreno de España',service:`WCS 2.0.1 · Elevacion4258_${resolution} · ASCII Grid`,url:MDT_WCS,accessedAt:new Date().toISOString(),license:'Creative Commons Reconocimiento 4.0 Internacional (CC BY 4.0).',licenseStatus:'verified',licenseUrl:'https://centrodedescargas.cnig.es/CentroDescargas/',attribution:'© Instituto Geográfico Nacional (IGN) / Centro Nacional de Información Geográfica (CNIG)',coverage:`España; resolución seleccionada ${resolution} m según extensión de la parcela.`,datasetDate:'MDT05 primera cobertura; la fecha de adquisición varía por hoja y no se expone en la respuesta WCS.',verticalReference:'Alturas ortométricas según ficha del producto MDT05',metadataWarning:'La descripción WCS del rango contiene una unidad genérica no coherente con la ficha del MDT; se conserva esta advertencia de metadatos.',status:'ok'}};
 }
 
 function wfsUrl(base,workspace,layer,bbox,count=100) {
@@ -362,9 +362,11 @@ export async function fetchProtectedAreaAnalysis(geometry) {
 
 export async function analyzeTerritorialContext(geometry) {
   const [terrain,protectedAreas]=await Promise.all([
-    fetchTerrainAnalysis(geometry).catch(error=>({status:'unavailable',warning:error.message,source:{name:'IGN / CNIG — Modelo Digital del Terreno',service:'WCS MDT',url:MDT_WCS,accessedAt:new Date().toISOString(),status:'unavailable',license:'Creative Commons Reconocimiento 4.0 Internacional (CC BY 4.0).',licenseStatus:'verified',licenseUrl:'https://centrodedescargas.cnig.es/CentroDescargas/',attribution:'© IGN/CNIG',coverage:'España; resolución según extensión de la parcela.',datasetDate:'MDT05 primera cobertura; fecha por hoja no expuesta por el WCS.',licenseReviewedAt:'2026-12-06'}})),
+    fetchTerrainAnalysis(geometry).catch(error=>({status:'unavailable',warning:error.message,source:{name:'IGN / CNIG — Modelo Digital del Terreno',service:'WCS MDT',url:MDT_WCS,accessedAt:new Date().toISOString(),status:'unavailable',license:'Creative Commons Reconocimiento 4.0 Internacional (CC BY 4.0).',licenseStatus:'verified',licenseUrl:'https://centrodedescargas.cnig.es/CentroDescargas/',attribution:'© IGN/CNIG',coverage:'España; resolución según extensión de la parcela.',datasetDate:'MDT05 primera cobertura; fecha por hoja no expuesta por el WCS.'}})),
     fetchProtectedAreaAnalysis(geometry).catch(error=>({status:'unavailable',intersections:[],layers:[],warning:error.message,queriedBbox:null})),
   ]);
   return {queriedAt:new Date().toISOString(),terrain,protectedAreas};
 }
 
+
+[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
