@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { OFFICIAL_SOURCE_RESOURCES } from '../source-documents.js';
+import { OFFICIAL_SOURCE_RESOURCES, buildSigpacGraphicalPdfUrl } from '../source-documents.js';
 
 const C = { ink: '#172A35', muted: '#63727B', teal: '#147D78', pale: '#EAF2F1', line: '#D9E2E4', white: '#FFFFFF', amber: '#A56A16' };
 const fmt = (v, d=2) => v == null || v === '' ? '—' : new Intl.NumberFormat('es-ES',{minimumFractionDigits:0,maximumFractionDigits:d}).format(Number(v));
@@ -112,6 +112,18 @@ export async function buildValuationPdf(row, comparables=[]) {
     }
     for (const warning of (row.analysis_data?.sourceDocumentWarnings || [])) {
       doc.moveDown(.2).fillColor(C.amber).font('Helvetica').fontSize(7).text(warning, { width: 499 });
+    }
+    const graphicalPdfLinks = [...new Set((Array.isArray(row.analysis_data?.sigpac?.recintos) ? row.analysis_data.sigpac.recintos : []).map(item => item.sigpacReference).filter(Boolean))]
+      .map(reference => ({ reference, url: buildSigpacGraphicalPdfUrl(reference) }))
+      .filter(item => item.url);
+    if (graphicalPdfLinks.length) {
+      doc.moveDown(.3).fillColor(C.ink).font('Helvetica-Bold').fontSize(8).text('SALIDAS GRÁFICAS OFICIALES SIGPAC (PDF)', { width: 499 });
+      doc.moveDown(.12).fillColor(C.muted).font('Helvetica').fontSize(7).text('El FEGA genera la salida gráfica y alfanumérica oficial de cada recinto al abrir el enlace. El PDF procede directamente del servicio SIGPAC.', { width: 499, lineGap: 2 });
+      for (const item of graphicalPdfLinks.slice(0, 40)) {
+        doc.moveDown(.1).fillColor(C.ink).font('Helvetica-Bold').fontSize(7).text(`Recinto ${item.reference}`, { width: 499 });
+        doc.fillColor(C.teal).font('Helvetica').fontSize(7).text('Generar / descargar salida gráfica oficial en PDF', { link: item.url, underline: true, width: 499 });
+      }
+      if (graphicalPdfLinks.length > 40) doc.moveDown(.12).fillColor(C.muted).font('Helvetica').fontSize(7).text(`Se muestran 40 de ${graphicalPdfLinks.length} recintos.`, { width: 499 });
     }
     doc.moveDown(.3).fillColor(C.ink).font('Helvetica-Bold').fontSize(8).text('PORTALES Y DESCARGAS OFICIALES');
     doc.moveDown(.2);

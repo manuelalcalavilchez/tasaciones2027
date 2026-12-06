@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   OFFICIAL_SOURCE_RESOURCES,
   buildSigpacFeatureCollection,
+  buildSigpacGraphicalPdfUrl,
   persistSigpacExtractDocument,
   persistOfficialSigpacMunicipalityOriginal,
   restoreMissingDerivedSourceDocument,
@@ -39,10 +40,19 @@ const analysis = {
   },
 };
 
+test('SIGPAC graphical PDF URLs accept only seven numeric recinto components', () => {
+  assert.equal(buildSigpacGraphicalPdfUrl('30/30/0/0/45/9/1'), 'https://sigpac-hubcloud.es/salidasgraficassigpac/?recinto/30/30/0/0/45/9/1');
+  assert.equal(buildSigpacGraphicalPdfUrl('30:30:0:0:45:9:1'), 'https://sigpac-hubcloud.es/salidasgraficassigpac/?recinto/30/30/0/0/45/9/1');
+  assert.equal(buildSigpacGraphicalPdfUrl('30/30/0/0/45/9'), null);
+  assert.equal(buildSigpacGraphicalPdfUrl('30/30/0/0/45/x/1'), null);
+  assert.equal(buildSigpacGraphicalPdfUrl('https://evil.example/30/30/0/0/45/9/1'), null);
+});
+
 test('official source catalogue distinguishes downloadable datasets, viewers and portals', () => {
   const sigpac = OFFICIAL_SOURCE_RESOURCES.filter(item => item.category === 'SIGPAC');
   assert.ok(sigpac.some(item => item.availability === 'official-download'));
   assert.ok(sigpac.some(item => item.availability === 'official-viewer'));
+  assert.ok(sigpac.some(item => item.availability === 'official-pdf-service' && item.formats.includes('PDF')));
   assert.ok(OFFICIAL_SOURCE_RESOURCES.some(item => item.category === 'Catastro' && item.formats.includes('PDF')));
   assert.ok(OFFICIAL_SOURCE_RESOURCES.some(item => item.category === 'Medio ambiente'));
 });

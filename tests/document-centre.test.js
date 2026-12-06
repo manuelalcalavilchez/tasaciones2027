@@ -151,12 +151,15 @@ test('agrarian lot PDFs are generated from owned member analyses and registered 
   assert.match(report, /Documentación original y anexos de fuente/);
   assert.match(report, /EXTRACTO TÉCNICO DERIVADO/);
   assert.match(report, /PORTALES Y DESCARGAS OFICIALES/);
+  assert.match(report, /SALIDAS GRÁFICAS OFICIALES SIGPAC \(PDF\)/);
+  assert.match(report, /Generar \/ descargar salida gráfica oficial en PDF/);
   assert.match(report, /Descargar original oficial FEGA/);
   assert.match(report, /item.documentKind === 'official_original' \? item.sourceUrl : item.officialUrl/);
   const valuationReport = await read('valuation-engine/report.js');
   assert.match(valuationReport, /Descargar original oficial FEGA/);
   assert.match(valuationReport, /Documentación original y fuentes oficiales/);
   assert.match(valuationReport, /EXTRACTO TÉCNICO DERIVADO/);
+  assert.match(valuationReport, /SALIDAS GRÁFICAS OFICIALES SIGPAC \(PDF\)/);
   assert.match(valuationReport, /Presupuestos agrarios por cultivo y campaña/);
   assert.match(valuationReport, /Renta neta media por campaña/);
   assert.match(valuationReport, /unitValueEurHa/);
@@ -178,11 +181,13 @@ test('agrarian dossier, lot and valuation PDF generators return valid PDF docume
     { id: 'b', reference_catastral: 'RC-B', parcel_reference: 'P-B', data: { cadastralUnits: [{ propertyType: 'RU', municipality: 'Campo', province: 'Almería' }], subparcels: [{ code: 'B', crop: 'Almendro', surfaceM2: 6000 }] } },
   ];
   const [cadastral, lot, valuation] = await Promise.all([
-    buildCadastralPdf({ id: 'a', reference_catastral: 'RC-A', parcel_reference: 'P-A', data: { cadastralUnits: [], sources: [] }, geometry_geojson: null }),
+    buildCadastralPdf({ id: 'a', reference_catastral: 'RC-A', parcel_reference: 'P-A', data: { cadastralUnits: [], sources: [], sigpac: { recintos: [{ sigpacReference: '30/30/0/0/45/9/1' }] } }, geometry_geojson: null }),
     buildLotPdf({ id: 'lot', lot_type: 'cadastral', name: 'Lote agrario', area_m2: 10000, geometry_geojson: null, data: {} }, members),
-    buildValuationPdf({ id: 'v', reference_catastral: 'RC-A', status: 'draft', analysis_data: { initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'sin_edificacion', estadoCee: 'no_aplica' }, cadastralUnits: [], subparcels: [] }, data: { surfaceM2: 4000 }, calculations: {} }, []),
+    buildValuationPdf({ id: 'v', reference_catastral: 'RC-A', status: 'draft', analysis_data: { initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'sin_edificacion', estadoCee: 'no_aplica' }, cadastralUnits: [], subparcels: [], sigpac: { recintos: [{ sigpacReference: '30/30/0/0/45/9/1' }] } }, data: { surfaceM2: 4000 }, calculations: {} }, []),
   ]);
   for (const pdf of [cadastral, lot, valuation]) assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  assert.match(cadastral.toString('latin1'), /sigpac-hubcloud\.es\/salidasgraficassigpac/);
+  assert.match(valuation.toString('latin1'), /sigpac-hubcloud\.es\/salidasgraficassigpac/);
 });
 
 
