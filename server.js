@@ -16,7 +16,7 @@ import { fetchSigpacAnalysis } from './sigpac.js';
 import { mergePolygonGeometries } from './lots.js';
 import { collectLotSourceRecords, publicAnalysisData } from './source-metadata.js';
 import { normalizeTasacionInputs, validatePreTasacion } from './pre-tasar.js';
-import { OFFICIAL_SOURCE_RESOURCES, persistSigpacExtractDocument, persistOfficialSigpacMunicipalityOriginal, resolveSourceDocumentPath } from './source-documents.js';
+import { OFFICIAL_SOURCE_RESOURCES, persistSigpacExtractDocument, persistOfficialSigpacMunicipalityOriginal, restoreMissingDerivedSourceDocument, resolveSourceDocumentPath } from './source-documents.js';
 
 const { Pool } = pg;
 const app = express();
@@ -513,6 +513,28 @@ app.get('/api/source-documents', requireAuth, async (req, res, next) => {
       ORDER BY sd.created_at DESC
       LIMIT 500
     `, isAdmin ? [] : [req.session.user.id]);
+    for (const item of result.rows) {
+      const storedResult = await pool.query('SELECT * FROM source_documents WHERE id = $1', [item.id]);
+      const stored = storedResult.rows[0];
+      const storedPath = stored ? resolveSourceDocumentPath(SOURCE_DOCUMENTS_DIR, stored.storage_key) : null;
+      if (storedPath && fs.existsSync(storedPath) && !fs.lstatSync(storedPath).isSymbolicLink()) {
+        item.downloadAvailable = true;
+        continue;
+      }
+      if (stored?.document_kind === 'derived_extract') {
+        const analysisResult = await pool.query(
+          isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
+          isAdmin ? [stored.analysis_id] : [stored.analysis_id, req.session.user.id],
+        );
+        if (analysisResult.rowCount) {
+          const restored = await restoreMissingDerivedSourceDocument({ document: stored, analysis: analysisResult.rows[0], pool, storageDir: SOURCE_DOCUMENTS_DIR });
+          if (restored) Object.assign(item, restored);
+        }
+      }
+      const refreshed = await pool.query('SELECT storage_key FROM source_documents WHERE id = $1', [item.id]);
+      const refreshedPath = refreshed.rowCount ? resolveSourceDocumentPath(SOURCE_DOCUMENTS_DIR, refreshed.rows[0].storage_key) : null;
+      item.downloadAvailable = Boolean(refreshedPath && fs.existsSync(refreshedPath) && !fs.lstatSync(refreshedPath).isSymbolicLink());
+    }
     res.json(result.rows);
   } catch (error) { next(error); }
 });
@@ -542,7 +564,7 @@ app.post('/api/cadastre/analyses/:id/source-documents/sigpac-original', requireA
       isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
       isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
     );
-    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado o sin permisos.' });
+    if (!result.rowCount) return res.status(404).json({ detail: 'Analisis no encontrado o sin permisos.' });
     const row = result.rows[0];
     if (!isAgrarianAnalysisData(row.data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
     const document = await persistOfficialSigpacMunicipalityOriginal({
@@ -558,6 +580,7 @@ app.post('/api/cadastre/analyses/:id/source-documents/sigpac-original', requireA
     res.status(status).json({ detail: error.message || 'No se pudo conservar el original SIGPAC.' });
   }
 });
+
 app.get('/api/source-documents/:id/download', requireAuth, async (req, res, next) => {
   try {
     const isAdmin = req.session.user.role === 'admin';

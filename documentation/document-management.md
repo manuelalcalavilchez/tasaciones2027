@@ -96,3 +96,7 @@ Los anexos de dossier y tasación identifican por separado originales y extracto
 - El PDF se regenera desde el análisis; no conserva una copia binaria exacta de cada versión histórica. Si cambian datos o plantilla, una descarga posterior puede diferir del documento previo.
 
 El frontend ya empaqueta Leaflet en `frontend/assets/vendor/leaflet`; no se requiere dependencia externa adicional. El backend utiliza el volumen persistente ya documentado. No se añaden migraciones destructivas ni se recrean tablas o volúmenes.
+
+### Recuperacion y persistencia de extractos
+
+El servicio API de EasyPanel monta el volumen persistente `source-documents` en `/app/data/source-documents`. Al abrir la biblioteca, si falta un GeoJSON derivado, se reconstruye desde la geometria y los atributos ya guardados en el analisis PostgreSQL, se vuelve a calcular SHA-256 y se actualizan los metadatos del mismo registro. La naturaleza sigue siendo `derived_extract`. Un original oficial nunca se regenera ni se sustituye por datos derivados: si no existe el binario original, se informa de que no esta disponible.

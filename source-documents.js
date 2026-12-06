@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, writeFile, unlink } from 'node:fs/promises';
+import { mkdir, writeFile, unlink, lstat } from 'node:fs/promises';
 import path from 'node:path';
 
 export const OFFICIAL_SOURCE_RESOURCES = [
@@ -315,6 +315,48 @@ export async function persistOfficialSigpacMunicipalityOriginal({
     );
     await unlink(filePath).catch(() => {});
     return duplicate.rows[0] || null;
+  } catch (error) {
+    await unlink(filePath).catch(() => {});
+    throw error;
+  }
+}
+
+
+/**
+ * Restores a missing derived SIGPAC extract from the analysis JSON already held in PostgreSQL.
+ * It never fabricates or replaces an official original package.
+ */
+export async function restoreMissingDerivedSourceDocument({ document, analysis, pool, storageDir = process.env.SOURCE_DOCUMENTS_DIR || '/app/data/source-documents' } = {}) {
+  if (document?.document_kind !== 'derived_extract' || !/\.geojson$/i.test(document.file_name || '')) return null;
+  const filePath = resolveSourceDocumentPath(storageDir, document.storage_key);
+  if (!filePath) return null;
+  try {
+    const existing = await lstat(filePath);
+    if (existing.isFile() && !existing.isSymbolicLink()) return null;
+    if (existing.isSymbolicLink()) throw new Error('El archivo derivado apunta a un enlace simbólico no permitido.');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const collection = buildSigpacFeatureCollection(analysis);
+  if (!collection) return null;
+  const content = Buffer.from(JSON.stringify(collection, null, 2), 'utf8');
+  if (content.length > 64 * 1024 * 1024) throw new Error('El extracto SIGPAC supera el limite documental de 64 MB.');
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  await mkdir(path.dirname(filePath), { recursive: true });
+  await writeFile(filePath, content, { flag: 'wx', mode: 0o640 }).catch(error => {
+    if (error.code !== 'EEXIST') throw error;
+  });
+  const fileName = 'sigpac-extract-' + sha256.slice(0, 16) + '.geojson';
+  try {
+    const result = await pool.query(
+      `UPDATE source_documents SET sha256 = $1, byte_length = $2, file_name = $3, mime_type = 'application/geo+json'
+       WHERE id = $4 AND document_kind = 'derived_extract'
+       RETURNING id, analysis_id AS "analysisId", title, document_kind AS "documentKind", file_name AS "fileName", mime_type AS "mimeType", byte_length AS "byteLength", sha256, campaign, dataset_date AS "datasetDate", accessed_at AS "accessedAt", source_url AS "sourceUrl", official_url AS "officialUrl", license, attribution, created_at AS "createdAt"`,
+      [sha256, content.length, fileName, String(document.id)],
+    );
+    if (result.rowCount) return result.rows[0];
+    await unlink(filePath).catch(() => {});
+    return null;
   } catch (error) {
     await unlink(filePath).catch(() => {});
     throw error;

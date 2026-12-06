@@ -67,6 +67,8 @@ test('source document API is authenticated, owner-scoped and exposes official re
   assert.match(server, /app\.post\('\/api\/cadastre\/analyses\/:id\/source-documents\/sigpac', requireAuth/);
   assert.match(server, /app\.get\('\/api\/source-documents\/:id\/download', requireAuth/);
   assert.match(server, /app\.post\('\/api\/cadastre\/analyses\/:id\/source-documents\/sigpac-original', requireAuth/);
+  assert.match(server, /restoreMissingDerivedSourceDocument/);
+  assert.match(server, /item.downloadAvailable = true/);
   assert.match(server, /attachSourceDocuments\(\{ id: row\.analysis_id, created_by: row\.analysis_created_by/);
   assert.match(server, /sd\.created_by = \$1 AND ca\.created_by = \$1/);
   assert.match(server, /resolveSourceDocumentPath\(SOURCE_DOCUMENTS_DIR, document\.storage_key\)/);
@@ -84,6 +86,8 @@ test('document centre exposes source evidence and original publisher links', asy
   assert.match(script, /Descargar extracto/);
   assert.match(script, /Conservar original FEGA/);
   assert.match(script, /data-save-sigpac-original/);
+  assert.match(script, /downloadAvailable !== false/);
+  assert.match(script, /Archivo no conservado en almacenamiento/);
   assert.match(script, /Descargar original/);
   assert.match(script, /data-show-source-map/);
   assert.match(script, /OI.OrthoimageCoverage/);
@@ -209,7 +213,7 @@ test('document library labels historical out-of-scope records as read-only and h
   const [server, script] = await Promise.all([read('server.js'), read('frontend/assets/js/informes.js')]);
   assert.match(server, /AS "outOfScope"/);
   assert.match(script, /report\.outOfScope === true/);
-  assert.match(script, /Solo consulta · no se regenera como informe agrario/);
+  assert.match(script, /Solo consulta | no se regenera como informe agrario/);
   assert.match(script, /const download = outOfScope \? '<span class=/);
 });
 
