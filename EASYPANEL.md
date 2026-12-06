@@ -63,7 +63,7 @@ Montar únicamente los tres ficheros de secretos indicados, en solo lectura. El 
 - `GET /api/validations/pre-tasar?analysisId=...` valida el análisis autenticado y devuelve advertencias y bloqueos.
 - `PUT /api/cadastre/analyses/:id/assumptions` actualiza únicamente el tipo y las hipótesis dentro del JSONB existente, conservando geometrías, fuentes y resultados previos.
 - `POST /api/valuations` repite la validación en servidor y rechaza con HTTP 422 cuando existe un bloqueo.
-- El CEE se exige cuando el inmueble incluye edificio y la finalidad entra en el ámbito de la Orden ECO/805/2003. Se comprueba la vigencia máxima declarada: diez años, o cinco años para calificación G registrada desde el 3 de junio de 2021. La aplicación no verifica el documento ni el asiento registral: requiere revisión documental profesional.
+- El CEE se exige cuando el inmueble incluye edificio y la finalidad entra en el ámbito de la Orden ECO/805/2003. Se comprueba la vigencia máxima declarada: diez años, o cinco años si la calificación G aparece en cualquiera de los dos indicadores (consumo energético o emisiones) y el certificado se registró desde el 3 de junio de 2021. La aplicación no verifica el documento ni el asiento registral: requiere revisión documental profesional.
 
 ## Base de datos y persistencia
 
