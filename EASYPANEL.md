@@ -114,5 +114,3 @@ Antes de cualquier cambio de servicio, generar y verificar una copia de la base.
 ## Migración completa
 
 El `docker-compose.yml` y los Dockerfiles permiten reconstruir los servicios en un VPS nuevo con una base PostgreSQL/PostGIS dedicada. Crear `.env` a partir de `.env.example`, generar secretos nuevos, desplegar con `docker compose up -d --build`, restaurar el dump y verificar login y expedientes antes de cambiar el tráfico DNS.
-
-[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
