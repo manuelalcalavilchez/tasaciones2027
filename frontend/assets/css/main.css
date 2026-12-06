@@ -244,7 +244,7 @@ footer small { margin-left:12px; color:#97a199; }
 
 
 /* Unified document centre */
-.report-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:22px 0; }
+.report-stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; margin:22px 0; }
 .report-stats .stat { display:flex; flex-direction:column; gap:7px; }
 .report-stats .stat strong { margin:4px 0 0; font-size:34px; }
 .report-stats .stat small { color:var(--muted); font-size:10px; }

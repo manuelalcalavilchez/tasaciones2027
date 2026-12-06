@@ -6,7 +6,7 @@ import pg from 'pg';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fetchCadastralData, normaliseReference } from './cadastre.js';
-import { buildCadastralPdf } from './report.js';
+import { buildCadastralPdf, buildLotPdf } from './report.js';
 import { buildValuationPdf } from './valuation-engine/report.js';
 import { safeDownloadName } from './download-name.js';
 import { calculateValuation } from './valuation-engine/calculation.js';
@@ -387,9 +387,9 @@ app.get('/api/reports', requireAuth, async (req, res, next) => {
       SELECT r.id, r.report_type AS "reportType", r.entity_id AS "entityId",
              r.file_name AS "fileName", r.byte_length AS "byteLength",
              r.generated_at AS "generatedAt", r.generated_by AS "generatedBy",
-             CASE WHEN r.report_type = 'cadastral' THEN a.reference_catastral ELSE a2.reference_catastral END AS "referenceCatastral",
-             CASE WHEN r.report_type = 'cadastral' THEN a.parcel_reference ELSE a2.parcel_reference END AS "parcelReference",
-             CASE WHEN r.report_type = 'cadastral' THEN a.data->'cadastralUnits'->0->>'municipality' ELSE a2.data->'cadastralUnits'->0->>'municipality' END AS municipality
+             CASE WHEN r.report_type = 'cadastral' THEN a.reference_catastral WHEN r.report_type = 'lot' THEN l.name ELSE a2.reference_catastral END AS "referenceCatastral",
+             CASE WHEN r.report_type = 'cadastral' THEN a.parcel_reference WHEN r.report_type = 'lot' THEN l.name ELSE a2.parcel_reference END AS "parcelReference",
+             CASE WHEN r.report_type = 'cadastral' THEN a.data->'cadastralUnits'->0->>'municipality' WHEN r.report_type = 'valuation' THEN a2.data->'cadastralUnits'->0->>'municipality' WHEN r.report_type = 'lot' THEN (SELECT ca.data->'cadastralUnits'->0->>'municipality' FROM cadastral_analyses ca WHERE ca.id = l.member_analysis_ids->>0 LIMIT 1) ELSE NULL END AS municipality
       FROM (
         SELECT id, 'cadastral'::text AS report_type, analysis_id AS entity_id, generated_by, file_name, byte_length, generated_at
         FROM cadastral_reports cr
@@ -401,6 +401,7 @@ app.get('/api/reports', requireAuth, async (req, res, next) => {
       LEFT JOIN cadastral_analyses a ON r.report_type = 'cadastral' AND a.id = r.entity_id
       LEFT JOIN valuation_cases v ON r.report_type = 'valuation' AND v.id = r.entity_id
       LEFT JOIN cadastral_analyses a2 ON a2.id = v.analysis_id
+      LEFT JOIN cadastral_lots l ON r.report_type = 'lot' AND l.id = r.entity_id
       ${isAdmin ? '' : 'WHERE r.generated_by = $1'}
       ORDER BY r.generated_at DESC
       LIMIT 250
@@ -434,6 +435,20 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
       return res.send(pdf);
     }
     const report = result.rows[0];
+    if (report.report_type === 'lot') {
+      const lotResult = await pool.query(
+        isAdmin ? 'SELECT * FROM cadastral_lots WHERE id = $1' : 'SELECT * FROM cadastral_lots WHERE id = $1 AND created_by = $2',
+        isAdmin ? [report.entity_id] : [report.entity_id, req.session.user.id],
+      );
+      if (!lotResult.rowCount) return res.status(404).json({ detail: 'El lote agrario asociado ya no está disponible.' });
+      const lot = lotResult.rows[0];
+      const members = await getLotRows(req, lot.member_analysis_ids);
+      const pdf = await buildLotPdf(lot, members);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
+      res.setHeader('Content-Length', String(pdf.length));
+      return res.send(pdf);
+    }
     if (report.report_type === 'cadastral') {
       const analysis = await pool.query(
         isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
@@ -604,6 +619,29 @@ app.get('/api/cadastre/lots/:id', requireAuth, async (req, res, next) => {
     if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });
     const row = result.rows[0];
     res.json({ id: row.id, type: row.lot_type, name: row.name, memberAnalysisIds: row.member_analysis_ids, areaM2: row.area_m2, geometry: row.geometry_geojson, data: row.data, territorial: row.data?.territorial || null, createdAt: row.created_at });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/cadastre/lots/:id/report.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin ? 'SELECT * FROM cadastral_lots WHERE id = $1' : 'SELECT * FROM cadastral_lots WHERE id = $1 AND created_by = $2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado o sin permisos.' });
+    const lot = result.rows[0];
+    const members = await getLotRows(req, lot.member_analysis_ids);
+    const pdf = await buildLotPdf(lot, members);
+    const fileName = `informe-lote-agrario-${safeDownloadName(lot.name, 'lote').replace(/\.pdf$/i, '')}.pdf`;
+    const reportId = randomUUID();
+    await pool.query(
+      'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
+      [reportId, 'lot', lot.id, req.session.user.id, fileName, pdf.length],
+    );
+    await audit(req, 'generate_pdf', 'cadastral_lot', lot.id, { reportId, fileName, byteLength: pdf.length, memberCount: members.length });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    res.send(pdf);
   } catch (error) { next(error); }
 });
 

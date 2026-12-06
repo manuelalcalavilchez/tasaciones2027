@@ -5,7 +5,7 @@ const fmt = (v, d=2) => v == null || v === '' ? '—' : new Intl.NumberFormat('e
 const eur = (v) => v == null || v === '' ? '—' : `${fmt(v)} €`;
 function heading(doc, title, subtitle='') { doc.moveDown(.6).fillColor(C.teal).font('Helvetica-Bold').fontSize(9).text(title.toUpperCase(),{characterSpacing:1.2}); if(subtitle)doc.moveDown(.25).fillColor(C.muted).font('Helvetica').fontSize(8).text(subtitle); doc.moveDown(.4).strokeColor(C.line).moveTo(48,doc.y).lineTo(547,doc.y).stroke(); doc.moveDown(.7); }
 function drawTable(doc, headers, rows, widths) { const x=48,w=widths.reduce((a,b)=>a+b,0);let y=doc.y;doc.save().fillColor(C.ink).rect(x,y,w,24).fill().restore();let cx=x;headers.forEach((h,i)=>{doc.fillColor(C.white).font('Helvetica-Bold').fontSize(7).text(h,cx+6,y+8,{width:widths[i]-10,ellipsis:true});cx+=widths[i];});y+=24;rows.forEach((row,index)=>{if(y+32>770){doc.addPage();y=55;}if(index%2===0)doc.save().fillColor('#F4F7F7').rect(x,y,w,32).fill().restore();cx=x;row.forEach((v,i)=>{doc.fillColor(C.ink).font('Helvetica').fontSize(7.5).text(String(v??'—'),cx+6,y+9,{width:widths[i]-10,height:22,ellipsis:true});cx+=widths[i];});y+=32;});doc.y=y+12;}
-function footer(doc,n){doc.strokeColor(C.line).moveTo(48,805).lineTo(547,805).stroke();doc.fillColor(C.muted).font('Helvetica').fontSize(7).text('HOJA DE VALORACIÓN · DOCUMENTO DE TRABAJO CON TRAZABILIDAD DE EVIDENCIAS',48,812,{width:450});doc.text(String(n).padStart(2,'0'),520,812,{width:27,align:'right'});}
+function footer(doc,n){doc.strokeColor(C.line).moveTo(48,805).lineTo(547,805).stroke();doc.fillColor(C.muted).font('Helvetica').fontSize(7).text('HOJA DE VALORACIÓN AGRARIA · DOCUMENTO DE TRABAJO CON TRAZABILIDAD DE EVIDENCIAS',48,812,{width:450});doc.text(String(n).padStart(2,'0'),520,812,{width:27,align:'right'});}
 
 export async function buildValuationPdf(row, comparables=[]) {
   const data=row.data||{}; const calc=row.calculations||{};
@@ -17,7 +17,7 @@ export async function buildValuationPdf(row, comparables=[]) {
     const date=new Date().toLocaleString('es-ES',{dateStyle:'long',timeStyle:'short',timeZone:'Europe/Madrid'});
     doc.rect(0,0,595.28,245).fill(C.ink);
     doc.fillColor('#8ED4C9').font('Helvetica-Bold').fontSize(9).text('PLATAFORMA DE ANÁLISIS TERRITORIAL',48,48,{characterSpacing:1.5});
-    doc.fillColor(C.white).font('Helvetica').fontSize(28).text('Hoja de valoración',48,94);
+    doc.fillColor(C.white).font('Helvetica').fontSize(28).text('Hoja de valoración agraria',48,94);
     doc.fillColor('#D6E4E5').fontSize(11).text('Métodos, evidencias, hipótesis y conciliación profesional',48,137);
     doc.fillColor('#8ED4C9').font('Helvetica-Bold').fontSize(8).text('REFERENCIA CATASTRAL',48,190,{characterSpacing:1.2});
     doc.fillColor(C.white).fontSize(18).text(row.reference_catastral,48,205);
@@ -34,6 +34,14 @@ export async function buildValuationPdf(row, comparables=[]) {
       ['Tasa capitalización',data.capitalizationRatePct==null?'—':`${fmt(data.capitalizationRatePct)} %`,'Coste reposición',eur(data.replacementCostEur)],
       ['Coste mejoras',eur(data.improvementsCostEur),'Depreciación',data.depreciationPct==null?'—':`${fmt(data.depreciationPct)} %`],
     ],[135,115,135,114]);
+    const initial = row.analysis_data?.initialAssumptions || {};
+    heading(doc,'Documentación y estado de las edificaciones','Datos declarados en la identificación inicial de la finca.');
+    drawTable(doc,['ASPECTO','DECLARACIÓN','ASPECTO','DECLARACIÓN'],[
+      ['Ámbito','Agrario / finca rústica','Finalidad',initial.finalidad || 'No indicada'],
+      ['Estado constructivo',initial.estadoConstruccion || 'No indicado','Estado CEE',initial.estadoCee || 'No indicado'],
+      ['Fecha registro CEE',initial.ceeFechaRegistro || 'No indicada','Calificación consumo / emisiones',[initial.ceeCalificacionEnergia,initial.ceeCalificacionEmisiones].filter(Boolean).join(' / ') || 'No indicadas'],
+    ],[110,140,110,140]);
+    doc.moveDown(.4).fillColor(C.amber).font('Helvetica').fontSize(7.5).text('Las declaraciones sobre el certificado de eficiencia energética y su registro no constituyen una verificación documental ni una consulta al registro autonómico por parte de la plataforma.',48,doc.y,{width:499,lineGap:3});
     doc.addPage();
     heading(doc,'Métodos y resultados','Los cálculos se limitan a los datos aportados y a las reglas expresadas en esta versión del motor.');
     const methodRows=[];

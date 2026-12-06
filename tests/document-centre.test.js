@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { safeDownloadName } from '../download-name.js';
+import { buildCadastralPdf, buildLotPdf } from '../report.js';
+import { buildValuationPdf } from '../valuation-engine/report.js';
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -32,8 +34,9 @@ test('document registry migration is additive and retains legacy report rows', a
   const schema = await read('schema.sql');
   assert.match(schema, /CREATE TABLE IF NOT EXISTS cadastral_reports/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS generated_reports/);
-  assert.match(schema, /report_type TEXT NOT NULL CHECK \(report_type IN \('cadastral', 'valuation'\)\)/);
-  assert.doesNotMatch(schema, /^\s*(DROP|TRUNCATE|DELETE)\s+/im);
+  assert.match(schema, /report_type TEXT NOT NULL CHECK \(report_type IN \('cadastral', 'valuation', 'lot'\)\)/);
+  assert.match(schema, /ADD CONSTRAINT generated_reports_report_type_check CHECK \(report_type IN \('cadastral', 'valuation', 'lot'\)\)/);
+  assert.doesNotMatch(schema, /^\s*(DROP TABLE|TRUNCATE|DELETE FROM)\s+/im);
 });
 
 test('API image contains the PDF generators and dependency is locked', async () => {
@@ -63,7 +66,7 @@ test('download filenames are safe for HTTP headers', () => {
 
 test('cadastral report action downloads the server PDF and records it in the document centre', async () => {
   const script = await read('frontend/assets/js/cadastre.js');
-  assert.match(script, /\/api\/cadastre\/analyses\/\$\{encodeURIComponent\(currentAnalysisId\)\}\/report\.pdf/);
+  assert.match(script, /\/api\/cadastre\/analyses\/\$\{encodeURIComponent\(entityId\)\}\/report\.pdf/);
   assert.match(script, /URL\.createObjectURL\(blob\)/);
   assert.match(script, /generate-analysis-report/);
 });
@@ -81,4 +84,40 @@ test('cadastral PDF focuses on agrarian evidence and contains no urban-planning 
   assert.match(report, /Información agraria y SIGPAC/);
   assert.match(report, /ALCANCE DE LA INFORMACIÓN AGRARIA/);
   assert.doesNotMatch(report, /Planeamiento y clasificación del suelo|LECTURA URBANÍSTICA|fetchPlanningMap/);
+});
+
+
+test('agrarian lot PDFs are generated from owned member analyses and registered for the document library', async () => {
+  const [server, report, html, script] = await Promise.all([
+    read('server.js'), read('report.js'), read('frontend/app/informes.html'), read('frontend/assets/js/informes.js'),
+  ]);
+  assert.match(server, /app\.get\('\/api\/cadastre\/lots\/:id\/report\.pdf', requireAuth/);
+  assert.match(server, /buildLotPdf\(lot, members\)/);
+  assert.match(server, /\[reportId, 'lot', lot\.id/);
+  assert.match(server, /LEFT JOIN cadastral_lots l ON r\.report_type = 'lot'/);
+  assert.match(report, /export async function buildLotPdf/);
+  assert.match(report, /Composición del lote agrario/);
+  assert.match(html, /option value="lot"/);
+  assert.match(html, /data-report-stat="lot"/);
+  assert.match(script, /Informe de lote agrario/);
+});
+
+test('lot report button downloads the server-generated PDF instead of printing a browser-only page', async () => {
+  const script = await read('frontend/assets/js/cadastre.js');
+  assert.match(script, /\/api\/cadastre\/lots\/\$\{encodeURIComponent\(entityId\)\}\/report\.pdf/);
+  assert.match(script, /generate-lot-report/);
+});
+
+
+test('agrarian dossier, lot and valuation PDF generators return valid PDF documents', async () => {
+  const members = [
+    { id: 'a', reference_catastral: 'RC-A', parcel_reference: 'P-A', data: { cadastralUnits: [{ propertyType: 'RU', municipality: 'Campo', province: 'Almería' }], subparcels: [{ code: 'A', crop: 'Olivar', surfaceM2: 4000 }] } },
+    { id: 'b', reference_catastral: 'RC-B', parcel_reference: 'P-B', data: { cadastralUnits: [{ propertyType: 'RU', municipality: 'Campo', province: 'Almería' }], subparcels: [{ code: 'B', crop: 'Almendro', surfaceM2: 6000 }] } },
+  ];
+  const [cadastral, lot, valuation] = await Promise.all([
+    buildCadastralPdf({ id: 'a', reference_catastral: 'RC-A', parcel_reference: 'P-A', data: { cadastralUnits: [], sources: [] }, geometry_geojson: null }),
+    buildLotPdf({ id: 'lot', lot_type: 'cadastral', name: 'Lote agrario', area_m2: 10000, geometry_geojson: null, data: {} }, members),
+    buildValuationPdf({ id: 'v', reference_catastral: 'RC-A', status: 'draft', analysis_data: { initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'sin_edificacion', estadoCee: 'no_aplica' }, cadastralUnits: [], subparcels: [] }, data: { surfaceM2: 4000 }, calculations: {} }, []),
+  ]);
+  for (const pdf of [cadastral, lot, valuation]) assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
 });

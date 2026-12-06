@@ -28,6 +28,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const updateStats = () => {
     page.querySelector('[data-report-stat="total"]').textContent = reports.length;
     page.querySelector('[data-report-stat="cadastral"]').textContent = reports.filter(r => r.reportType === 'cadastral').length;
+    page.querySelector('[data-report-stat="lot"]').textContent = reports.filter(r => r.reportType === 'lot').length;
     page.querySelector('[data-report-stat="valuation"]').textContent = reports.filter(r => r.reportType === 'valuation').length;
     page.querySelector('[data-report-stat="latest"]').textContent = reports.length
       ? new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: 'short', timeZone: 'Europe/Madrid' }).format(new Date(reports[0].generatedAt))
@@ -48,8 +49,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     list.innerHTML = visible.map(report => {
       const cadastral = report.reportType === 'cadastral';
-      const label = cadastral ? 'Dossier catastral' : 'Hoja de valoración';
-      const subtitle = cadastral ? 'Análisis territorial' : 'Documentación económica';
+      const isLot = report.reportType === 'lot';
+      const label = cadastral ? 'Dossier agrario' : isLot ? 'Informe de lote agrario' : 'Hoja de tasación agraria';
+      const subtitle = cadastral ? 'Análisis de finca rústica' : isLot ? 'Conjunto de parcelas / recintos' : 'Documentación económica';
       return '<tr>' +
         '<td><strong>' + escapeHtml(label) + '</strong><small class="report-subtitle">' + escapeHtml(subtitle) + '</small><span class="report-filename">' + escapeHtml(report.fileName) + '</span></td>' +
         '<td>' + escapeHtml(report.referenceCatastral || '—') + '</td>' +

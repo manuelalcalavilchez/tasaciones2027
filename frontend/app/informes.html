@@ -11,35 +11,36 @@
   <aside class="sidebar">
     <a class="brand" href="/">ANÁLISIS TERRITORIAL</a>
     <a class="item" href="/app/dashboard.html">Resumen</a>
-    <a class="item" href="/app/analisis-catastral.html">Análisis catastral</a>
+    <a class="item" href="/app/analisis-catastral.html">Fincas rústicas</a>
     <a class="item" href="/app/expedientes.html">Expedientes</a>
     <a class="item" href="/app/parcelas.html">Parcelas</a>
-    <a class="item" href="/app/valoraciones.html">Valoraciones</a>
+    <a class="item" href="/app/valoraciones.html">Tasaciones agrarias</a>
     <a class="item active" href="/app/informes.html">Informes</a>
     <a class="item" href="/">Web pública ↗</a>
   </aside>
   <main class="app-main" data-reports-page>
     <div class="app-top">
       <div><p class="eyebrow">DOCUMENTACIÓN · HISTORIAL · TRAZABILIDAD</p><h1>Informes</h1>
-        <p class="muted">Centro documental de los dossiers catastrales y las hojas económicas generadas desde tus análisis.</p></div>
+        <p class="muted">Centro documental de los dossiers agrarios, informes de lotes y hojas económicas generadas desde tus análisis.</p></div>
       <div class="app-user"><span class="muted" data-user-email></span><button class="button" type="button" data-logout-button>Cerrar sesión</button></div>
     </div>
     <section class="report-stats" aria-label="Resumen de documentos">
       <article class="stat"><span>Documentos registrados</span><strong data-report-stat="total">—</strong><small>Histórico disponible</small></article>
-      <article class="stat"><span>Dossiers catastrales</span><strong data-report-stat="cadastral">—</strong><small>Identificación y territorio</small></article>
-      <article class="stat"><span>Hojas de valoración</span><strong data-report-stat="valuation">—</strong><small>Datos y métodos económicos</small></article>
+      <article class="stat"><span>Dossiers agrarios</span><strong data-report-stat="cadastral">—</strong><small>Identificación y territorio</small></article>
+      <article class="stat"><span>Informes de lotes</span><strong data-report-stat="lot">—</strong><small>Conjuntos de parcelas / recintos</small></article>
+      <article class="stat"><span>Hojas de tasación agraria</span><strong data-report-stat="valuation">—</strong><small>Datos y métodos económicos</small></article>
       <article class="stat"><span>Último documento</span><strong data-report-stat="latest">—</strong><small>Fecha de generación</small></article>
     </section>
     <section class="panel">
       <div class="list-heading"><div><h2>Biblioteca de informes</h2><p class="muted" data-reports-count>Consultando documentos…</p></div><button class="button" type="button" data-reports-refresh>Actualizar</button></div>
       <div class="report-filters">
         <label>Buscar por referencia, municipio o archivo<input type="search" data-report-search placeholder="Ej. referencia catastral o Almería"></label>
-        <label>Tipo de documento<select data-report-type><option value="all">Todos los documentos</option><option value="cadastral">Dossier catastral</option><option value="valuation">Hoja de valoración</option></select></label>
+        <label>Tipo de documento<select data-report-type><option value="all">Todos los documentos</option><option value="cadastral">Dossier agrario</option><option value="lot">Informe de lote agrario</option><option value="valuation">Hoja de tasación agraria</option></select></label>
       </div>
       <p class="analysis-status" data-reports-message role="status" aria-live="polite"></p>
       <div class="table-wrap">
         <table class="data-table report-table">
-          <thead><tr><th>Documento</th><th>Referencia catastral</th><th>Municipio</th><th>Generado</th><th>Tamaño</th><th>Acción</th></tr></thead>
+          <thead><tr><th>Documento</th><th>Referencia / nombre de lote</th><th>Municipio</th><th>Generado</th><th>Tamaño</th><th>Acción</th></tr></thead>
           <tbody data-reports-list><tr><td colspan="6" class="table-empty">Cargando documentos…</td></tr></tbody>
         </table>
       </div>
@@ -48,8 +49,8 @@
     <section class="panel report-help">
       <h2>Generar nuevos documentos</h2>
       <div class="report-help-grid">
-        <article><span class="eyebrow">01 · DOSSIER TERRITORIAL</span><h3>Análisis catastral</h3><p class="muted">Incluye identificación, descripción, cartografía disponible, relieve, afecciones y fuentes consultadas.</p><a class="button primary" href="/app/analisis-catastral.html">Ir a análisis catastral</a></article>
-        <article><span class="eyebrow">02 · DOCUMENTACIÓN ECONÓMICA</span><h3>Hoja de valoración</h3><p class="muted">Documenta datos aportados, comparables, métodos calculados, hipótesis y valor adoptado manualmente.</p><a class="button primary" href="/app/valoraciones.html">Ir a valoraciones</a></article>
+        <article><span class="eyebrow">01 · DOSSIER TERRITORIAL</span><h3>Análisis de finca rústica</h3><p class="muted">Incluye identificación, descripción, cartografía disponible, relieve, afecciones y fuentes consultadas.</p><a class="button primary" href="/app/analisis-catastral.html">Ir a análisis agrario</a></article>
+        <article><span class="eyebrow">02 · DOCUMENTACIÓN ECONÓMICA</span><h3>Hoja de tasación agraria</h3><p class="muted">Documenta datos aportados, comparables, métodos calculados, hipótesis y valor adoptado manualmente.</p><a class="button primary" href="/app/valoraciones.html">Ir a valoraciones</a></article>
       </div>
     </section>
     <div class="notice">Alcance documental: estos informes son documentos técnicos informativos y de trabajo. No son certificaciones administrativas ni tasaciones homologadas. La calidad del resultado depende de las fuentes disponibles, de las evidencias y de la revisión profesional.</div>

@@ -69,6 +69,66 @@ function drawMapOverlay(doc, map, geometry, box) {
   doc.restore();
 }
 
+export async function buildLotPdf(lot, analysisRows = []) {
+  const units = analysisRows.flatMap(row => list(row.data?.cadastralUnits));
+  const constructions = analysisRows.flatMap(row => list(row.data?.constructions));
+  const subparcels = analysisRows.flatMap(row => list(row.data?.subparcels));
+  const sigpacByReference = new Map();
+  for (const row of analysisRows) {
+    for (const recinto of list(row.data?.sigpac?.recintos)) {
+      const key = recinto.sigpacReference || JSON.stringify(recinto.geometry || recinto);
+      if (!sigpacByReference.has(key)) sigpacByReference.set(key, recinto);
+    }
+  }
+  const sigpacRecintos = lot.lot_type === 'sigpac' && list(lot.data?.recintos).length
+    ? list(lot.data.recintos)
+    : [...sigpacByReference.values()];
+  const sourceRecords = analysisRows.flatMap(row => [
+    ...list(row.data?.sources),
+    ...list(row.data?.sigpac?.sources),
+    row.data?.territorial?.terrain?.source,
+    ...list(row.data?.territorial?.protectedAreas?.layers).map(layer => layer?.source),
+  ].filter(Boolean));
+  const sigpacSources = analysisRows.flatMap(row => list(row.data?.sigpac?.sources));
+  const sigpacWarnings = analysisRows.flatMap(row => list(row.data?.sigpac?.warnings));
+  if (lot.lot_type === 'sigpac') {
+    sigpacSources.push(...list(lot.data?.sources));
+    sigpacWarnings.push(...list(lot.data?.warnings));
+  }
+  const sigpac = sigpacRecintos.length || sigpacSources.length ? {
+    status: sigpacWarnings.length ? 'partial' : 'ok',
+    recintosCount: sigpacRecintos.length,
+    cropDeclarationsCount: sigpacRecintos.reduce((count, item) => count + list(item.cropDeclarations).length, 0),
+    recintos: sigpacRecintos,
+    sources: sigpacSources,
+    warnings: [...new Set(sigpacWarnings)],
+  } : { status: 'not_consulted', recintosCount: 0, cropDeclarationsCount: 0, recintos: [], sources: [], warnings: [] };
+  const data = {
+    cadastralUnits: units,
+    constructions,
+    subparcels,
+    property: { landSurfaceM2: lot.area_m2 },
+    parcel: { areaM2: lot.area_m2 },
+    sigpac,
+    territorial: lot.data?.territorial || null,
+    sources: [...new Map([...sourceRecords, ...list(lot.data?.sources)].map(source => [`${source.name || ''}|${source.service || ''}|${source.url || ''}`, source])).values()],
+    lotMembers: analysisRows.map(row => ({
+      referenceCatastral: row.reference_catastral,
+      parcelReference: row.parcel_reference,
+      municipality: row.data?.cadastralUnits?.[0]?.municipality,
+      province: row.data?.cadastralUnits?.[0]?.province,
+      areaM2: row.data?.parcel?.areaM2 ?? row.data?.property?.landSurfaceM2,
+    })),
+  };
+  return buildCadastralPdf({
+    id: lot.id,
+    reference_catastral: lot.name,
+    parcel_reference: lot.name,
+    geometry_geojson: lot.geometry_geojson,
+    data,
+  });
+}
+
 export async function buildCadastralPdf(analysis) {
   const data = analysis.data || {};
   const geometry = analysis.geometry_geojson || data.geometry;
@@ -130,6 +190,10 @@ export async function buildCadastralPdf(analysis) {
     // Page 2: cadastral description
     doc.addPage();
     sectionTitle(doc, 'Descripción catastral', 'Características descriptivas comunicadas por la Dirección General del Catastro.');
+    if (list(data.lotMembers).length) {
+      sectionTitle(doc, 'Composición del lote agrario', 'Análisis de origen incluidos en la geometría disuelta del lote.');
+      table(doc, ['REFERENCIA', 'PARCELA', 'MUNICIPIO / PROVINCIA', 'SUPERFICIE'], list(data.lotMembers).map(item => [item.referenceCatastral, item.parcelReference, [item.municipality, item.province].filter(Boolean).join(' · '), item.areaM2 == null ? '—' : `${fmt(item.areaM2)} m²`]), [125, 115, 160, 94], { rowHeight: 34 });
+    }
     const descriptionY = doc.y;
     keyValue(doc, 'Código de naturaleza catastral', primary.propertyType, 48, descriptionY, 245);
     keyValue(doc, 'Uso principal', primary.use, 310, descriptionY, 237);
