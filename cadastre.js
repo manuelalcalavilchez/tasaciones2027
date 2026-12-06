@@ -261,14 +261,14 @@ export async function fetchCadastralData(input) {
         license: 'Servicio web libre para datos catastrales no protegidos; no se declara una licencia CC BY específica. Aplican las condiciones de uso de la Sede Electrónica y las limitaciones operativas del servicio.',
         licenseStatus: 'conditions', licenseUrl: 'https://www.sedecatastro.gob.es/Accesos/SECAccDescargaDatos.aspx',
         attribution: 'Dirección General del Catastro', coverage: 'Territorio nacional bajo competencia de la DGC; excluye País Vasco y Navarra.',
-        datasetDate: 'El servicio no expone fecha de actualización por inmueble; se registra la fecha de consulta.', licenseReviewedAt: '2026-12-06',
+        datasetDate: 'El servicio no expone fecha de actualización por inmueble; se registra la fecha de consulta.',
       },
       {
         name: 'Dirección General del Catastro — cartografía INSPIRE', service: 'WFS GetParcel', url: geometryUrl.toString(), accessedAt: now, status: geometryResult.status === 'fulfilled' && geometry.geometry ? 'ok' : 'unavailable',
         license: 'Licencia DGC INSPIRE v1.0 (julio de 2016): permite el uso propio y productos de valor añadido transformados; no redistribuir la información catastral original sin transformación.',
         licenseStatus: 'verified', licenseUrl: 'https://www.catastro.hacienda.gob.es/webinspire/documentos/Licencia.pdf',
         attribution: 'Dirección General del Catastro', coverage: 'Territorio nacional bajo competencia de la DGC; excluye País Vasco y Navarra.',
-        datasetDate: 'El servicio WFS no expone fecha de actualización por inmueble; se registra la fecha de consulta.', licenseReviewedAt: '2026-12-06',
+        datasetDate: 'El servicio WFS no expone fecha de actualización por inmueble; se registra la fecha de consulta.',
       },
     ],
     raw: { catastro: root },
@@ -369,3 +369,5 @@ export const CARTOGRAPHIC_SOURCES = {
   ignRaster: { url: IGN_RASTER_WMS, layer: 'mtn_rasterizado', version: '1.3.0' },
   catastro: { url: CATASTRO_WMS, layer: 'Catastro', version: '1.1.1' },
 };
+
+[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
