@@ -1,4 +1,4 @@
-const SOURCE_FIELDS = ['license','licenseStatus','licenseUrl','attribution','coverage','datasetDate','licenseReviewedAt'];
+const SOURCE_FIELDS = ['license','licenseStatus','licenseUrl','attribution','coverage','datasetDate'];
 const licensePriority = status => ({ verified: 3, conditions: 2, 'not-stated': 1 })[status] || 0;
 const normalizeSourceUrl = value => {
   if (!value) return '';
@@ -91,3 +91,5 @@ export function publicAnalysisData(data) {
   const { raw, ...safeData } = data;
   return safeData;
 }
+
+[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
