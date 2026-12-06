@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Informes y documentos | Análisis territorial</title>
-  <link rel="stylesheet" href="/assets/css/main.css?v=agrarian-report-centre-v3">
+  <link rel="stylesheet" href="/assets/css/main.css?v=sigpac-source-map-v2">
+  <link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
 </head>
 <body>
 <div class="app-shell">
@@ -21,7 +22,7 @@
   <main class="app-main" data-reports-page>
     <div class="app-top">
       <div><p class="eyebrow">DOCUMENTACIÓN · HISTORIAL · TRAZABILIDAD</p><h1>Informes</h1>
-        <p class="muted">Centro documental de los dossiers agrarios, informes de lotes y hojas económicas generadas desde tus análisis.</p></div>
+        <p class="muted">Centro documental de dossiers agrarios, informes de lotes, hojas económicas y evidencias cartográficas.</p></div>
       <div class="app-user"><span class="muted" data-user-email></span><button class="button" type="button" data-logout-button>Cerrar sesión</button></div>
     </div>
     <section class="report-stats" aria-label="Resumen de documentos">
@@ -38,23 +39,26 @@
         <label>Tipo de documento<select data-report-type><option value="all">Todos los documentos</option><option value="cadastral">Dossier agrario</option><option value="lot">Informe de lote agrario</option><option value="valuation">Hoja de tasación agraria</option></select></label>
       </div>
       <p class="analysis-status" data-reports-message role="status" aria-live="polite"></p>
-      <div class="table-wrap">
-        <table class="data-table report-table">
-          <thead><tr><th>Documento</th><th>Referencia / nombre de lote</th><th>Municipio</th><th>Generado</th><th>Tamaño</th><th>Acción</th></tr></thead>
-          <tbody data-reports-list><tr><td colspan="6" class="table-empty">Cargando documentos…</td></tr></tbody>
-        </table>
-      </div>
-      <p class="muted page-footnote">Los PDF se regeneran desde el análisis o la hoja de valoración de origen. Así se evita mantener copias duplicadas de información sensible. Si el expediente de origen deja de estar disponible, el documento no podrá regenerarse.</p>
+      <div class="table-wrap"><table class="data-table report-table">
+        <thead><tr><th>Documento</th><th>Referencia / nombre de lote</th><th>Municipio</th><th>Generado</th><th>Tamaño</th><th>Acción</th></tr></thead>
+        <tbody data-reports-list><tr><td colspan="6" class="table-empty">Cargando documentos…</td></tr></tbody>
+      </table></div>
+      <p class="muted page-footnote">Los PDF se regeneran desde el análisis o la hoja de valoración de origen. No son certificaciones administrativas ni tasaciones homologadas.</p>
     </section>
     <section class="panel">
-      <div class="list-heading"><div><h2>Documentación de fuentes</h2><p class="muted" data-source-documents-message>Archivos originales y extractos técnicos conservados con huella de integridad.</p></div><button class="button" type="button" data-source-documents-refresh>Actualizar</button></div>
-      <div class="table-wrap">
-        <table class="data-table report-table">
-          <thead><tr><th>Documento / naturaleza</th><th>Finca / referencia</th><th>Fuente y campaña</th><th>Consulta</th><th>Integridad</th><th>Acción</th></tr></thead>
-          <tbody data-source-documents-list><tr><td colspan="6" class="table-empty">Cargando documentación de fuentes…</td></tr></tbody>
-        </table>
-      </div>
-      <p class="page-footnote muted">Los originales oficiales se identifican como tales solo cuando se conserva el fichero emitido por el organismo. Los GeoJSON generados aquí son extractos técnicos derivados, no documentos oficiales ni certificaciones.</p>
+      <div class="list-heading"><div><h2>Documentación de fuentes</h2><p class="muted" data-source-documents-message>Originales oficiales y extractos derivados, con procedencia e integridad diferenciadas.</p></div><button class="button" type="button" data-source-documents-refresh>Actualizar</button></div>
+      <div class="table-wrap"><table class="data-table report-table">
+        <thead><tr><th>Documento / naturaleza</th><th>Finca / referencia</th><th>Fuente y campaña</th><th>Consulta</th><th>Integridad</th><th>Acción</th></tr></thead>
+        <tbody data-source-documents-list><tr><td colspan="6" class="table-empty">Cargando documentación de fuentes…</td></tr></tbody>
+      </table></div>
+      <p class="page-footnote muted">Un original solo se identifica como tal cuando se conserva el fichero publicado por el organismo. Los GeoJSON de análisis son extractos derivados y no sustituyen al conjunto oficial ni a una certificación.</p>
+    </section>
+    <section class="panel source-map-panel" data-source-map-panel>
+      <div class="list-heading"><div><p class="eyebrow">VISOR GEOGRÁFICO</p><h2>Recintos sobre ortofoto PNOA</h2><p class="muted">Visualiza los GeoJSON conservados sobre la ortofotografía oficial del IGN. Selecciona un recinto para consultar sus atributos.</p></div></div>
+      <label class="map-select-label">Extracto SIGPAC<select data-map-document><option value="">Cargando documentos geográficos…</option></select></label>
+      <p class="analysis-status" data-source-map-status role="status" aria-live="polite">Preparando visor cartográfico…</p>
+      <div class="source-map" data-source-map aria-label="Mapa de recintos SIGPAC sobre ortofotografía PNOA"></div>
+      <p class="muted page-footnote">Cartografía de referencia: PNOA Máxima Actualidad · IGN/CNIG. La ortofoto es una capa de visualización; las geometrías proceden del documento seleccionado.</p>
     </section>
     <section class="panel">
       <h2>Portales oficiales y descargas</h2>
@@ -71,7 +75,8 @@
     <div class="notice">Alcance documental: estos informes son documentos técnicos informativos y de trabajo. No son certificaciones administrativas ni tasaciones homologadas. La calidad del resultado depende de las fuentes disponibles, de las evidencias y de la revisión profesional.</div>
   </main>
 </div>
+<script src="/assets/vendor/leaflet/leaflet.js"></script>
 <script src="/assets/js/app.js"></script>
-<script src="/assets/js/informes.js?v=official-source-documents-v1"></script>
+<script src="/assets/js/informes.js?v=sigpac-source-map-v2"></script>
 </body>
 </html>

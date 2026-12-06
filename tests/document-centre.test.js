@@ -66,6 +66,7 @@ test('source document API is authenticated, owner-scoped and exposes official re
   assert.match(server, /app\.get\('\/api\/source-documents', requireAuth/);
   assert.match(server, /app\.post\('\/api\/cadastre\/analyses\/:id\/source-documents\/sigpac', requireAuth/);
   assert.match(server, /app\.get\('\/api\/source-documents\/:id\/download', requireAuth/);
+  assert.match(server, /app\.post\('\/api\/cadastre\/analyses\/:id\/source-documents\/sigpac-original', requireAuth/);
   assert.match(server, /attachSourceDocuments\(\{ id: row\.analysis_id, created_by: row\.analysis_created_by/);
   assert.match(server, /sd\.created_by = \$1 AND ca\.created_by = \$1/);
   assert.match(server, /resolveSourceDocumentPath\(SOURCE_DOCUMENTS_DIR, document\.storage_key\)/);
@@ -80,7 +81,14 @@ test('document centre exposes source evidence and original publisher links', asy
   assert.match(html, /data-source-documents-list/);
   assert.match(html, /data-source-resources/);
   assert.match(script, /\/api\/source-documents/);
-  assert.match(script, /Descargar GeoJSON/);
+  assert.match(script, /Descargar extracto/);
+  assert.match(script, /Conservar original FEGA/);
+  assert.match(script, /data-save-sigpac-original/);
+  assert.match(script, /Descargar original/);
+  assert.match(script, /data-show-source-map/);
+  assert.match(script, /OI.OrthoimageCoverage/);
+  assert.match(html, /data-source-map/);
+  assert.match(html, /leaflet.js/);
   assert.match(docker, /source-documents\.js/);
   assert.match(compose, /source_documents:\/app\/data\/source-documents/);
   assert.match(guide, /SOURCE_DOCUMENTS_DIR/);
@@ -139,7 +147,10 @@ test('agrarian lot PDFs are generated from owned member analyses and registered 
   assert.match(report, /Documentación original y anexos de fuente/);
   assert.match(report, /EXTRACTO TÉCNICO DERIVADO/);
   assert.match(report, /PORTALES Y DESCARGAS OFICIALES/);
+  assert.match(report, /Descargar original oficial FEGA/);
+  assert.match(report, /item.documentKind === 'official_original' \? item.sourceUrl : item.officialUrl/);
   const valuationReport = await read('valuation-engine/report.js');
+  assert.match(valuationReport, /Descargar original oficial FEGA/);
   assert.match(valuationReport, /Documentación original y fuentes oficiales/);
   assert.match(valuationReport, /EXTRACTO TÉCNICO DERIVADO/);
   assert.match(valuationReport, /Presupuestos agrarios por cultivo y campaña/);

@@ -41,3 +41,11 @@
 - Las capas de planeamiento urbano SIU e ICV quedan fuera del visor y del registro activo de fuentes.
 - Se conservan Catastro, SIGPAC, relieve, recursos hídricos, espacios protegidos, vías pecuarias, incendios y erosión como contexto rural.
 - Los análisis y hojas históricas explícitamente marcados como urbanos se conservan en modo de solo consulta y quedan excluidos de nuevas tasaciones, lotes e informes agrarios.
+
+## 2026-12-06 · Visor PNOA y originales SIGPAC FEGA
+
+- Añadido visor Leaflet al centro documental, con ortofoto PNOA del IGN, mapa base alternativo, recintos GeoJSON y fichas emergentes.
+- Añadida conservación bajo demanda del paquete municipal oficial SIGPAC FEGA en GeoPackage ZIP (SHP ZIP alternativo), detectando campaña y municipio desde la referencia catastral.
+- Los originales se conservan sin transformación, con SHA-256, URL exacta, campaña, fecha, licencia y atribución; límite de descarga 180 MB.
+- La biblioteca distingue originales oficiales y extractos derivados; dossier y tasación enlazan directamente al paquete original cuando está conservado.
+- Añadidas pruebas de integridad, descarga oficial simulada, permisos, visor y etiquetas documentales.

@@ -16,7 +16,7 @@ import { fetchSigpacAnalysis } from './sigpac.js';
 import { mergePolygonGeometries } from './lots.js';
 import { collectLotSourceRecords, publicAnalysisData } from './source-metadata.js';
 import { normalizeTasacionInputs, validatePreTasacion } from './pre-tasar.js';
-import { OFFICIAL_SOURCE_RESOURCES, persistSigpacExtractDocument, resolveSourceDocumentPath } from './source-documents.js';
+import { OFFICIAL_SOURCE_RESOURCES, persistSigpacExtractDocument, persistOfficialSigpacMunicipalityOriginal, resolveSourceDocumentPath } from './source-documents.js';
 
 const { Pool } = pg;
 const app = express();
@@ -535,6 +535,29 @@ app.post('/api/cadastre/analyses/:id/source-documents/sigpac', requireAuth, asyn
   } catch (error) { next(error); }
 });
 
+app.post('/api/cadastre/analyses/:id/source-documents/sigpac-original', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const result = await pool.query(
+      isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
+      isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
+    );
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado o sin permisos.' });
+    const row = result.rows[0];
+    if (!isAgrarianAnalysisData(row.data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    const document = await persistOfficialSigpacMunicipalityOriginal({
+      analysis: row, userId: req.session.user.id, pool, storageDir: SOURCE_DOCUMENTS_DIR,
+      campaign: req.body?.campaign || null,
+    });
+    await audit(req, 'preserve_official_source_document', 'cadastral_analysis', row.id, {
+      documentId: document.id, sha256: document.sha256, campaign: document.campaign, fileName: document.fileName,
+    });
+    res.status(201).json(document);
+  } catch (error) {
+    const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 600 ? error.status : 502;
+    res.status(status).json({ detail: error.message || 'No se pudo conservar el original SIGPAC.' });
+  }
+});
 app.get('/api/source-documents/:id/download', requireAuth, async (req, res, next) => {
   try {
     const isAdmin = req.session.user.role === 'admin';
