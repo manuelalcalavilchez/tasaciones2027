@@ -34,6 +34,7 @@ test('server validates ownership and enforces the same gate before creating a va
   assert.match(server, /app\.put\('\/api\/cadastre\/analyses\/:id\/assumptions'[\s\S]*?jsonb_set\(jsonb_set\(COALESCE\(data/);
   assert.match(server, /app\.get\('\/api\/validations\/pre-tasar'[\s\S]*?getOwnedAnalysis\(req, analysisId\)[\s\S]*?validatePreTasacion/);
   assert.match(server, /app\.post\('\/api\/valuations'[\s\S]*?validatePreTasacion\(analysis\.data \|\| \{\}\)[\s\S]*?if \(!validation\.ok\) return res\.status\(422\)/);
+  assert.match(server, /app\.put\('\/api\/valuations\/:id'[\s\S]*?validatePreTasacion\(row\.analysis_data \|\| \{\}\)[\s\S]*?if \(!validation\.ok\) return res\.status\(422\)/);
 });
 
 test('valuation screen shows the specific CEE/document blockers returned by the API', () => {
