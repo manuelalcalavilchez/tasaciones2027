@@ -349,6 +349,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#generate-analysis-report').hidden = false;
     document.querySelector('#lot-result').hidden = true;
     const data = payload.data || payload;
+    const outOfScope = Boolean(data.tipo_tasacion && String(data.tipo_tasacion).toLowerCase() !== 'rural');
     currentAnalysisId = payload.id || null;
     const units = Array.isArray(data.cadastralUnits) ? data.cadastralUnits : [];
     const hasBuildings = (data.constructions || []).length > 0 || units.some(unit => Number(unit.yearBuilt) > 0);
@@ -360,6 +361,15 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#tasacion-cee-calificacion-energia').value = initialAssumptions.ceeCalificacionEnergia || initialAssumptions.ceeCalificacion || '';
     document.querySelector('#tasacion-cee-calificacion-emisiones').value = initialAssumptions.ceeCalificacionEmisiones || initialAssumptions.ceeCalificacion || '';
     renderTasacionAssumptionsSummary();
+    if (outOfScope) document.querySelector('#tasacion-assumptions-summary').textContent = `Análisis histórico ${String(data.tipo_tasacion).toLowerCase()} · fuera del ámbito agrario · solo consulta`;
+    for (const selector of ['#tasacion-finalidad','#tasacion-estado-construccion','#tasacion-cee','#tasacion-cee-fecha','#tasacion-cee-calificacion-energia','#tasacion-cee-calificacion-emisiones']) document.querySelector(selector).disabled = outOfScope;
+    const outOfScopeNotice = document.querySelector('#pre-tasar-blocked-notice');
+    outOfScopeNotice.hidden = !outOfScope;
+    if (outOfScope) outOfScopeNotice.textContent = `Análisis histórico ${String(data.tipo_tasacion).toLowerCase()}: queda fuera del ámbito de tasación agraria y se conserva solo para consulta. No se pueden actualizar sus hipótesis, ejecutar nuevos cruces agrarios ni generar un dossier agrario.`;
+    document.querySelector('#save-tasacion-assumptions').hidden = outOfScope;
+    document.querySelector('#generate-analysis-report').hidden = outOfScope;
+    document.querySelector('#analyse-territory').disabled = outOfScope;
+    document.querySelector('#analyse-sigpac').disabled = outOfScope;
     const constructions = Array.isArray(data.constructions) ? data.constructions : [];
     const subparcels = Array.isArray(data.subparcels) ? data.subparcels : [];
     const primary = units[0] || {};
@@ -397,7 +407,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const warnings = document.querySelector('#analysis-warnings');
     if (data.warnings?.length) { warnings.hidden = false; warnings.textContent = data.warnings.join(' '); } else { warnings.hidden = true; }
     result.hidden = false;
-    if (currentAnalysisId) void loadPreTasacion(currentAnalysisId, data.warnings || []);
+    if (currentAnalysisId && !outOfScope) void loadPreTasacion(currentAnalysisId, data.warnings || []);
     currentGeometryKind = 'parcela_catastral';
     currentGeometrySource = 'Catastro INSPIRE WFS GetParcel; consulta descriptiva Catastro cuando corresponda';
     currentMemberAnalysisIds = payload.id ? [payload.id] : [];
@@ -433,8 +443,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const group = groups.get(row.parcelReference || row.referenceCatastral);
         const position = group.findIndex(item => item.id === row.id);
         const isRepeat = position > 0;
+        const outOfScope = Boolean(row.tipoTasacion && String(row.tipoTasacion).toLowerCase() !== 'rural');
         const stamp = new Date(row.createdAt).toLocaleString('es-ES');
-        return `<tr class="${isRepeat ? 'analysis-repeat-row' : 'analysis-group-row'}"><td><input type="checkbox" aria-label="Seleccionar análisis ${esc(row.referenceCatastral)}" data-select-analysis="${esc(row.id)}" ${selectedAnalysisIds.has(row.id) ? 'checked' : ''}></td><td><strong>${isRepeat ? '↳ ' : ''}${esc(row.referenceCatastral)}</strong><small class="muted">${row.tipoTasacion ? 'Tipo: Agrario · ' : ''}${isRepeat ? `Repetición ${position + 1} del mismo elemento` : group.length > 1 ? `${group.length} análisis de esta parcela` : 'Análisis'}</small></td><td>${esc([row.municipality, row.province].filter(Boolean).join(' · '))}</td><td>${row.areaM2 == null ? '—' : `${number(row.areaM2)} m²`}</td><td>${stamp}</td><td><button class="button small-button" type="button" data-open-analysis="${esc(row.id)}">Abrir</button></td></tr>`;
+        return `<tr class="${isRepeat ? 'analysis-repeat-row' : 'analysis-group-row'}"><td><input type="checkbox" aria-label="Seleccionar análisis ${esc(row.referenceCatastral)}" data-select-analysis="${esc(row.id)}" ${selectedAnalysisIds.has(row.id) ? 'checked' : ''} ${outOfScope ? 'disabled' : ''}></td><td><strong>${isRepeat ? '↳ ' : ''}${esc(row.referenceCatastral)}</strong><small class="muted">${outOfScope ? 'Histórico fuera del ámbito agrario · solo consulta' : row.tipoTasacion === 'rural' ? 'Tipo: Agrario · ' : ''}${isRepeat ? `Repetición ${position + 1} del mismo elemento` : group.length > 1 ? `${group.length} análisis de esta parcela` : 'Análisis'}</small></td><td>${esc([row.municipality, row.province].filter(Boolean).join(' · '))}</td><td>${row.areaM2 == null ? '—' : `${number(row.areaM2)} m²`}</td><td>${stamp}</td><td><button class="button small-button" type="button" data-open-analysis="${esc(row.id)}">Abrir</button></td></tr>`;
       }).join('') : '<tr><td colspan="6">Todavía no hay análisis guardados.</td></tr>';
       updateLotSelection();
     } catch (error) { body.innerHTML = `<tr><td colspan="6">${esc(error.message)}</td></tr>`; }

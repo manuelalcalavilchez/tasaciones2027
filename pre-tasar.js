@@ -35,7 +35,8 @@ export function normalizeTasacionInputs(body = {}) {
 }
 
 export function validatePreTasacion(data = {}) {
-  const tipo = 'rural';
+  const storedType = String(data.tipo_tasacion || 'rural').trim().toLowerCase();
+  const tipo = storedType;
   const assumptions = data.initialAssumptions && typeof data.initialAssumptions === 'object'
     ? data.initialAssumptions : {};
   const finalidad = VALID_PURPOSES.has(assumptions.finalidad) ? assumptions.finalidad : 'hipotecaria';
@@ -48,6 +49,9 @@ export function validatePreTasacion(data = {}) {
   const ceeCalificacionEmisiones = String(assumptions.ceeCalificacionEmisiones || legacyRating).toUpperCase();
   const warnings = [];
   const blocked = [];
+  if (tipo !== 'rural') {
+    blocked.push('Este análisis histórico está clasificado como ' + tipo + ' y queda fuera del ámbito agrario. Se conserva para consulta, pero no puede actualizarse ni utilizarse para crear una tasación agraria.');
+  }
   const constructions = Array.isArray(data.constructions) ? data.constructions : [];
   const units = Array.isArray(data.cadastralUnits) ? data.cadastralUnits : [];
   const hasCadastralBuildings = constructions.length > 0 || units.some(unit => Number(unit.yearBuilt) > 0);

@@ -136,3 +136,24 @@ test('valuation PDF generation persists current editor fields before requesting 
   const pdfIndex = script.indexOf('/api/valuations/${encodeURIComponent(current.id)}/report.pdf');
   assert.ok(saveIndex >= 0 && pdfIndex > saveIndex, 'save must complete before the PDF endpoint is requested');
 });
+
+
+test('legacy urban records remain readable but cannot be grouped into lots or exported as agrarian PDFs', async () => {
+  const server = await read('server.js');
+  assert.match(server, /function isAgrarianAnalysisData\(data = \{\}\)/);
+  assert.match(server, /rows\.some\(row => !isAgrarianAnalysisData\(row\.data\)\).*nuevo lote/);
+  assert.match(server, /if \(!isAgrarianAnalysisData\(row\.data\)\) return res\.status\(409\)/);
+  assert.match(server, /app\.get\('\/api\/valuations\/:id\/report\.pdf'[\s\S]*?isAgrarianAnalysisData\(row\.analysis_data\)/);
+  const valuationReadRoute = server.slice(server.indexOf("app.get('/api/valuations/:id'"), server.indexOf("app.get('/api/valuations/:id/report.pdf'"));
+  assert.doesNotMatch(valuationReadRoute, /isAgrarianAnalysisData/);
+  assert.match(server, /members\.some\(member => !isAgrarianAnalysisData\(member\.data\)\)/);
+});
+
+
+test('document library labels historical out-of-scope records as read-only and hides agrarian PDF downloads', async () => {
+  const [server, script] = await Promise.all([read('server.js'), read('frontend/assets/js/informes.js')]);
+  assert.match(server, /AS "outOfScope"/);
+  assert.match(script, /report\.outOfScope === true/);
+  assert.match(script, /Solo consulta · no se regenera como informe agrario/);
+  assert.match(script, /const download = outOfScope \? '<span class=/);
+});

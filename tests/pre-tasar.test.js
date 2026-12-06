@@ -144,3 +144,11 @@ test('does not apply the CEE gate to a purpose outside ECO/805/2003', () => {
   assert.equal(result.ok, true);
   assert.equal(result.cee.required, false);
 });
+
+
+test('legacy analyses explicitly marked urban are preserved but blocked from agrarian valuation', () => {
+  const result = validatePreTasacion({ tipo_tasacion: 'urbano', cadastralUnits: [], constructions: [] });
+  assert.equal(result.ok, false);
+  assert.equal(result.tipo_tasacion, 'urbano');
+  assert.match(result.blocked.join(' '), /fuera del ámbito agrario/);
+});
