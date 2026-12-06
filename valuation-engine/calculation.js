@@ -1,5 +1,6 @@
 const finitePositive = (value) => Number.isFinite(Number(value)) && Number(value) > 0;
 const finiteNumber = (value) => Number.isFinite(Number(value));
+const nonNegativeNumber = (value) => value !== null && value !== undefined && value !== '' && finiteNumber(value) && Number(value) >= 0;
 
 export function calculateValuation(input = {}) {
   const surfaceM2 = Number(input.surfaceM2);
@@ -33,11 +34,11 @@ export function calculateValuation(input = {}) {
   const verifiedCrops = cropBudgets.filter(item => item.verified === true
     && String(item.campaign || '').trim()
     && finitePositive(item.areaHa)
-    && finiteNumber(item.productionPerHa) && Number(item.productionPerHa) >= 0
-    && finiteNumber(item.priceEurPerUnit) && Number(item.priceEurPerUnit) >= 0
-    && finiteNumber(item.variableCostEurHa) && Number(item.variableCostEurHa) >= 0
-    && finiteNumber(item.fixedCostEurHa) && Number(item.fixedCostEurHa) >= 0
-    && finiteNumber(item.subsidyEurHa) && Number(item.subsidyEurHa) >= 0);
+    && nonNegativeNumber(item.productionPerHa)
+    && nonNegativeNumber(item.priceEurPerUnit)
+    && nonNegativeNumber(item.variableCostEurHa)
+    && nonNegativeNumber(item.fixedCostEurHa)
+    && nonNegativeNumber(item.subsidyEurHa));
   const cropRows = verifiedCrops.map(item => {
     const areaHa = Number(item.areaHa);
     const grossRevenueEur = areaHa * Number(item.productionPerHa) * Number(item.priceEurPerUnit);
