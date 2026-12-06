@@ -71,3 +71,9 @@ test('multi-year crop budgets are averaged by campaign instead of summed as simu
   assert.equal(result.agrarianIncome.netAnnualIncomeEur, 600);
   assert.equal(result.agrarianIncome.indicatedValueEur, 12000);
 });
+
+
+test('direct calculation also excludes verified crop lines with missing numeric evidence', () => {
+  const result = calculateValuation({ capitalizationRatePct: 5, cropBudgets: [{ cropName: 'Olivar', campaign: '2025', areaHa: 1, productionPerHa: null, productionUnit: 'kg', priceEurPerUnit: 1, variableCostEurHa: 0, fixedCostEurHa: 0, subsidyEurHa: 0, source: 'Cuaderno', verified: true }] });
+  assert.equal(result.agrarianIncome, null);
+});
