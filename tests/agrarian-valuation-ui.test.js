@@ -12,7 +12,7 @@ test('agrarian valuation UI supports sourced and verified crop budgets', async (
   assert.match(html, /id="crop-budget-rows"/);
   assert.match(html, /id="add-crop-budget"/);
   assert.match(script, /renderCropBudgets/);
-  assert.match(script, /cropBudgets,comparables/);
+  assert.match(script, /cropBudgets,\s*comparables,/);
   assert.match(script, /Renta neta agraria/);
   assert.match(server, /normalizeCropBudgets\(body\.cropBudgets, data\.surfaceM2\)/);
 });

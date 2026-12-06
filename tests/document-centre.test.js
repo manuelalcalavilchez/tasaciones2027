@@ -125,3 +125,14 @@ test('agrarian dossier, lot and valuation PDF generators return valid PDF docume
   ]);
   for (const pdf of [cadastral, lot, valuation]) assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
 });
+
+
+test('valuation PDF generation persists current editor fields before requesting the PDF', async () => {
+  const script = await read('frontend/assets/js/valuaciones.js');
+  assert.match(script, /function buildValuationPayload\(\)/);
+  assert.match(script, /cropBudgets,\s*comparables,/);
+  assert.match(script, /async function saveCurrentValuation\(\)/);
+  const saveIndex = script.indexOf('await saveCurrentValuation();', script.indexOf("$('#download-valuation-report')"));
+  const pdfIndex = script.indexOf('/api/valuations/${encodeURIComponent(current.id)}/report.pdf');
+  assert.ok(saveIndex >= 0 && pdfIndex > saveIndex, 'save must complete before the PDF endpoint is requested');
+});

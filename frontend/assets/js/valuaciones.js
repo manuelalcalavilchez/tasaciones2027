@@ -36,6 +36,34 @@ document.addEventListener('DOMContentLoaded', () => {
     if(c.cost) cards.push(`<article><span>Coste depreciado</span><strong>${money(c.cost.indicatedValueEur)}</strong><small>Costes declarados menos depreciación ${c.cost.depreciationPct}%</small></article>`);
     $('#valuation-results').innerHTML=cards.length?cards.join(''):'<p class="muted">No hay datos suficientes para calcular un método. Añade comparables verificados o datos de rentas/costes completos.</p>';
   }
+  function buildValuationPayload() {
+    return {
+      surfaceM2:$('#surface-m2').value,
+      annualRentEur:$('#annual-rent').value,
+      capitalizationRatePct:$('#capitalization-rate').value,
+      replacementCostEur:$('#replacement-cost').value,
+      improvementsCostEur:$('#improvements-cost').value,
+      depreciationPct:$('#depreciation').value,
+      assumptions:$('#assumptions').value,
+      cultivationNotes:$('#cultivation-notes').value,
+      improvementsDescription:$('#improvements-description').value,
+      reservesNotes:$('#reserves-notes').value,
+      cropBudgets,
+      comparables,
+      adoptedValueEur:$('#adopted-value').value,
+      adoptedMethod:$('#adopted-method').value,
+      status:$('#valuation-state').value,
+    };
+  }
+  async function saveCurrentValuation() {
+    if (!current) throw new Error('Abre primero una hoja de valoración.');
+    await api(`/api/valuations/${encodeURIComponent(current.id)}`, {
+      method:'PUT', body:JSON.stringify(buildValuationPayload()),
+    });
+    await openCase(current.id);
+    await loadList();
+  }
+
   async function openCase(id) {
     const row=await api(`/api/valuations/${encodeURIComponent(id)}`); current=row; comparables=(row.comparables||[]).map(c=>({...c})); cropBudgets=(row.data?.cropBudgets||[]).map(c=>({...c}));
     $('#case-reference').textContent=row.referenceCatastral; const tasacionType=$('#case-meta').textContent=`Tasación agraria · Parcela ${row.parcelReference||'—'} · Hoja ${row.id}`; $('#case-status').textContent=row.status.toUpperCase();
@@ -59,6 +87,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const button = $('#download-valuation-report');
     button.disabled = true;
     try {
+      $('#save-status').textContent = 'Guardando cambios antes de generar el PDF…';
+      await saveCurrentValuation();
       const response = await fetch(`/api/valuations/${encodeURIComponent(current.id)}/report.pdf`, { credentials: 'same-origin' });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
@@ -78,6 +108,6 @@ document.addEventListener('DOMContentLoaded', () => {
       $('#save-status').textContent = error.message;
     } finally { button.disabled = false; }
   });
-  $('#save-valuation').addEventListener('click',async()=>{if(!current)return;const b=$('#save-valuation');b.disabled=true;$('#save-status').textContent='Guardando y calculando…';try{const payload={surfaceM2:$('#surface-m2').value,annualRentEur:$('#annual-rent').value,capitalizationRatePct:$('#capitalization-rate').value,replacementCostEur:$('#replacement-cost').value,improvementsCostEur:$('#improvements-cost').value,depreciationPct:$('#depreciation').value,assumptions:$('#assumptions').value,cultivationNotes:$('#cultivation-notes').value,improvementsDescription:$('#improvements-description').value,reservesNotes:$('#reserves-notes').value,cropBudgets,comparables,adoptedValueEur:$('#adopted-value').value,adoptedMethod:$('#adopted-method').value,status:$('#valuation-state').value};await api(`/api/valuations/${encodeURIComponent(current.id)}`,{method:'PUT',body:JSON.stringify(payload)});$('#save-status').textContent='Guardado correctamente.';await openCase(current.id);await loadList();}catch(e){$('#save-status').textContent=e.validation?.blocked?.length ? e.message+' '+e.validation.blocked.join(' ') : e.message;}finally{b.disabled=false;}});
+  $('#save-valuation').addEventListener('click',async()=>{if(!current)return;const b=$('#save-valuation');b.disabled=true;$('#save-status').textContent='Guardando y calculando…';try{await saveCurrentValuation();$('#save-status').textContent='Guardado correctamente.';}catch(e){$('#save-status').textContent=e.validation?.blocked?.length ? e.message+' '+e.validation.blocked.join(' ') : e.message;}finally{b.disabled=false;}});
   Promise.all([loadAnalyses(),loadList()]).catch(e=>{status.textContent=e.message;});
 });
