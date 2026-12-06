@@ -28,5 +28,3 @@ test('abandoned session workspaces are swept within the 12-hour session lifetime
   assert.match(server, /created_at < NOW\(\) - INTERVAL '12 hours'/);
   assert.match(server, /setInterval\(\(\) => purgeExpiredWorkspaces\(\)/);
 });
-
-[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
