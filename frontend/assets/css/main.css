@@ -343,3 +343,34 @@ footer small { margin-left:12px; color:#97a199; }
 @media(max-width:1050px) { .market-filters,.market-filters-listings { grid-template-columns:repeat(2,minmax(0,1fr)); } .market-filters .button { width:100%; } }
 @media(max-width:760px) { .market-intro { grid-template-columns:1fr; }.market-intro>div+div { border-left:0; border-top:1px solid var(--line); }.market-section-head { flex-direction:column; }.market-kpis { grid-template-columns:1fr; }.market-listing-grid { grid-template-columns:1fr; }.market-method-note { grid-template-columns:1fr; }.market-method-note>a { grid-column:1; } }
 @media(max-width:520px) { .market-filters,.market-filters-listings { grid-template-columns:1fr; }.market-panel { padding:18px 14px; }.market-listing-bottom { align-items:flex-start; flex-direction:column; } }
+
+
+/* Refined valuation intake panel */
+.cadastral-search { padding: clamp(18px, 3vw, 32px); }
+.tasacion-data-card { margin: 0 0 24px; padding: 22px 24px 20px; border: 1px solid #dce6e3; border-radius: 14px; background: linear-gradient(145deg,#fbfdfc 0%,#f4f8f6 100%); box-shadow: 0 8px 24px rgba(24,49,54,.045); }
+.tasacion-data-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; margin-bottom:20px; padding-bottom:16px; border-bottom:1px solid #e1e9e6; }
+.tasacion-data-heading .eyebrow { margin:0 0 6px; color:#147d78; font-size:9px; font-weight:800; letter-spacing:.14em; }
+.tasacion-data-heading h2 { margin:0 0 5px; color:var(--ink); font-family:var(--serif); font-size:23px; font-weight:400; }
+.tasacion-data-heading p:not(.eyebrow) { margin:0; color:var(--muted); font-size:12px; line-height:1.55; }
+.tasacion-data-tag { flex:0 0 auto; padding:7px 10px; border:1px solid #d3e4df; border-radius:999px; background:#fff; color:#356a61; font-size:10px; font-weight:700; }
+.tasacion-inputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 22px; margin:0; }
+.tasacion-inputs label { display:flex; flex-direction:column; gap:8px; min-width:0; margin:0; color:#344a48; font-size:11px; font-weight:750; line-height:1.4; }
+.tasacion-inputs input,.tasacion-inputs select { width:100%; min-width:0; min-height:44px; margin:0; padding:0 13px; border:1px solid #d5dfdc; border-radius:8px; background:#fff; color:#243b3a; font:inherit; font-size:13px; font-weight:500; line-height:1.3; box-shadow:0 1px 2px rgba(20,40,40,.035); transition:border-color .15s,box-shadow .15s; }
+.tasacion-inputs input:focus,.tasacion-inputs select:focus { outline:0; border-color:#328e83; box-shadow:0 0 0 3px rgba(50,142,131,.13); }
+.tasacion-inputs select { cursor:pointer; }
+.tasacion-inputs input:disabled,.tasacion-inputs select:disabled { background:#edf1ef; color:#7b8985; cursor:not-allowed; }
+@media(max-width:680px){.tasacion-data-card{padding:18px 15px}.tasacion-data-heading{flex-direction:column}.tasacion-data-tag{align-self:flex-start}.tasacion-inputs{grid-template-columns:1fr;gap:14px}}
+
+/* Article 49 rural valuation workspace */
+.rural-article49-panel{display:flex;flex-direction:column;gap:14px;border:1px solid #c8dcd9;background:linear-gradient(180deg,#fbfdfd,#fff)}
+.rural-article49-panel h3{margin:18px 0 2px;color:#176c68;font-size:15px}
+.rural-article49-panel .rural-profile-grid{margin-top:4px}
+.rural-article49-panel .table-scroll{max-width:100%;overflow:auto;border:1px solid #e0e7e8;border-radius:10px}
+.rural-article49-panel .data-table{min-width:880px}
+.rural-article49-panel input,.rural-article49-panel select{min-width:90px;max-width:100%;padding:8px 9px;border:1px solid #cbd6d8;border-radius:7px;background:#fff;font:inherit;font-size:12px}
+.rural-article49-panel td{vertical-align:middle;padding:7px 6px}
+.rural-article49-panel .notice{margin-top:12px}
+#article49-validation{padding:16px;border:1px solid #d5e0e1;border-radius:10px;background:#f6f9f9;line-height:1.55}
+#article49-validation h4{margin:12px 0 4px}#article49-validation ul{margin:4px 0;padding-left:22px}
+.rural-result-card{border:1px solid #9fc8c3!important;background:#f1f8f7!important}
+@media(max-width:680px){.rural-article49-panel{padding:14px}.rural-article49-panel .app-form-grid{grid-template-columns:1fr}.rural-article49-panel .data-table{min-width:780px}}
