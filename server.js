@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { fetchCadastralData, normaliseReference } from './cadastre.js';
 import { buildCadastralPdf } from './report.js';
 import { buildValuationPdf } from './valuation-engine/report.js';
+import { safeDownloadName } from './download-name.js';
 import { calculateValuation } from './valuation-engine/calculation.js';
 import { analyzeTerritorialContext } from './territorial.js';
 import { fetchSigpacAnalysis } from './sigpac.js';
@@ -428,7 +429,7 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
       if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
       const pdf = await buildCadastralPdf(analysis.rows[0]);
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${legacy.rows[0].file_name}"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(legacy.rows[0].file_name)}"`);
       res.setHeader('Content-Length', String(pdf.length));
       return res.send(pdf);
     }
@@ -441,7 +442,7 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
       if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
       const pdf = await buildCadastralPdf(analysis.rows[0]);
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${report.file_name}"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
       res.setHeader('Content-Length', String(pdf.length));
       return res.send(pdf);
     }
@@ -450,7 +451,7 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
     const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [valuation.id]);
     const pdf = await buildValuationPdf(valuation, comps.rows);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${report.file_name}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
     res.setHeader('Content-Length', String(pdf.length));
     return res.send(pdf);
   } catch (error) { next(error); }
@@ -508,7 +509,7 @@ app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, n
     );
     await audit(req, 'generate_pdf', 'cadastral_analysis', row.id, { reportId, fileName, byteLength: pdf.length });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
     res.setHeader('Content-Length', String(pdf.length));
     res.send(pdf);
   } catch (error) { next(error); }
@@ -733,7 +734,7 @@ app.get('/api/valuations/:id/report.pdf', requireAuth, async (req, res, next) =>
     );
     await audit(req, 'generate_pdf', 'valuation_case', row.id, { reportId, fileName, byteLength: pdf.length });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
     res.setHeader('Content-Length', String(pdf.length));
     res.send(pdf);
   } catch (error) { next(error); }

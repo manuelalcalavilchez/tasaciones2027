@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { safeDownloadName } from '../download-name.js';
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -50,4 +51,11 @@ test('document centre is reachable from all full workspace sidebars', async () =
     const html = await read(`frontend/app/${page}`);
     assert.match(html, /href="\/app\/informes\.html"/);
   }
+});
+
+test('download filenames are safe for HTTP headers', () => {
+  const name = safeDownloadName('../bad\r\n\"name.pdf');
+  assert.match(name, /^[a-zA-Z0-9._-]+\.pdf$/);
+  assert.equal(safeDownloadName(''), 'informe.pdf');
+  assert.equal(safeDownloadName('dossier-123'), 'dossier-123.pdf');
 });
