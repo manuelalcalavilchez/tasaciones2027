@@ -62,7 +62,7 @@ test('source reports expose license, attribution, coverage and dataset date', ()
 test('PDF parcel overlay fills polygon holes using the even-odd winding rule', () => {
   const calls = [];
   const doc = {
-    save() { return this; }, lineWidth() { return this; }, strokeColor() { return this; },
+    save() { return this; }, rect() { calls.push(['clipRect']); return this; }, clip() { calls.push(['clip']); return this; }, lineWidth() { return this; }, strokeColor() { return this; },
     fillColor() { return this; }, fillOpacity() { return this; },
     moveTo(x, y) { calls.push(['moveTo', x, y]); return this; },
     lineTo(x, y) { calls.push(['lineTo', x, y]); return this; },
@@ -78,7 +78,17 @@ test('PDF parcel overlay fills polygon holes using the even-odd winding rule', (
     ],
   };
   drawMapOverlay(doc, { bbox: [0, 0, 250000, 250000] }, geometry, [0, 0, 100, 100]);
+  assert.equal(calls.filter(call => call[0] === 'clip').length, 1);
   assert.equal(calls.filter(call => call[0] === 'moveTo').length, 2);
   assert.equal(calls.filter(call => call[0] === 'closePath').length, 2);
   assert.deepEqual(calls.filter(call => call[0] === 'fillAndStroke').map(call => call[1]), ['even-odd']);
+});
+
+test('PDF map legends explain parcel, SIGPAC and environmental overlays and footer stays inside page', () => {
+  assert.match(pdfSource, /function drawMapLegend/);
+  assert.match(pdfSource, /Límite catastral/);
+  assert.match(pdfSource, /Recintos SIGPAC/);
+  assert.match(pdfSource, /Sin intersección detectada/);
+  assert.match(pdfSource, /const y = 780/);
+  assert.match(pdfSource, /rect\(x, y, width, height\)\.clip\(\)/);
 });

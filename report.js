@@ -46,10 +46,12 @@ function table(doc, headers, rows, widths, options = {}) {
 }
 
 function drawFooter(doc, pageNumber) {
-  const y = 805;
+  // Keep footer inside the printable area. Drawing below the bottom margin
+  // makes PDFKit auto-insert pages while iterating the buffered page list.
+  const y = 780;
   doc.save().strokeColor(COLORS.line).lineWidth(0.6).moveTo(48, y - 12).lineTo(547, y - 12).stroke().restore();
-  doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7).text('DOSSIER DE ANÁLISIS TERRITORIAL · DATOS Y FUENTES IDENTIFICADOS', 48, y - 2, { width: 420 });
-  doc.text(String(pageNumber).padStart(2, '0'), 520, y - 2, { width: 27, align: 'right' });
+  doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7).text('DOSSIER DE ANÁLISIS TERRITORIAL · DATOS Y FUENTES IDENTIFICADOS', 48, y - 2, { width: 420, lineBreak: false });
+  doc.text(String(pageNumber).padStart(2, '0'), 520, y - 2, { width: 27, align: 'right', lineBreak: false });
 }
 
 export function drawMapOverlay(doc, map, geometry, box, style = {}) {
@@ -57,7 +59,7 @@ export function drawMapOverlay(doc, map, geometry, box, style = {}) {
   const [x, y, width, height] = box;
   const stroke = style.stroke || COLORS.teal;
   const fill = style.fill || stroke;
-  doc.save().lineWidth(style.lineWidth || 2).strokeColor(stroke).fillColor(fill).fillOpacity(style.fillOpacity ?? 0.18);
+  doc.save().rect(x, y, width, height).clip().lineWidth(style.lineWidth || 2).strokeColor(stroke).fillColor(fill).fillOpacity(style.fillOpacity ?? 0.18);
   const polygons = geometryPolygonRings(geometry);
   for (const polygon of polygons) {
     let hasValidRing = false;
@@ -76,6 +78,22 @@ export function drawMapOverlay(doc, map, geometry, box, style = {}) {
     if (hasValidRing) doc.fillAndStroke('even-odd');
   }
   doc.restore();
+}
+
+function drawMapLegend(doc, box, entries, explanation) {
+  let y = box.y + box.height + 16;
+  const x = box.x;
+  for (const entry of entries) {
+    doc.save().fillColor(entry.color).rect(x, y + 1, 9, 9).fill().restore();
+    doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(7.5).text(entry.label, x + 15, y, { width: 150, lineBreak: false });
+    doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7.5).text(entry.detail, x + 170, y, { width: 329 });
+    y += 14;
+  }
+  if (explanation) {
+    doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7.5).text(explanation, x, y + 2, { width: 499, lineGap: 2 });
+    y += 24;
+  }
+  doc.y = y + 5;
 }
 
 function drawMapFurniture(doc, map, box) {
@@ -256,7 +274,6 @@ export async function buildCadastralPdf(analysis) {
 
     // Dedicated page for the valuation purpose and document declarations.
     doc.addPage();
-    sectionTitle(doc, 'Finalidad y documentación de tasación', 'Datos declarados en la ficha previa; no sustituyen la comprobación de los documentos originales.');
     const assumptions = data.initialAssumptions || {};
     sectionTitle(doc, 'Finalidad y documentación de tasación', 'Datos declarados en la ficha previa; no sustituyen la comprobación de los documentos originales.');
     const purposeLabel = ({hipotecaria:'Garantía hipotecaria',eco805:'Otra finalidad incluida en Orden ECO/805/2003',otra:'Otra finalidad fuera de Orden ECO/805/2003'})[assumptions.finalidad] || assumptions.finalidad || 'No indicada';
@@ -283,8 +300,7 @@ export async function buildCadastralPdf(analysis) {
       doc.image(map.buffer, mapBox.x, mapBox.y, { width: mapBox.width, height: mapBox.height });
       if (analysis.geometry_geojson || data.geometry) drawMapOverlay(doc, map, analysis.geometry_geojson || data.geometry, [mapBox.x, mapBox.y, mapBox.width, mapBox.height]);
       drawMapFurniture(doc, map, mapBox);
-      doc.y = mapBox.y + mapBox.height + 12;
-      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7).text('Ortofotografía: PNOA Máxima Actualidad · IGN/CNIG. Contorno: cartografía catastral INSPIRE.', 48, doc.y, { width: 499 });
+      drawMapLegend(doc, mapBox, [{ color: COLORS.teal, label: 'Límite catastral', detail: 'Geometría INSPIRE consultada a la Dirección General del Catastro' }], 'Imagen aérea PNOA Máxima Actualidad (IGN/CNIG). El contorno identifica la parcela objeto del informe; no acredita por sí solo la titularidad ni la realidad física de los linderos.');
     } else {
       doc.roundedRect(mapBox.x, mapBox.y, mapBox.width, mapBox.height, 4).fill('#F1F4F4');
       doc.fillColor(COLORS.muted).font('Helvetica').fontSize(11).text('La imagen cartográfica no ha podido recuperarse durante la generación. La geometría catastral se conserva en el expediente.', mapBox.x + 30, mapBox.y + 145, { width: mapBox.width - 60, align: 'center' });
@@ -388,9 +404,7 @@ export async function buildCadastralPdf(analysis) {
       doc.image(locationMap.buffer, box.x, box.y, { width: box.width, height: box.height });
       drawMapOverlay(doc, locationMap, geometry, [box.x, box.y, box.width, box.height]);
       drawMapFurniture(doc, locationMap, box);
-      doc.y = box.y + box.height + 16;
-      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('Base cartográfica: Mapa Topográfico Nacional raster · IGN/CNIG. Contorno: geometría catastral INSPIRE. Escala gráfica calculada a partir de la extensión WMS.', 48, doc.y, { width: 499, lineGap: 2 });
-      doc.moveDown(.4).fillColor(COLORS.amber).font('Helvetica').fontSize(7.5).text('Plano de situación generado como apoyo de identificación. La escala gráfica corresponde a la imagen incluida y no sustituye un levantamiento topográfico ni un plano acotado de arquitectura.', { width: 499, lineGap: 2 });
+      drawMapLegend(doc, box, [{ color: COLORS.teal, label: 'Parcela analizada', detail: 'Perímetro catastral superpuesto sobre cartografía topográfica IGN' }], 'La base topográfica ayuda a localizar caminos, edificaciones y entorno. Es un plano de situación, no un levantamiento topográfico ni un plano acotado.');
     }
 
     // Cadastral WMS map as a graphical annex; it is not a cadastral certification.
@@ -401,9 +415,7 @@ export async function buildCadastralPdf(analysis) {
       doc.image(cadastralMap.buffer, box.x, box.y, { width: box.width, height: box.height });
       drawMapOverlay(doc, cadastralMap, geometry, [box.x, box.y, box.width, box.height]);
       drawMapFurniture(doc, cadastralMap, box);
-      doc.y = box.y + box.height + 16;
-      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('Fuente: Dirección General del Catastro · servicio WMS de cartografía catastral. Fecha de consulta: ' + new Date().toLocaleString('es-ES', { timeZone: 'Europe/Madrid' }) + '.', 48, doc.y, { width: 499 });
-      doc.moveDown(.4).fillColor(COLORS.amber).font('Helvetica').fontSize(7.5).text('La imagen WMS es una representación cartográfica de consulta. No equivale a una certificación catastral ni sustituye la descarga del documento gráfico oficial desde la Sede Electrónica del Catastro. Debe comprobarse que la cartografía representa la realidad material del inmueble.', { width: 499, lineGap: 2 });
+      drawMapLegend(doc, box, [{ color: COLORS.teal, label: 'Parcela consultada', detail: 'Polígono resaltado; las líneas finas representan límites y referencias catastrales' }], 'Fuente: WMS de la Dirección General del Catastro. Representación de consulta; no es una certificación catastral ni sustituye el documento descriptivo y gráfico oficial.');
     }
 
     // Cartographic annexes: include additional available SIGPAC and environmental overlays.
@@ -415,27 +427,26 @@ export async function buildCadastralPdf(analysis) {
       doc.image(map.buffer, box.x, box.y, { width: box.width, height: box.height });
       if (geometry) drawMapOverlay(doc, map, geometry, [box.x, box.y, box.width, box.height], { stroke: '#172A35', fill: '#172A35', fillOpacity: 0.04, lineWidth: 2.5 });
       for (const item of sigpacMapItems) drawMapOverlay(doc, map, item.geometry, [box.x, box.y, box.width, box.height], { stroke: '#D97706', fill: '#F59E0B', fillOpacity: 0.22, lineWidth: 1.5 });
-      doc.y = box.y + box.height + 16;
-      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(8).text(`Se representan ${sigpacMapItems.length} recintos con geometría disponible. Límite catastral en oscuro; recintos SIGPAC en ámbar.`, 48, doc.y, { width: 499 });
-      doc.moveDown(.5).fillColor(COLORS.amber).font('Helvetica').fontSize(7.5).text('Este plano es una composición cartográfica de consulta. No sustituye la salida gráfica oficial del FEGA ni acredita por sí solo el uso efectivo o los derechos de explotación.', { width: 499, lineGap: 2 });
+      drawMapLegend(doc, box, [{ color: '#172A35', label: 'Parcela catastral', detail: 'Contorno oscuro: perímetro de la referencia catastral analizada' }, { color: '#D97706', label: 'Recintos SIGPAC', detail: `Naranja: ${sigpacMapItems.length} geometrías SIGPAC que intersectan la finca` }], 'Los recintos SIGPAC pueden dividir una parcela catastral y no tienen por qué coincidir con ella. La geometría no acredita cultivo realmente implantado, derechos de explotación ni titularidad; consulte las fichas oficiales de cada recinto.');
     }
     const affectedGeometryItems = list(territorial.protectedAreas?.intersections).filter(item => (item.geometry || item.intersectionGeometry) && ['Polygon','MultiPolygon'].includes((item.geometry || item.intersectionGeometry).type));
-    if (map && affectedGeometryItems.length) {
+    if (map && (affectedGeometryItems.length || list(territorial.protectedAreas?.layers).length)) {
       doc.addPage();
       sectionTitle(doc, 'Plano de afecciones territoriales', 'Intersecciones espaciales disponibles sobre ortofoto; solo se dibujan las geometrías efectivamente devueltas por las fuentes.');
       const box = { x: 48, y: doc.y, width: 499, height: 390 };
       doc.image(map.buffer, box.x, box.y, { width: box.width, height: box.height });
       if (geometry) drawMapOverlay(doc, map, geometry, [box.x, box.y, box.width, box.height], { stroke: '#172A35', fill: '#172A35', fillOpacity: 0.04, lineWidth: 2.5 });
       for (const item of affectedGeometryItems) drawMapOverlay(doc, map, item.geometry || item.intersectionGeometry, [box.x, box.y, box.width, box.height], { stroke: '#B42318', fill: '#F04438', fillOpacity: 0.3, lineWidth: 1.5 });
-      doc.y = box.y + box.height + 16;
-      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(8).text(`Se representan ${affectedGeometryItems.length} geometrías de intersección disponibles.`, 48, doc.y, { width: 499 });
-      doc.moveDown(.5).fillColor(COLORS.amber).font('Helvetica').fontSize(7.5).text('Las capas consultadas y sus limitaciones se detallan en el apartado de afecciones. Este plano no constituye un certificado sectorial ni una resolución administrativa.', { width: 499, lineGap: 2 });
+      const envLegend = [{ color: '#172A35', label: 'Parcela analizada', detail: 'Límite catastral de referencia' }];
+      if (affectedGeometryItems.length) envLegend.push({ color: '#B42318', label: 'Afección detectada', detail: `${affectedGeometryItems.length} geometrías de intersección devueltas por las capas consultadas` });
+      else envLegend.push({ color: '#63727B', label: 'Sin intersección detectada', detail: 'No se recibió ninguna geometría intersectada en las capas consultadas' });
+      drawMapLegend(doc, box, envLegend, 'La imagen sirve para localizar la parcela durante el contraste ambiental. La ausencia de polígonos resaltados no certifica que no existan afecciones; deben revisarse las capas, sus coberturas y los informes sectoriales aplicables.');
     }
 
     // Final annex: links to the original publishers and immutable, hash-identified extracts.
     doc.addPage();
     sectionTitle(doc, 'Documentación original y anexos de fuente', 'Enlaces oficiales y archivos complementarios conservados para esta finca. La naturaleza de cada elemento se identifica expresamente.');
-    const sourceDocuments = list(data.sourceDocuments);
+    const sourceDocuments = [...new Map(list(data.sourceDocuments).map(item => [item.sha256 || item.fileName || item.title, item])).values()];
     if (sourceDocuments.length) {
       for (const item of sourceDocuments) {
         doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text(item.title || item.fileName || 'Documento de fuente', 48, doc.y, { width: 499 });

@@ -17,7 +17,7 @@ import { fetchSigpacAnalysis } from './sigpac.js';
 import { mergePolygonGeometries } from './lots.js';
 import { collectLotSourceRecords, publicAnalysisData } from './source-metadata.js';
 import { normalizeTasacionInputs, validatePreTasacion } from './pre-tasar.js';
-import { OFFICIAL_SOURCE_RESOURCES, persistSigpacExtractDocument, persistOfficialSigpacMunicipalityOriginal, restoreMissingDerivedSourceDocument, resolveSourceDocumentPath } from './source-documents.js';
+import { OFFICIAL_SOURCE_RESOURCES, buildSigpacGraphicalPdfUrl, persistSigpacExtractDocument, persistOfficialSigpacMunicipalityOriginal, persistOfficialCadastralGml, restoreMissingDerivedSourceDocument, resolveSourceDocumentPath } from './source-documents.js';
 
 const { Pool } = pg;
 const app = express();
@@ -515,7 +515,8 @@ app.get('/api/source-documents', requireAuth, async (req, res, next) => {
              sd.license, sd.attribution, sd.created_at AS "createdAt",
              ca.reference_catastral AS "referenceCatastral",
              ca.parcel_reference AS "parcelReference",
-             ca.data->'cadastralUnits'->0->>'municipality' AS municipality
+             ca.data->'cadastralUnits'->0->>'municipality' AS municipality,
+             ca.data->'sigpac'->'recintos' AS "sigpacRecintos"
       FROM source_documents sd
       JOIN cadastral_analyses ca ON ca.id = sd.analysis_id
       ${isAdmin ? '' : 'WHERE sd.created_by = $1 AND ca.created_by = $1'}
@@ -523,6 +524,8 @@ app.get('/api/source-documents', requireAuth, async (req, res, next) => {
       LIMIT 500
     `, isAdmin ? [] : [req.session.user.id]);
     for (const item of result.rows) {
+      item.sigpacOfficialPdfs = (Array.isArray(item.sigpacRecintos) ? item.sigpacRecintos : []).map(recinto => ({ reference: recinto.sigpacReference || recinto.reference || '', url: buildSigpacGraphicalPdfUrl(recinto.sigpacReference || recinto.reference) })).filter(item => item.url);
+      delete item.sigpacRecintos;
       const storedResult = await pool.query('SELECT * FROM source_documents WHERE id = $1', [item.id]);
       const stored = storedResult.rows[0];
       const storedPath = stored ? resolveSourceDocumentPath(SOURCE_DOCUMENTS_DIR, stored.storage_key) : null;
@@ -564,6 +567,23 @@ app.post('/api/cadastre/analyses/:id/source-documents/sigpac', requireAuth, asyn
     await audit(req, 'create_source_document', 'cadastral_analysis', row.id, { documentId: document.id, sha256: document.sha256, documentKind: document.documentKind });
     res.status(201).json(document);
   } catch (error) { next(error); }
+});
+
+
+app.post('/api/cadastre/analyses/:id/source-documents/catastro-gml', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const result = await pool.query(isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2', isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado o sin permisos.' });
+    const row = result.rows[0];
+    if (!isAgrarianAnalysisData(row.data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    const document = await persistOfficialCadastralGml({ analysis: row, userId: req.session.user.id, pool, storageDir: SOURCE_DOCUMENTS_DIR });
+    await audit(req, 'preserve_official_source_document', 'cadastral_analysis', row.id, { documentId: document.id, sha256: document.sha256, fileName: document.fileName });
+    res.status(201).json(document);
+  } catch (error) {
+    const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 600 ? error.status : 502;
+    res.status(status).json({ detail: error.message || 'No se pudo descargar el GML oficial de Catastro.' });
+  }
 });
 
 app.post('/api/cadastre/analyses/:id/source-documents/sigpac-original', requireAuth, async (req, res, next) => {
@@ -718,7 +738,9 @@ app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
 
 app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, next) => {
   try {
-    const isAdmin = req.session.user.role === 'admin';
+    // Guest analyses are created with created_by = NULL; allow the public
+    // workspace to retrieve its analysis PDF just like other analysis routes.
+    const isAdmin = req.session.user.role === 'admin' || req.session.user.role === 'guest';
     const query = isAdmin
       ? 'SELECT * FROM cadastral_analyses WHERE id = $1'
       : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
