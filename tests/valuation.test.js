@@ -46,7 +46,7 @@ test('agrarian income capitalizes only verified crop budgets with declared produ
   assert.equal(result.agrarianIncome.fixedCostsEur, 3100);
   assert.equal(result.agrarianIncome.netAnnualIncomeEur, 10200);
   assert.equal(result.agrarianIncome.indicatedValueEur, 204000);
-  assert.equal(result.rulesVersion, '1.2.0');
+  assert.equal(result.rulesVersion, '2.0.0');
 });
 
 test('agrarian income reports net annual income but does not capitalize without a declared rate', () => {
