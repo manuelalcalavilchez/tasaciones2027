@@ -199,5 +199,3 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
 }
 
 export const sigpacInternals = { sigpacKey, normalizeRecinto, normalizeCrop };
-
-[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
