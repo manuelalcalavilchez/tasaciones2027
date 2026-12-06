@@ -22,6 +22,7 @@ const { Pool } = pg;
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
 const SOURCE_DOCUMENTS_DIR = process.env.SOURCE_DOCUMENTS_DIR || '/app/data/source-documents';
+const MIGRATION_ADVISORY_LOCK = 2026120601;
 
 function readSecret(fileEnv, fallbackEnv) {
   const file = process.env[fileEnv];
@@ -85,48 +86,68 @@ async function audit(req, action, entityType, entityId = null, details = {}) {
 async function migrate() {
   await fs.promises.mkdir(SOURCE_DOCUMENTS_DIR, { recursive: true });
   await fs.promises.access(SOURCE_DOCUMENTS_DIR, fs.constants.W_OK);
-  const schema = fs.readFileSync('/app/schema.sql', 'utf8');
-  await pool.query(schema);
 
-  const adminPassword = readSecret('INITIAL_ADMIN_PASSWORD_FILE', 'INITIAL_ADMIN_PASSWORD');
-  const adminUsername = process.env.INITIAL_ADMIN_USER || 'admin';
-  const existingUser = await pool.query('SELECT id FROM app_users WHERE username = $1', [adminUsername]);
-  if (existingUser.rowCount === 0) {
-    if (!adminPassword || adminPassword.length < 14) {
-      throw new Error('Para crear el primer administrador, INITIAL_ADMIN_PASSWORD debe tener al menos 14 caracteres');
-    }
-    const hash = await bcrypt.hash(adminPassword, 12);
-    await pool.query(
-      'INSERT INTO app_users (username, password_hash, role) VALUES ($1, $2, $3)',
-      [adminUsername, hash, 'admin'],
-    );
-    console.log('Administrador inicial creado.');
-  } else {
-    console.log('Administrador existente verificado; no se modifica ninguna cuenta.');
-  }
+  // A start-first Swarm deployment can briefly run two API tasks. Serialize the
+  // idempotent DDL/seed phase so concurrent instances cannot deadlock in pg_type.
+  const migrationClient = await pool.connect();
+  let lockAcquired = false;
+  try {
+    await migrationClient.query('SELECT pg_advisory_lock($1::bigint)', [MIGRATION_ADVISORY_LOCK]);
+    lockAcquired = true;
 
-  const config = {
-    appName: 'Análisis territorial',
-    subTitle: 'ANÁLISIS TERRITORIAL Y VALORACIÓN',
-    defaultMunicipality: 'Almería',
-    defaultTaxRate: 21,
-    texts: [],
-  };
-  await pool.query(
-    'INSERT INTO app_config (id, data) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING',
-    [JSON.stringify(config)],
-  );
+    const schema = fs.readFileSync('/app/schema.sql', 'utf8');
+    await migrationClient.query(schema);
 
-  const count = await pool.query('SELECT COUNT(*)::int AS count FROM appraisals');
-  if (count.rows[0].count === 0 && fs.existsSync('/app/seed-appraisals.json')) {
-    const records = JSON.parse(fs.readFileSync('/app/seed-appraisals.json', 'utf8'));
-    for (const item of records) {
-      await pool.query(
-        'INSERT INTO appraisals (id, expediente, data) VALUES ($1, $2, $3::jsonb) ON CONFLICT (id) DO NOTHING',
-        [item.id, item.expediente, JSON.stringify(item)],
+    const adminPassword = readSecret('INITIAL_ADMIN_PASSWORD_FILE', 'INITIAL_ADMIN_PASSWORD');
+    const adminUsername = process.env.INITIAL_ADMIN_USER || 'admin';
+    const existingUser = await migrationClient.query('SELECT id FROM app_users WHERE username = $1', [adminUsername]);
+    if (existingUser.rowCount === 0) {
+      if (!adminPassword || adminPassword.length < 14) {
+        throw new Error('Para crear el primer administrador, INITIAL_ADMIN_PASSWORD debe tener al menos 14 caracteres');
+      }
+      const hash = await bcrypt.hash(adminPassword, 12);
+      await migrationClient.query(
+        'INSERT INTO app_users (username, password_hash, role) VALUES ($1, $2, $3)',
+        [adminUsername, hash, 'admin'],
       );
+      console.log('Administrador inicial creado.');
+    } else {
+      console.log('Administrador existente verificado; no se modifica ninguna cuenta.');
     }
-    console.log('Expedientes iniciales importados: ' + records.length);
+
+    const config = {
+      appName: 'Análisis territorial',
+      subTitle: 'ANÁLISIS TERRITORIAL Y VALORACIÓN',
+      defaultMunicipality: 'Almería',
+      defaultTaxRate: 21,
+      texts: [],
+    };
+    await migrationClient.query(
+      'INSERT INTO app_config (id, data) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING',
+      [JSON.stringify(config)],
+    );
+
+    const count = await migrationClient.query('SELECT COUNT(*)::int AS count FROM appraisals');
+    if (count.rows[0].count === 0 && fs.existsSync('/app/seed-appraisals.json')) {
+      const records = JSON.parse(fs.readFileSync('/app/seed-appraisals.json', 'utf8'));
+      for (const item of records) {
+        await migrationClient.query(
+          'INSERT INTO appraisals (id, expediente, data) VALUES ($1, $2, $3::jsonb) ON CONFLICT (id) DO NOTHING',
+          [item.id, item.expediente, JSON.stringify(item)],
+        );
+      }
+      console.log('Expedientes iniciales importados: ' + records.length);
+    }
+  } finally {
+    if (lockAcquired) {
+      try {
+        await migrationClient.query('SELECT pg_advisory_unlock($1::bigint)', [MIGRATION_ADVISORY_LOCK]);
+      } catch (error) {
+        migrationClient.release(true);
+        throw error;
+      }
+    }
+    migrationClient.release();
   }
 }
 
