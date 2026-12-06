@@ -9,7 +9,7 @@ Convertir una referencia catastral en un expediente territorial estructurado y v
 - **Web:** Nginx + HTML/CSS/JavaScript. La experiencia principal es el análisis por referencia catastral.
 - **API:** Node.js 22 + Express. Gestiona sesión, orquesta consultas externas, persiste resultados y entrega PDF.
 - **Datos:** PostgreSQL 18. Los análisis se almacenan en `cadastral_analyses`; geometría en GeoJSON JSONB y procedencia en `source_metadata`.
-- **Cartografía:** visor Leaflet con PNOA actual e histórico, IGN raster, IGN Base, Esri, OpenStreetMap, Catastro WMS, SIU nacional y planeamiento GVA/Murcia según la provincia obtenida de Catastro. Las coordenadas se normalizan a EPSG:4326 para GeoJSON y se proyectan a EPSG:3857 para WMS.
+- **Cartografía:** visor Leaflet agrario con PNOA actual e histórico, IGN raster, IGN Base, Esri, OpenStreetMap, Catastro WMS, SIGPAC y capas territoriales de agua, espacios protegidos, vías pecuarias, incendios y erosión. Las coordenadas se normalizan a EPSG:4326 para GeoJSON y se proyectan a EPSG:3857 para WMS.
 - **Exportación geográfica:** geometría parcelaria a GeoJSON y KML desde el visor.
 - **Motor económico futuro:** módulos desacoplados de comparación, rentas, coste, ajustes y conciliación.
 
@@ -20,13 +20,13 @@ Convertir una referencia catastral en un expediente territorial estructurado y v
 3. Consulta de parcela mediante INSPIRE WFS `GetParcel`.
 4. Normalización de bienes asociados, localización, finca, construcciones y subparcelas.
 5. Persistencia del resultado, GeoJSON y fuentes en PostgreSQL.
-6. Recuperación de PNOA actual e imagen de contexto urbanístico nacional o regional.
+6. Recuperación de PNOA actual e imagen de contexto de la finca rústica.
 7. Visor multicapa con vuelos PNOA históricos y exportación KML/GeoJSON.
 8. Consulta y persistencia de capas territoriales y agrícolas.
 
 ## Compatibilidad y evolución
 
-La base PostgreSQL actual no tiene extensión PostGIS instalada. Por ello, esta fase guarda GeoJSON sin cambiar el motor ni los volúmenes existentes. La incorporación de PostGIS requerirá un plan de migración independiente y probado. El inventario heredado incluye orquestador catastral, geovisores, CAD, urbanismo, clima y herramientas documentales. Se integran por fases tras validar utilidad, cobertura, licencia y estabilidad. Las capas Red Natura, montes y vías pecuarias siguen pendientes: los endpoints auditados no devolvieron XML WMS válido en la última comprobación.
+La base PostgreSQL actual no tiene extensión PostGIS instalada. Por ello, esta fase guarda GeoJSON sin cambiar el motor ni los volúmenes existentes. La incorporación de PostGIS requerirá un plan de migración independiente y probado. El inventario heredado incluye orquestador catastral, geovisores, CAD, clima y herramientas documentales; las capacidades de urbanismo quedan fuera del producto. Se integran por fases tras validar utilidad, cobertura, licencia y estabilidad. Las capas Red Natura, montes y vías pecuarias siguen pendientes: los endpoints auditados no devolvieron XML WMS válido en la última comprobación.
 
 ## Seguridad
 

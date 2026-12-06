@@ -245,7 +245,7 @@ footer small { margin-left:12px; color:#97a199; }
 .table-scroll{max-width:100%;overflow-x:auto}.data-table{width:100%;min-width:780px;border-collapse:collapse;font-size:.88rem}.data-table th,.data-table td{padding:10px 12px;border-bottom:1px solid var(--border,#d9dee7);text-align:left;vertical-align:top}.data-table th{background:var(--surface-muted,#f6f7f9);font-weight:650}
 
 
-/* Rural/urban valuation intake and pre-valuation document gate. */
+/* Agrarian valuation intake and pre-valuation document gate. */
 .tasacion-inputs { margin-bottom: 18px; }
 .pre-tasar-blocked-notice { margin: 0 0 18px; padding: 14px 16px; color: #991b1b; background: #fee2e2; border-left: 4px solid #b00; border-radius: 2px; }
 .pre-tasar-blocked-notice strong { display: block; margin-bottom: 6px; }

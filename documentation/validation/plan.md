@@ -6,7 +6,7 @@
 - `Consulta_DNPRC`: respuesta JSON válida, inmueble y localización GODELLETA (VALENCIA), superficie de finca 839 m² y tres unidades constructivas.
 - INSPIRE WFS `GetParcel`: geometría MultiPolygon recuperada y transformada a GeoJSON EPSG:4326.
 - PNOA WMS: imagen PNG recuperada para la extensión de la parcela.
-- WMS GetMap validados: Catastro, IGN raster, SIU nacional, planeamiento GVA y capas IDERM de Murcia.
+- WMS GetMap validados: Catastro e IGN raster; capas agrícolas y territoriales se validan por separado según cobertura.
 - PNOA histórico: capas 2024, 2021, SIGPAC, OLISTAT y vuelos históricos respondieron; algunas capas devuelven imagen vacía fuera de su cobertura.
 - Visor Leaflet: controles de capas, selección histórica, contorno parcelario y exportación KML/GeoJSON.
 - Validación sintáctica Node.js de `server.js`, `cadastre.js` y `report.js`.
@@ -14,7 +14,7 @@
 
 ## Validación pendiente antes de uso profesional
 
-- Referencias rústicas, urbanas, 14/18/20 caracteres y referencias con varios inmuebles.
+- Referencias rústicas de 14/18/20 caracteres, inmuebles vinculados a fincas agrícolas y referencias con varios bienes; rechazar solicitudes explícitas de tasación urbana.
 - Casos sin geometría, sin ortofoto, servicio Catastro temporalmente caído y respuestas de error.
 - Polígonos con huecos, multipolígonos y CRS distintos.
 - Comparación de superficies y atributos con documentos catastrales vigentes.

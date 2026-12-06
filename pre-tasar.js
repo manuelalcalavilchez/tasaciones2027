@@ -1,15 +1,16 @@
-const VALID_TYPES = new Set(['rural', 'urbano']);
 const VALID_PURPOSES = new Set(['hipotecaria', 'eco805', 'otra']);
 const VALID_CONSTRUCTION_STATES = new Set(['terminado', 'en_construccion', 'sin_edificacion', 'desconocido']);
 const VALID_CEE_STATES = new Set(['registrado', 'solicitud', 'no_aportado', 'no_aplica']);
 
 export function normalizeTasacionInputs(body = {}) {
-  const tipo = String(body.tipo_tasacion || 'rural').trim().toLowerCase();
-  if (!VALID_TYPES.has(tipo)) {
-    const error = new Error('El tipo de tasación debe ser rural o urbano.');
+  // La plataforma admite exclusivamente tasaciones agrarias/rústicas.
+  const requestedType = String(body.tipo_tasacion || 'rural').trim().toLowerCase();
+  if (requestedType !== 'rural') {
+    const error = new Error('Esta plataforma solo admite tasaciones agrarias y de fincas rústicas.');
     error.status = 422;
     throw error;
   }
+  const tipo = 'rural';
   const source = body.initialAssumptions && typeof body.initialAssumptions === 'object' && !Array.isArray(body.initialAssumptions)
     ? body.initialAssumptions : {};
   const finalidad = String(source.finalidad || 'hipotecaria').trim().toLowerCase();
@@ -34,9 +35,7 @@ export function normalizeTasacionInputs(body = {}) {
 }
 
 export function validatePreTasacion(data = {}) {
-  const inferredType = data.cadastralUnits?.[0]?.propertyType === 'UR' ? 'urbano' : 'rural';
-  const tipo = VALID_TYPES.has(String(data.tipo_tasacion || '').toLowerCase())
-    ? String(data.tipo_tasacion).toLowerCase() : inferredType;
+  const tipo = 'rural';
   const assumptions = data.initialAssumptions && typeof data.initialAssumptions === 'object'
     ? data.initialAssumptions : {};
   const finalidad = VALID_PURPOSES.has(assumptions.finalidad) ? assumptions.finalidad : 'hipotecaria';
@@ -51,29 +50,12 @@ export function validatePreTasacion(data = {}) {
   const blocked = [];
   const constructions = Array.isArray(data.constructions) ? data.constructions : [];
   const units = Array.isArray(data.cadastralUnits) ? data.cadastralUnits : [];
-  const property = data.property || {};
   const hasCadastralBuildings = constructions.length > 0 || units.some(unit => Number(unit.yearBuilt) > 0);
 
-  if (tipo === 'rural') {
-    if (!data.sigpac || data.sigpac.status !== 'ok' || !Number(data.sigpac.recintosCount || 0)) {
-      warnings.push('No consta un cruce SIGPAC completo. Comprueba recintos, usos y aprovechamientos antes de valorar la finca.');
+  if (!data.sigpac || data.sigpac.status !== 'ok' || !Number(data.sigpac.recintosCount || 0)) {
+    warnings.push('No consta un cruce SIGPAC completo. Comprueba recintos, usos y aprovechamientos antes de valorar la finca.');
     }
-    warnings.push('No hay una fuente de calidad/disponibilidad de agua registrada en este análisis; incorpora evidencia específica si afecta al valor.');
-  } else {
-    const builtArea = constructions.reduce((sum, item) => sum + (Number(item.surfaceM2) || 0), 0);
-    if (hasCadastralBuildings && builtArea <= 0) {
-      warnings.push('Catastro identifica edificación, pero no consta una superficie construida utilizable.');
-    }
-    if (!hasCadastralBuildings && estadoConstruccion !== 'sin_edificacion') {
-      warnings.push('No constan construcciones en los datos catastrales; confirma si se valora un solar o un inmueble edificado.');
-    }
-    if (!hasCadastralBuildings && property.landSurfaceM2 == null && property.solarSurfaceM2 == null) {
-      warnings.push('No consta una superficie de suelo suficientemente identificada.');
-    }
-    if (hasCadastralBuildings && !units.some(unit => Number(unit.yearBuilt) > 0)) {
-      warnings.push('No consta año de construcción en los datos catastrales disponibles.');
-    }
-  }
+  warnings.push('No hay una fuente de calidad/disponibilidad de agua registrada en este análisis; incorpora evidencia específica si afecta al valor.');
   const buildingExpected = hasCadastralBuildings
     || estadoConstruccion === 'terminado' || estadoConstruccion === 'en_construccion';
   const ceeRequired = ['hipotecaria', 'eco805'].includes(finalidad) && buildingExpected;

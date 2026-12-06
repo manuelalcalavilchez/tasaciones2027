@@ -345,8 +345,7 @@ app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
         try {
           const normalized = normaliseReference(reference);
           const cadastralData = await fetchCadastralData(normalized);
-          const propertyType = String(cadastralData.cadastralUnits?.[0]?.propertyType || '').toUpperCase();
-          const tipo_tasacion = propertyType === 'UR' ? 'urbano' : 'rural';
+          const tipo_tasacion = 'rural';
           const hasBuildings = (cadastralData.constructions || []).length > 0
             || (cadastralData.cadastralUnits || []).some(unit => Number(unit.yearBuilt) > 0);
           const data = {

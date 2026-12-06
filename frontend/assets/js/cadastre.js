@@ -144,14 +144,7 @@ document.addEventListener('DOMContentLoaded', () => {
       'Recintos SIGPAC · FEGA': L.tileLayer.wms('https://sigpac-hubcloud.es/wms', { layers: 'AU.Sigpac:recinto', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© FEGA · SIGPAC · <a href="https://creativecommons.org/licenses/by/4.0/deed.es" target="_blank" rel="noopener">CC BY 4.0</a>' }),
       'Cultivo declarado SIGPAC · FEGA': L.tileLayer.wms('https://sigpac-hubcloud.es/wms', { layers: 'AU.Sigpac:cultivo_declarado', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© FEGA · SIGPAC · <a href="https://creativecommons.org/licenses/by/4.0/deed.es" target="_blank" rel="noopener">CC BY 4.0</a>' }),
       'Cartografía catastral': L.tileLayer.wms('https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx', { layers: 'Catastro', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.9, attribution: '© Dirección General del Catastro · <a href="https://www.sedecatastro.gob.es/Accesos/SECAccDescargaDatos.aspx" target="_blank" rel="noopener">condiciones de uso</a>' }),
-      'Sistema de Información Urbana': L.tileLayer.wms('https://mapas.fomento.gob.es/arcgis/services/SIU/Servicios_OGC/MapServer/WMSServer', { layers: 'OGC_Clases_Suelo', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© Sistema de Información Urbana · licencia de capa no indicada' }),
     };
-    const normalizedProvince = String(province || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const provinceNames = normalizedProvince.split(/[\/,]/).map((part) => part.trim());
-    if (provinceNames.some((part) => ['alicante', 'alacant', 'castellon', 'castello', 'valencia'].includes(part))) {
-      overlays['GVA · Clasificación'] = L.tileLayer.wms('https://terramapas.icv.gva.es/0702_Planeamiento', { layers: 'Planeamiento.Clasificacion', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© Institut Cartogràfic Valencià · licencia de capa no indicada' });
-      overlays['GVA · Zonificación'] = L.tileLayer.wms('https://terramapas.icv.gva.es/0702_Planeamiento', { layers: 'Planeamiento.Zonificacion', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© Institut Cartogràfic Valencià · licencia de capa no indicada' });
-    }
     pnoa.addTo(mapInstance);
     L.control.layers(baseLayers, overlays, { collapsed: true, position: 'topright' }).addTo(mapInstance);
     L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(mapInstance);
@@ -162,8 +155,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }).addTo(mapInstance);
     if (parcelLayer.getBounds().isValid()) mapInstance.fitBounds(parcelLayer.getBounds(), { padding: [45, 45], maxZoom: 19 });
     const coordinateLabel = document.querySelector('#map-coordinates');
-    mapInstance.on('mousemove', (event) => { coordinateLabel.textContent = `Lat ${event.latlng.lat.toFixed(6)} · Lon ${event.latlng.lng.toFixed(6)} · Capas de Catastro, IGN/CNIG y planeamiento territorial`; });
-    mapInstance.on('mouseout', () => { coordinateLabel.textContent = 'Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. La disponibilidad varía según cobertura.'; });
+    mapInstance.on('mousemove', (event) => { coordinateLabel.textContent = `Lat ${event.latlng.lat.toFixed(6)} · Lon ${event.latlng.lng.toFixed(6)} · Capas de Catastro, IGN/CNIG, SIGPAC y medio rural`; });
+    mapInstance.on('mouseout', () => { coordinateLabel.textContent = 'Capas cartográficas de Catastro, IGN/CNIG, SIGPAC y medio rural. La disponibilidad varía según cobertura.'; });
     window.setTimeout(() => mapInstance?.invalidateSize(), 120);
   }
 
@@ -334,7 +327,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function renderTasacionAssumptionsSummary() {
-    const tipo = document.querySelector('#tasacion-tipo').value;
+    const tipo = 'rural';
     const finalidad = document.querySelector('#tasacion-finalidad').selectedOptions[0]?.textContent || 'No indicada';
     const estado = document.querySelector('#tasacion-estado-construccion').selectedOptions[0]?.textContent || 'No indicado';
     const cee = document.querySelector('#tasacion-cee').selectedOptions[0]?.textContent || 'No indicado';
@@ -343,7 +336,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const calificacionEmisiones = document.querySelector('#tasacion-cee-calificacion-emisiones').value;
     const ceeDetails = [cee, fecha ? `registro ${fecha}` : null, calificacionEnergia ? `consumo ${calificacionEnergia}` : null, calificacionEmisiones ? `emisiones ${calificacionEmisiones}` : null].filter(Boolean).join(' · ');
     document.querySelector('#tasacion-assumptions-summary').textContent = [
-      `Tipo: ${tipo === 'urbano' ? 'Urbano' : 'Rural'}`,
+      'Tipo: Agrario',
       `Finalidad: ${finalidad}`,
       `Edificación: ${estado}`,
       `CEE (declaración pendiente de revisión documental): ${ceeDetails}`,
@@ -360,7 +353,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const units = Array.isArray(data.cadastralUnits) ? data.cadastralUnits : [];
     const hasBuildings = (data.constructions || []).length > 0 || units.some(unit => Number(unit.yearBuilt) > 0);
     const initialAssumptions = data.initialAssumptions || {};
-    document.querySelector('#tasacion-tipo').value = data.tipo_tasacion || (units[0]?.propertyType === 'UR' ? 'urbano' : 'rural');
     document.querySelector('#tasacion-finalidad').value = initialAssumptions.finalidad || 'hipotecaria';
     document.querySelector('#tasacion-estado-construccion').value = initialAssumptions.estadoConstruccion || (hasBuildings ? 'desconocido' : 'sin_edificacion');
     document.querySelector('#tasacion-cee').value = initialAssumptions.estadoCee || 'no_aportado';
@@ -386,7 +378,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#result-buildings').textContent = constructions.length;
     document.querySelector('#result-subparcels').textContent = subparcels.length;
     const details = [
-      ['Naturaleza', primary.propertyType === 'UR' ? 'Urbana' : primary.propertyType === 'RU' ? 'Rústica' : primary.propertyType],
+      ['Naturaleza catastral', primary.propertyType === 'RU' ? 'Rústica' : primary.propertyType || 'No indicada'],
       ['Uso principal', primary.use], ['Superficie finca / solar', property.landSurfaceM2 ?? property.solarSurfaceM2 ? `${number(property.landSurfaceM2 ?? property.solarSurfaceM2)} m²` : null],
       ['Año de construcción', primary.yearBuilt], ['Código postal', primary.postalCode], ['Paraje', primary.paraje],
       ['Polígono / parcela', [primary.polygon, primary.parcel].filter(Boolean).join(' / ')],
@@ -442,7 +434,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const position = group.findIndex(item => item.id === row.id);
         const isRepeat = position > 0;
         const stamp = new Date(row.createdAt).toLocaleString('es-ES');
-        return `<tr class="${isRepeat ? 'analysis-repeat-row' : 'analysis-group-row'}"><td><input type="checkbox" aria-label="Seleccionar análisis ${esc(row.referenceCatastral)}" data-select-analysis="${esc(row.id)}" ${selectedAnalysisIds.has(row.id) ? 'checked' : ''}></td><td><strong>${isRepeat ? '↳ ' : ''}${esc(row.referenceCatastral)}</strong><small class="muted">${row.tipoTasacion ? `Tipo: ${row.tipoTasacion === 'urbano' ? 'Urbano' : 'Rural'} · ` : ''}${isRepeat ? `Repetición ${position + 1} del mismo elemento` : group.length > 1 ? `${group.length} análisis de esta parcela` : 'Análisis'}</small></td><td>${esc([row.municipality, row.province].filter(Boolean).join(' · '))}</td><td>${row.areaM2 == null ? '—' : `${number(row.areaM2)} m²`}</td><td>${stamp}</td><td><button class="button small-button" type="button" data-open-analysis="${esc(row.id)}">Abrir</button></td></tr>`;
+        return `<tr class="${isRepeat ? 'analysis-repeat-row' : 'analysis-group-row'}"><td><input type="checkbox" aria-label="Seleccionar análisis ${esc(row.referenceCatastral)}" data-select-analysis="${esc(row.id)}" ${selectedAnalysisIds.has(row.id) ? 'checked' : ''}></td><td><strong>${isRepeat ? '↳ ' : ''}${esc(row.referenceCatastral)}</strong><small class="muted">${row.tipoTasacion ? 'Tipo: Agrario · ' : ''}${isRepeat ? `Repetición ${position + 1} del mismo elemento` : group.length > 1 ? `${group.length} análisis de esta parcela` : 'Análisis'}</small></td><td>${esc([row.municipality, row.province].filter(Boolean).join(' · '))}</td><td>${row.areaM2 == null ? '—' : `${number(row.areaM2)} m²`}</td><td>${stamp}</td><td><button class="button small-button" type="button" data-open-analysis="${esc(row.id)}">Abrir</button></td></tr>`;
       }).join('') : '<tr><td colspan="6">Todavía no hay análisis guardados.</td></tr>';
       updateLotSelection();
     } catch (error) { body.innerHTML = `<tr><td colspan="6">${esc(error.message)}</td></tr>`; }
@@ -492,7 +484,7 @@ document.addEventListener('DOMContentLoaded', () => {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           referenceCatastral: form.elements.referenceCatastral.value,
-          tipo_tasacion: document.querySelector('#tasacion-tipo').value,
+          tipo_tasacion: 'rural',
           initialAssumptions: {
             finalidad: document.querySelector('#tasacion-finalidad').value,
             estadoConstruccion: document.querySelector('#tasacion-estado-construccion').value,
@@ -526,7 +518,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const response = await fetch(`/api/cadastre/analyses/${encodeURIComponent(currentAnalysisId)}/assumptions`, {
         method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          tipo_tasacion: document.querySelector('#tasacion-tipo').value,
+          tipo_tasacion: 'rural',
           initialAssumptions: {
             finalidad: document.querySelector('#tasacion-finalidad').value,
             estadoConstruccion: document.querySelector('#tasacion-estado-construccion').value,

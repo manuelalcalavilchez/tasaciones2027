@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Análisis catastral | Análisis territorial</title>
-  <link rel="stylesheet" href="/assets/css/main.css?v=rural-urban-pre-tasar-v1">
+  <link rel="stylesheet" href="/assets/css/main.css?v=agrarian-pre-tasar-v2">
   <link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
 </head>
 <body>
@@ -23,8 +23,8 @@
       <div class="app-top">
         <div>
           <p class="eyebrow">IDENTIFICACIÓN · DATOS OFICIALES · CARTOGRAFÍA</p>
-          <h1>Análisis catastral</h1>
-          <p class="muted">Introduce una referencia para recuperar los datos no protegidos, la geometría parcelaria y preparar un dossier técnico.</p>
+          <h1>Análisis de finca rústica</h1>
+          <p class="muted">Introduce una referencia para recuperar los datos no protegidos, la geometría parcelaria y preparar un informe técnico agrario.</p>
         </div>
         <div class="app-user">
           <span class="muted" data-user-email></span>
@@ -35,7 +35,7 @@
       <section class="panel cadastral-search">
         <form id="cadastral-form">
           <div class="form-grid tasacion-inputs">
-            <label for="tasacion-tipo">Tipo de tasación<select id="tasacion-tipo" name="tipo_tasacion"><option value="rural">Rural / agrícola</option><option value="urbano">Urbano / residencial / terciario</option></select></label>
+            <input type="hidden" id="tasacion-tipo" name="tipo_tasacion" value="rural">
             <label for="tasacion-finalidad">Finalidad<select id="tasacion-finalidad" name="finalidad"><option value="hipotecaria">Garantía hipotecaria</option><option value="eco805">Otra finalidad incluida en Orden ECO/805/2003</option><option value="otra">Otra finalidad fuera de Orden ECO/805/2003</option></select></label>
             <label for="tasacion-estado-construccion">Estado de la edificación<select id="tasacion-estado-construccion" name="estadoConstruccion"><option value="desconocido">No determinado</option><option value="terminado">Edificio terminado</option><option value="en_construccion">En construcción / proyecto</option><option value="sin_edificacion">Suelo sin edificación</option></select></label>
             <label for="tasacion-cee">Estado documental CEE<select id="tasacion-cee" name="estadoCee"><option value="no_aportado">No aportado</option><option value="registrado">Declaro CEE registrado (pendiente de revisión)</option><option value="solicitud">Declaro CEE + solicitud (obra/proyecto)</option><option value="no_aplica">No aplicable</option></select></label>
@@ -91,7 +91,7 @@
         </section>
         <section id="map-panel" class="panel map-panel" hidden>
           <div class="map-heading">
-            <div><p class="eyebrow">CARTOGRAFÍA MULTICAPA</p><h2>Contexto territorial</h2><p class="muted">Ortofotografía, Catastro, planeamiento, espacios protegidos, vías pecuarias y capas hidráulicas del MITECO.</p></div>
+            <div><p class="eyebrow">CARTOGRAFÍA MULTICAPA</p><h2>Contexto territorial</h2><p class="muted">Ortofotografía, Catastro, SIGPAC, relieve, recursos hídricos, espacios protegidos, vías pecuarias, incendios y erosión como contexto territorial.</p></div>
             <div class="map-actions">
               <label for="pnoa-historical">Vuelo histórico</label>
               <select id="pnoa-historical">
@@ -154,6 +154,6 @@
   </div>
   <script src="/assets/vendor/leaflet/leaflet.js"></script>
   <script src="/assets/js/app.js"></script>
-  <script src="/assets/js/cadastre.js?v=rural-urban-pre-tasar-v1"></script>
+  <script src="/assets/js/cadastre.js?v=agrarian-pre-tasar-v2"></script>
 </body>
 </html>

@@ -20,3 +20,10 @@
 - Selección de PNOA histórico 2004–2024 y vuelos históricos disponibles.
 - Exportación de geometría parcelaria a GeoJSON y KML.
 - Dossier PDF ampliado con mapa de planeamiento/clasificación del suelo y fuente registrada.
+
+
+## Enfoque agrario
+
+- El producto se limita a análisis y tasación de fincas rústicas y explotaciones agrarias.
+- Las capas de planeamiento urbano SIU, ICV y Murcia quedan fuera del visor y del registro activo de fuentes.
+- Se conservan Catastro, SIGPAC, relieve, recursos hídricos, espacios protegidos, vías pecuarias, incendios y erosión como contexto rural.

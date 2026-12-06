@@ -3,22 +3,22 @@ import assert from 'node:assert/strict';
 import { normalizeTasacionInputs, validatePreTasacion } from '../pre-tasar.js';
 
 const builtProperty = (overrides = {}) => ({
-  tipo_tasacion: 'urbano',
+  tipo_tasacion: 'rural',
   initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'no_aportado' },
   cadastralUnits: [{ propertyType: 'UR', yearBuilt: 1998 }],
   constructions: [{ surfaceM2: 96 }],
   ...overrides,
 });
 
-test('normalizes and stores the rural/urban type and initial valuation assumptions', () => {
+test('normalizes all new valuations as rural and stores initial valuation assumptions', () => {
   assert.deepEqual(normalizeTasacionInputs({
-    tipo_tasacion: 'URBANO',
+    tipo_tasacion: 'RURAL',
     initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado', ceeFechaRegistro: '2024-12-01', ceeCalificacionEnergia: 'B', ceeCalificacionEmisiones: 'B' },
   }), {
-    tipo_tasacion: 'urbano',
+    tipo_tasacion: 'rural',
     initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado', ceeFechaRegistro: '2024-12-01', ceeCalificacionEnergia: 'B', ceeCalificacionEmisiones: 'B' },
   });
-  assert.throws(() => normalizeTasacionInputs({ tipo_tasacion: 'industrial' }), { status: 422 });
+  assert.throws(() => normalizeTasacionInputs({ tipo_tasacion: 'urbano' }), { status: 422 });
   assert.throws(() => normalizeTasacionInputs({ tipo_tasacion: 'urbano', initialAssumptions: { ceeFechaRegistro: '2024-02-31' } }), { status: 422 });
 });
 
@@ -35,21 +35,11 @@ test('warns when SIGPAC is partial even if some recintos were returned', () => {
   assert.match(result.warnings.join(' '), /SIGPAC completo/);
 });
 
-test('infers the urban validation path for historical analyses without a saved type', () => {
+test('keeps the validation path agrarian even when legacy cadastral data contains urban classifications', () => {
   const result = validatePreTasacion({ cadastralUnits: [{ propertyType: 'UR' }], constructions: [], property: {} });
-  assert.equal(result.tipo_tasacion, 'urbano');
-  assert.match(result.warnings.join(' '), /construcciones/);
-  assert.doesNotMatch(result.warnings.join(' '), /SIGPAC/);
-});
-
-test('urban checks constructed area and construction year', () => {
-  const result = validatePreTasacion({
-    tipo_tasacion: 'urbano',
-    initialAssumptions: { finalidad: 'otra', estadoConstruccion: 'terminado', estadoCee: 'no_aplica' },
-    property: {}, constructions: [{ surfaceM2: 0 }], cadastralUnits: [],
-  });
-  assert.match(result.warnings.join(' '), /superficie/);
-  assert.match(result.warnings.join(' '), /año de construcción/);
+  assert.equal(result.tipo_tasacion, 'rural');
+  assert.match(result.warnings.join(' '), /SIGPAC/);
+  assert.match(result.warnings.join(' '), /agua/);
 });
 
 test('requires a registered CEE for a completed building in a mortgage valuation', () => {

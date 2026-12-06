@@ -8,8 +8,9 @@ const valuationScript = await readFile(new URL('../frontend/assets/js/valuacione
 const server = await readFile(new URL('../server.js', import.meta.url), 'utf8');
 const apiDockerfile = await readFile(new URL('../Dockerfile.api', import.meta.url), 'utf8');
 
-test('analysis form exposes the rural/urban type and the initial legal/document assumptions', () => {
-  assert.match(html, /id="tasacion-tipo"[\s\S]*?value="rural"[\s\S]*?value="urbano"/);
+test('analysis form is fixed to rural/agrarian valuation and exposes the initial document assumptions', () => {
+  assert.match(html, /type="hidden"[^>]*id="tasacion-tipo"[^>]*value="rural"/);
+  assert.doesNotMatch(html, /Urbano|urbano|residencial|terciario/);
   assert.match(html, /id="tasacion-finalidad"/);
   assert.match(html, /id="tasacion-estado-construccion"/);
   assert.match(html, /id="tasacion-cee"/);
@@ -19,7 +20,7 @@ test('analysis form exposes the rural/urban type and the initial legal/document 
 });
 
 test('analysis save persists type and initial assumptions, then automatically requests pre-valuation validation', () => {
-  assert.match(cadastreScript, /tipo_tasacion: document\.querySelector\('#tasacion-tipo'\)\.value/);
+  assert.match(cadastreScript, /tipo_tasacion: 'rural'/);
   assert.match(cadastreScript, /initialAssumptions:[\s\S]*?finalidad:[\s\S]*?estadoConstruccion:[\s\S]*?estadoCee:[\s\S]*?ceeFechaRegistro:[\s\S]*?ceeCalificacionEnergia:[\s\S]*?ceeCalificacionEmisiones:/);
   assert.match(cadastreScript, /\/api\/validations\/pre-tasar\?analysisId=/);
   assert.match(cadastreScript, /loadPreTasacion\(currentAnalysisId/);
