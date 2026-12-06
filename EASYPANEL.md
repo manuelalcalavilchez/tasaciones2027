@@ -10,7 +10,7 @@
 
 Dominio: `https://tasaciones.tecnologiaalcala.com`
 
-El router Traefik reenvía al frontend. Nginx sirve los ficheros estáticos y reenvía `/api/*` al alias interno `tasaciones2027-api:3001`. El área `/app/*` está protegida con `auth_request`.
+El router Traefik reenvía al frontend. Nginx sirve los ficheros estáticos y reenvía `/api/*` al alias interno `tasaciones2027-api:3001`. Durante el piloto, `/app/*` es público y la portada dirige directamente al formulario de referencia catastral.
 
 Nginx usa el DNS embebido de Docker (`127.0.0.11`) y resuelve el alias en tiempo de petición. Así el frontend puede arrancar aunque la API esté reiniciándose durante un despliegue.
 

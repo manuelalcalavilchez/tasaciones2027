@@ -1,0 +1,867 @@
+{
+  "sourceCode": "JUNTA_ANDALUCIA_TIERRAS",
+  "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+  "dataset": "Precios medios ponderados totales por provincia y Andalucía, 2020-2024 (Tabla 1)",
+  "baseYear": 2020,
+  "records": [
+    {
+      "datasetYear": 2020,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "04",
+      "provinceName": "Almería",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 26362,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2020,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "11",
+      "provinceName": "Cádiz",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 10917,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2020,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "14",
+      "provinceName": "Córdoba",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 11501,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2020,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "18",
+      "provinceName": "Granada",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 13102,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2020,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "21",
+      "provinceName": "Huelva",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 9906,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2020,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "23",
+      "provinceName": "Jaén",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 17046,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2020,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "29",
+      "provinceName": "Málaga",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 14916,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2020,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "41",
+      "provinceName": "Sevilla",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 13563,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2020,
+      "baseYear": 2020,
+      "geographyLevel": "autonomous_community",
+      "regionName": "Andalucía",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 14601,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2021,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "04",
+      "provinceName": "Almería",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 26441,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2021,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "11",
+      "provinceName": "Cádiz",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 12310,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2021,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "14",
+      "provinceName": "Córdoba",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 11830,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2021,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "18",
+      "provinceName": "Granada",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 13150,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2021,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "21",
+      "provinceName": "Huelva",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 10255,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2021,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "23",
+      "provinceName": "Jaén",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 16989,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2021,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "29",
+      "provinceName": "Málaga",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 17325,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2021,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "41",
+      "provinceName": "Sevilla",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 14160,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2021,
+      "baseYear": 2020,
+      "geographyLevel": "autonomous_community",
+      "regionName": "Andalucía",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 14998,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2022,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "04",
+      "provinceName": "Almería",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 27642,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2022,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "11",
+      "provinceName": "Cádiz",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 12543,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2022,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "14",
+      "provinceName": "Córdoba",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 12305,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2022,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "18",
+      "provinceName": "Granada",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 13695,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2022,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "21",
+      "provinceName": "Huelva",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 10453,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2022,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "23",
+      "provinceName": "Jaén",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 17460,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2022,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "29",
+      "provinceName": "Málaga",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 19240,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2022,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "41",
+      "provinceName": "Sevilla",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 15329,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2022,
+      "baseYear": 2020,
+      "geographyLevel": "autonomous_community",
+      "regionName": "Andalucía",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 15748,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2023,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "04",
+      "provinceName": "Almería",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 29113,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2023,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "11",
+      "provinceName": "Cádiz",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 13693,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2023,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "14",
+      "provinceName": "Córdoba",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 13060,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2023,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "18",
+      "provinceName": "Granada",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 14328,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2023,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "21",
+      "provinceName": "Huelva",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 10536,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2023,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "23",
+      "provinceName": "Jaén",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 17682,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2023,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "29",
+      "provinceName": "Málaga",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 20290,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2023,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "41",
+      "provinceName": "Sevilla",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 16230,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2023,
+      "baseYear": 2020,
+      "geographyLevel": "autonomous_community",
+      "regionName": "Andalucía",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 16524,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      }
+    },
+    {
+      "datasetYear": 2024,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "04",
+      "provinceName": "Almería",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 29714,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      },
+      "variationPct": 2.06
+    },
+    {
+      "datasetYear": 2024,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "11",
+      "provinceName": "Cádiz",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 14192,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      },
+      "variationPct": 3.64
+    },
+    {
+      "datasetYear": 2024,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "14",
+      "provinceName": "Córdoba",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 13666,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      },
+      "variationPct": 4.64
+    },
+    {
+      "datasetYear": 2024,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "18",
+      "provinceName": "Granada",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 15145,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      },
+      "variationPct": 5.7
+    },
+    {
+      "datasetYear": 2024,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "21",
+      "provinceName": "Huelva",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 11740,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      },
+      "variationPct": 11.43
+    },
+    {
+      "datasetYear": 2024,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "23",
+      "provinceName": "Jaén",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 17499,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      },
+      "variationPct": -1.03
+    },
+    {
+      "datasetYear": 2024,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "29",
+      "provinceName": "Málaga",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 20233,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      },
+      "variationPct": -0.28
+    },
+    {
+      "datasetYear": 2024,
+      "baseYear": 2020,
+      "geographyLevel": "province",
+      "provinceCode": "41",
+      "provinceName": "Sevilla",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 16667,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      },
+      "variationPct": 2.69
+    },
+    {
+      "datasetYear": 2024,
+      "baseYear": 2020,
+      "geographyLevel": "autonomous_community",
+      "regionName": "Andalucía",
+      "cropGroup": "TOTAL",
+      "cropName": "Total ponderado de tierras agrarias",
+      "priceEurHa": 17064,
+      "metadata": {
+        "sourceUrl": "https://www.juntadeandalucia.es/sites/default/files/inline-files/2026/02/Precios%20Medios%20Anuales%20de%20las%20Tierras%20de%20Uso%20Agrario%20en%20Andaluc%C3%ADa.%20A%C3%B1o%202024.pdf",
+        "documentTitle": "Precios Medios Anuales de las Tierras de Uso Agrario en Andalucía. Año 2024",
+        "table": "Tabla 1",
+        "sourcePage": 4,
+        "unit": "EUR/ha",
+        "aggregation": "weighted_total",
+        "methodology": "Base 2020; aggregate weighted by fixed agricultural-area weights; underlying transactions data supplied by Catastro and processed by MAPA. Same underlying origin as MAPA; not an independent sample."
+      },
+      "variationPct": 3.27
+    }
+  ]
+}

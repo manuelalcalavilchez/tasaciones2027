@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Consulta estadísticas oficiales de precios de tierras agrarias y anuncios documentados.">
+  <title>Mercado agrario | Análisis territorial</title>
+  <link rel="stylesheet" href="/assets/css/main.css?v=market-1">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" href="/">ANÁLISIS TERRITORIAL</a>
+    <a class="item" href="/app/dashboard.html">Resumen</a>
+    <a class="item" href="/app/analisis-catastral.html">Análisis catastral</a>
+    <a class="item" href="/app/valoraciones.html">Valoraciones</a>
+    <a class="item active" href="/app/mercado-agrario.html">Mercado agrario</a>
+    <a class="item" href="/pages/fuentes-datos.html">Fuentes y metodología ↗</a>
+    <a class="item" href="/">Web pública ↗</a>
+  </aside>
+  <main class="app-main market-page">
+    <div class="app-top">
+      <div>
+        <p class="eyebrow">EVIDENCIA DE MERCADO · SUELO RÚSTICO</p>
+        <h1>Mercado agrario</h1>
+        <p class="muted">Consulta referencias estadísticas oficiales y anuncios registrados. Cada dato conserva su naturaleza y procedencia.</p>
+      </div>
+      <span class="market-live-status" id="market-status" role="status" aria-live="polite">Conectando con el mercado…</span>
+    </div>
+
+    <div class="market-intro">
+      <div><span class="market-kicker">01 / ESTADÍSTICA OFICIAL</span><strong>Precios medios por hectárea</strong><p>Valores agregados publicados por organismos oficiales. Orientan el contexto territorial; no son tasaciones ni comparables individuales.</p></div>
+      <div><span class="market-kicker">02 / OFERTA PUBLICADA</span><strong>Anuncios de parcelas</strong><p>Precios solicitados, sujetos a negociación. No equivalen al precio de cierre ni acreditan una compraventa.</p></div>
+      <div><span class="market-kicker">03 / OPERACIONES</span><strong>Compraventas documentadas</strong><p>Se mantienen separadas y requieren evidencia independiente. Esta pantalla no las mezcla con anuncios.</p></div>
+    </div>
+
+    <section class="panel market-panel">
+      <div class="market-section-head">
+        <div><p class="eyebrow">REFERENCIA ESTADÍSTICA</p><h2>¿Qué precio medio publica la estadística?</h2><p class="muted">Unidad: €/ha · MAPA y Junta de Andalucía · base 2020 · series 2020–2024</p></div>
+        <a class="market-source-link" id="mapa-source-link" href="https://www.mapa.gob.es/es/estadistica/temas/estadisticas-agrarias/economia/tierra-precios" target="_blank" rel="noopener noreferrer">Consultar fuente MAPA ↗</a>
+      </div>
+      <div class="market-filters">
+        <label>Año estadístico<select id="market-year"><option value="2024" selected>2024 · definitivo</option><option value="2023">2023</option><option value="2022">2022</option><option value="2021">2021</option><option value="2020">2020</option></select></label>
+        <label>Provincia<select id="market-province"><option value="04" selected>Almería</option></select></label>
+        <label>Agrupación de cultivo<select id="market-crop"><option value="">Todas las agrupaciones</option></select></label>
+        <label>Ámbito<select id="market-geography"><option value="province" selected>Provincial</option><option value="autonomous_community">Autonómico</option></select></label>
+        <button class="button primary" id="market-search" type="button">Aplicar filtros</button>
+      </div>
+      <div class="market-kpis" id="market-kpis">
+        <article><span>Registros disponibles</span><strong>—</strong><small>Esperando respuesta de la API</small></article>
+        <article><span>Media de los grupos visibles</span><strong>—</strong><small>No es una media ponderada</small></article>
+        <article><span>Unidad</span><strong>€/ha</strong><small>Euros por hectárea</small></article>
+      </div>
+      <div class="market-table-heading"><h3>Desglose por agrupación</h3><span id="market-stat-count">—</span></div>
+      <div class="table-scroll">
+        <table class="data-table market-table">
+          <thead><tr><th>Agrupación de cultivo</th><th>Código</th><th>Precio medio</th><th>Índice</th><th>Variación</th><th>Año / base</th><th>Fuente</th></tr></thead>
+          <tbody id="market-stat-rows"><tr><td colspan="7" class="table-empty">Cargando estadísticas…</td></tr></tbody>
+        </table>
+      </div>
+      <p class="market-footnote">La ausencia de un valor provincial no significa precio cero: la publicación solo presenta valores cuando existe significación estadística. No se interpolan datos ausentes.</p>
+    </section>
+
+    <section class="panel market-panel">
+      <div class="market-section-head">
+        <div><p class="eyebrow">MUESTRA DE OFERTA</p><h2>Anuncios registrados</h2><p class="muted">Solo se muestran anuncios de fuentes con permiso de almacenamiento registrado.</p></div>
+        <span class="market-tag market-tag-offer">PRECIO DE OFERTA</span>
+      </div>
+      <div class="market-filters market-filters-listings">
+        <label>Provincia<select id="listing-province"><option value="">Todas</option><option value="04" selected>Almería</option></select></label>
+        <label>Tipo de cultivo<select id="listing-crop"><option value="">Todos</option></select></label>
+        <label>Régimen de riego<select id="listing-irrigation"><option value="">Todos</option><option value="irrigated">Regadío</option><option value="dryland">Secano</option><option value="mixed">Mixto</option><option value="unknown">Sin determinar</option></select></label>
+        <label>Situación<select id="listing-status"><option value="active" selected>Activos</option><option value="">Todos</option><option value="inactive">Inactivos</option><option value="withdrawn">Retirados</option><option value="sold">Marcados como vendidos</option></select></label>
+        <button class="button" id="listing-search" type="button">Buscar anuncios</button>
+      </div>
+      <div class="market-listing-summary" id="listing-summary">Cargando anuncios registrados…</div>
+      <div class="market-listing-grid" id="market-listings">
+        <p class="market-empty">Consultando anuncios…</p>
+      </div>
+      <p class="market-footnote">Un anuncio marcado como vendido sigue sin ser una operación verificada. La confirmación de una compraventa exige evidencia independiente.</p>
+    </section>
+
+    <section class="market-method-note">
+      <div><p class="eyebrow">CRITERIO DE USO</p><h2>Una referencia no es todavía un comparable</h2></div>
+      <p>La estadística oficial sirve para contextualizar el mercado por territorio y cultivo. Un anuncio expresa una expectativa del vendedor. Una operación documentada aporta evidencia distinta. El motor de valoración no debe combinar estas tres clases de datos ni adoptar automáticamente sus importes.</p>
+      <a href="/app/valoraciones.html">Ir a hojas de valoración →</a>
+    </section>
+  </main>
+</div>
+<script src="/assets/js/app.js"></script>
+<script src="/assets/js/mercado-agrario.js?v=market-1"></script>
+</body>
+</html>

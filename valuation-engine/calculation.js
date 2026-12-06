@@ -1,3 +1,5 @@
+import { calculateRuralValuation } from './rural-valuation.js';
+
 const finitePositive = (value) => Number.isFinite(Number(value)) && Number(value) > 0;
 const finiteNumber = (value) => Number.isFinite(Number(value));
 const nonNegativeNumber = (value) => value !== null && value !== undefined && value !== '' && finiteNumber(value) && Number(value) >= 0;
@@ -110,7 +112,7 @@ export function calculateValuation(input = {}) {
     ? { replacementCostEur: finiteNumber(replacementCost) && replacementCost >= 0 ? round(replacementCost) : 0, improvementsCostEur: finiteNumber(improvementsCost) && improvementsCost >= 0 ? round(improvementsCost) : 0, depreciationPct, indicatedValueEur: round(grossCost * (1 - depreciationPct / 100)) }
     : null;
 
-  return { surfaceM2: finitePositive(surfaceM2) ? surfaceM2 : null, comparison, income, agrarianIncome, cost, computedAt: new Date().toISOString(), rulesVersion: '1.2.0' };
+  return { surfaceM2: finitePositive(surfaceM2) ? surfaceM2 : null, comparison, income, agrarianIncome, cost, ruralArticle49: calculateRuralValuation(input), computedAt: new Date().toISOString(), rulesVersion: '2.0.0' };
 }
 
 function round(value) { return Math.round((value + Number.EPSILON) * 100) / 100; }

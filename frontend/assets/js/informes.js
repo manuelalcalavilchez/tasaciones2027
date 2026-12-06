@@ -134,7 +134,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const mapAction = isGeoJson(item) && item.downloadAvailable !== false
         ? '<button class="button small-button secondary-button" type="button" data-show-source-map="' + escapeHtml(item.id) + '">Ver en mapa</button>' : '';
       const officialAction = !isOriginal && item.analysisId && /^\d{5}/.test(item.referenceCatastral || '')
-        ? '<button class="button small-button secondary-button" type="button" data-save-sigpac-original="' + escapeHtml(item.analysisId) + '">Conservar original FEGA</button>' : '';
+        ? '<button class="button small-button secondary-button" type="button" data-save-sigpac-original="' + escapeHtml(item.analysisId) + '">Conservar original FEGA (ZIP)</button>' : '';
+      const hasGml = sourceDocuments.some(doc => doc.analysisId === item.analysisId && /\.gml$/i.test(doc.fileName || ''));
+      const gmlAction = item.analysisId && /^\d{5}[A-Z]\d{8}/i.test(item.referenceCatastral || '') && !hasGml
+        ? '<button class="button small-button secondary-button" type="button" data-save-catastro-gml="' + escapeHtml(item.analysisId) + '">Descargar GML Catastro</button>' : '';
+      const catastroPdfAction = item.analysisId && /^\d{5}/.test(item.referenceCatastral || '')
+        ? '<a class="button small-button secondary-button" href="https://www.sedecatastro.gob.es/" target="_blank" rel="noopener noreferrer" title="Consulta descriptiva y gráfica pública; no es certificación">PDF consulta Catastro ↗</a>' : '';
+      const sigpacPdfActions = (item.sigpacOfficialPdfs || []).map(pdf => '<a class="button small-button secondary-button" href="' + escapeHtml(pdf.url) + '" target="_blank" rel="noopener noreferrer" title="Salida gráfica oficial FEGA por recinto">PDF SIGPAC ' + escapeHtml(pdf.reference) + ' ↗</a>').join('');
       const downloadAction = item.downloadAvailable === false
         ? '<span class="muted">Archivo no conservado en almacenamiento</span>'
         : '<a class="button small-button report-download" href="/api/source-documents/' + encodeURIComponent(item.id) + '/download">' + escapeHtml(downloadLabel) + '</a>';
@@ -143,7 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
         '<td>' + escapeHtml(item.sourceName || 'Fuente no indicada') + '<small class="report-subtitle">' + escapeHtml(item.campaign || item.datasetDate || '') + '</small></td>' +
         '<td>' + escapeHtml(formatDate(item.accessedAt || item.createdAt)) + '</td>' +
         '<td><span title="' + escapeHtml(item.sha256 || '') + '">' + hash + '</span><small class="report-subtitle">' + escapeHtml(formatBytes(item.byteLength)) + '</small></td>' +
-        '<td><div class="source-row-actions">' + mapAction + officialAction + downloadAction + '</div><small class="report-subtitle">' + source + '</small></td></tr>';
+        '<td><div class="source-row-actions">' + mapAction + gmlAction + catastroPdfAction + officialAction + sigpacPdfActions + downloadAction + '</div><small class="report-subtitle">' + source + '</small></td></tr>';
     }).join('');
     sourceMessage.textContent = visible.length + ' de ' + sourceDocuments.length + ' documentos de fuente | SHA-256 verificado al descargar.';
     renderMapOptions();
@@ -248,6 +254,21 @@ document.addEventListener('DOMContentLoaded', () => {
   sourceList?.addEventListener('click', event => {
     const button = event.target.closest('[data-show-source-map]');
     if (button) void showSourceOnMap(button.dataset.showSourceMap);
+  });
+
+  sourceList?.addEventListener('click', async event => {
+    const button = event.target.closest('[data-save-catastro-gml]');
+    if (!button) return;
+    button.disabled = true;
+    sourceMessage.textContent = 'Solicitando el GML original al servicio WFS INSPIRE del Catastro...';
+    try {
+      const response = await fetch('/api/cadastre/analyses/' + encodeURIComponent(button.dataset.saveCatastroGml) + '/source-documents/catastro-gml', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'No se pudo conservar el GML oficial.');
+      sourceMessage.textContent = 'GML oficial conservado: ' + data.fileName + ' | SHA-256 ' + data.sha256;
+      await load();
+    } catch (error) { sourceMessage.textContent = error.message; }
+    finally { button.disabled = false; }
   });
   sourceList?.addEventListener('click', async event => {
     const button = event.target.closest('[data-save-sigpac-original]');

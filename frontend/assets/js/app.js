@@ -33,17 +33,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const logoutButton = document.querySelector('[data-logout-button]');
   if (logoutButton) {
-    fetch('/api/auth/me', { credentials: 'same-origin' }).then(async (r) => {
-      if (!r.ok) { window.location.replace('/app/login.html'); return; }
-      const user = await r.json();
-      const target = document.querySelector('[data-user-email]');
-      if (target) target.textContent = user.email;
-    }).catch(() => window.location.replace('/app/login.html'));
-    logoutButton.addEventListener('click', async () => {
-      logoutButton.disabled = true;
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
-      window.location.replace('/app/login.html');
-    });
+    const target = document.querySelector('[data-user-email]');
+    if (target) target.textContent = 'Acceso público · sin cuenta';
+    logoutButton.hidden = true;
   }
 
   const passwordForm = document.querySelector('[data-change-password-form]');
