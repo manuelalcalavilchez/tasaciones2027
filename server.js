@@ -11,6 +11,7 @@ import { analyzeTerritorialContext } from './territorial.js';
 import { fetchSigpacAnalysis } from './sigpac.js';
 import { mergePolygonGeometries } from './lots.js';
 import { collectLotSourceRecords, publicAnalysisData } from './source-metadata.js';
+import { normalizeTasacionInputs, validatePreTasacion } from './pre-tasar.js';
 
 const { Pool } = pg;
 const app = express();
@@ -343,11 +344,24 @@ app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
         const reference = references[index];
         try {
           const normalized = normaliseReference(reference);
-          const data = await fetchCadastralData(normalized);
+          const cadastralData = await fetchCadastralData(normalized);
+          const propertyType = String(cadastralData.cadastralUnits?.[0]?.propertyType || '').toUpperCase();
+          const tipo_tasacion = propertyType === 'UR' ? 'urbano' : 'rural';
+          const hasBuildings = (cadastralData.constructions || []).length > 0
+            || (cadastralData.cadastralUnits || []).some(unit => Number(unit.yearBuilt) > 0);
+          const data = {
+            ...cadastralData,
+            tipo_tasacion,
+            initialAssumptions: {
+              finalidad: 'hipotecaria',
+              estadoConstruccion: hasBuildings ? 'desconocido' : 'sin_edificacion',
+              estadoCee: 'no_aportado',
+            },
+          };
           const id = randomUUID();
           await pool.query('INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7)', [id, normalized, data.parcelReference, JSON.stringify(data), JSON.stringify(data.geometry || null), JSON.stringify(data.sources), req.session.user.id]);
-          await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: normalized, batch: true });
-          results[index] = { reference: normalized, status: 'created', analysisId: id, parcelReference: data.parcelReference, municipality: data.cadastralUnits?.[0]?.municipality || null };
+          await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: normalized, batch: true, tipo_tasacion });
+          results[index] = { reference: normalized, status: 'created', analysisId: id, parcelReference: data.parcelReference, municipality: data.cadastralUnits?.[0]?.municipality || null, tipoTasacion: tipo_tasacion };
         } catch (error) { results[index] = { reference, status: 'error', detail: error.message || 'Consulta fallida' }; }
       }
     }
@@ -371,6 +385,7 @@ app.get('/api/cadastre/analyses', requireAuth, async (_req, res, next) => {
       municipality: row.data?.cadastralUnits?.[0]?.municipality || null,
       province: row.data?.cadastralUnits?.[0]?.province || null,
       areaM2: row.data?.parcel?.areaM2 || row.data?.property?.landSurfaceM2 || null,
+      tipoTasacion: row.data?.tipo_tasacion || null,
     })));
   } catch (error) { next(error); }
 });
@@ -378,14 +393,16 @@ app.get('/api/cadastre/analyses', requireAuth, async (_req, res, next) => {
 app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
   try {
     const reference = normaliseReference(req.body?.referenceCatastral);
-    const data = await fetchCadastralData(reference);
+    const { tipo_tasacion, initialAssumptions } = normalizeTasacionInputs(req.body || {});
+    const cadastralData = await fetchCadastralData(reference);
+    const data = { ...cadastralData, tipo_tasacion, initialAssumptions };
     const id = randomUUID();
     const geometry = data.geometry || null;
     await pool.query(
       'INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7)',
       [id, reference, data.parcelReference, JSON.stringify(data), JSON.stringify(geometry), JSON.stringify(data.sources), req.session.user.id],
     );
-    await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: reference });
+    await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: reference, tipo_tasacion, finalidad: initialAssumptions.finalidad });
     res.status(201).json({ id, referenceCatastral: reference, parcelReference: data.parcelReference, createdAt: new Date().toISOString(), data: publicAnalysisData(data) });
   } catch (error) {
     res.status(error.status || 502).json({ detail: error.message || 'No se pudo crear el análisis catastral.' });
@@ -539,6 +556,36 @@ async function getOwnedAnalysis(req, analysisId) {
   return result.rows[0] || null;
 }
 
+app.put('/api/cadastre/analyses/:id/assumptions', requireAuth, async (req, res, next) => {
+  try {
+    const { tipo_tasacion, initialAssumptions } = normalizeTasacionInputs(req.body || {});
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? "UPDATE cadastral_analyses SET data=jsonb_set(jsonb_set(COALESCE(data,'{}'::jsonb),'{tipo_tasacion}',to_jsonb($2::text),TRUE),'{initialAssumptions}',$3::jsonb,TRUE) WHERE id=$1 RETURNING data"
+      : "UPDATE cadastral_analyses SET data=jsonb_set(jsonb_set(COALESCE(data,'{}'::jsonb),'{tipo_tasacion}',to_jsonb($2::text),TRUE),'{initialAssumptions}',$3::jsonb,TRUE) WHERE id=$1 AND created_by=$4 RETURNING data";
+    const values = isAdmin
+      ? [req.params.id, tipo_tasacion, JSON.stringify(initialAssumptions)]
+      : [req.params.id, tipo_tasacion, JSON.stringify(initialAssumptions), req.session.user.id];
+    const result = await pool.query(query, values);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    const data = result.rows[0].data;
+    await audit(req, 'update_valuation_assumptions', 'cadastral_analysis', req.params.id, { tipo_tasacion, finalidad: initialAssumptions.finalidad });
+    res.json({ id: req.params.id, data: publicAnalysisData(data), validation: validatePreTasacion(data) });
+  } catch (error) {
+    res.status(error.status || 500).json({ detail: error.message || 'No se pudieron guardar las hipótesis de tasación.' });
+  }
+});
+
+app.get('/api/validations/pre-tasar', requireAuth, async (req, res, next) => {
+  try {
+    const analysisId = String(req.query.analysisId || '');
+    if (!analysisId) return res.status(422).json({ detail: 'Indica el identificador del análisis.' });
+    const analysis = await getOwnedAnalysis(req, analysisId);
+    if (!analysis) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    res.json(validatePreTasacion(analysis.data || {}));
+  } catch (error) { next(error); }
+});
+
 async function getValuationCase(req, caseId) {
   const query = req.session.user.role === 'admin'
     ? `SELECT v.*, a.reference_catastral, a.parcel_reference, a.data AS analysis_data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE v.id=$1`
@@ -561,6 +608,8 @@ app.post('/api/valuations', requireAuth, async (req, res, next) => {
     const analysisId = String(req.body?.analysisId || '');
     const analysis = await getOwnedAnalysis(req, analysisId);
     if (!analysis) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    const validation = validatePreTasacion(analysis.data || {});
+    if (!validation.ok) return res.status(422).json({ detail: validation.message, validation });
     const existing = await pool.query('SELECT id FROM valuation_cases WHERE analysis_id=$1', [analysisId]);
     if (existing.rowCount) return res.status(409).json({ detail: 'Este análisis ya tiene una hoja de valoración.', id: existing.rows[0].id });
     const id = randomUUID();
@@ -690,3 +739,5 @@ process.on('SIGTERM', async () => {
   await pool.end();
   process.exit(0);
 });
+
+[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
