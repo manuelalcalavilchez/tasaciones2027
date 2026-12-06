@@ -37,3 +37,4 @@ test('source reports expose license, attribution, coverage and dataset date', ()
   assert.match(script, /licenseUrl/);
   assert.doesNotMatch(script, /Revisión de condiciones:/);
 });
+

@@ -48,6 +48,10 @@ No se importan automáticamente comparables ni precios. El valor adoptado es man
 Cada servicio debe identificar proveedor, nombre del servicio, URL, fecha de acceso y estado cuando estén disponibles. La fecha de acceso no implica actualización del dataset. Se diferencian fuente original, transformación del software, resultado calculado e interpretación profesional. Los valores ausentes no se inventan.
 
 
+### Fase F — contexto de incendios y erosión
+
+Se incorporan al visor las capas WMS de frecuencia histórica de incendios (1996–2005 y 2006–2015) y las capas INES de erosión laminar, eólica, potencial, movimientos en masa y cárcavas. Se mantienen como visualización contextual; no se generan alertas actuales ni se declaran intersecciones o niveles de riesgo parcelario sin una fuente de consulta y un método de cálculo verificables.
+
 ## 8. Lotes catastrales y lotes SIGPAC
 
 La aplicación permite crear dos clases de unidad conjunta a partir de análisis guardados:
@@ -62,4 +66,3 @@ Los análisis originales no se sustituyen ni se borran. El lote guarda los ident
 ## 9. Repeticiones e histórico
 
 Una consulta repetida de la misma referencia constituye una nueva ejecución y genera un identificador y una fecha propios. El procesamiento por lotes conserva también las referencias repetidas introducidas en el mismo envío; no las descarta como duplicados. En el historial, las ejecuciones de la misma parcela se agrupan consecutivamente, con las repeticiones debajo de su primera entrada, para facilitar su comparación temporal.
-

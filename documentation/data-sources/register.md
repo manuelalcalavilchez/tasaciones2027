@@ -99,3 +99,12 @@ Cuando el aviso legal de datos abiertos de MITECO sea aplicable al recurso concr
 - [Licencia de datos Sentinel — Plan Nacional de Teledetección](https://pnt.ign.es/licencia-de-datos)
 - [Términos de Esri](https://www.esri.com/en-us/legal/terms/full-master-agreement)
 - [Copyright y licencia de OpenStreetMap](https://www.openstreetmap.org/copyright)
+
+## Incendios forestales y erosión — capas de visualización
+
+| Fuente | Servicio / capa | Estado | Límites |
+|---|---|---|---|
+| MITECO / IEPNB | WMS `frec_incend_1996_2005` y `frec_incend_2006_2015` | GetCapabilities y GetMap PNG probados; añadidos al visor | Son frecuencias históricas por periodos cerrados, no un índice actual de peligro ni una predicción de incendio. |
+| MITECO / INES | WMS `ErosionLaminarNiveles`, `ErosionEolica`, `ErosionPotencialNiveles`, `MovimientosMasa`, `carcavas` | GetCapabilities y GetMap PNG probados; añadidos al visor | Capas de visualización. No se declaran intersecciones parcelarias ni valores de riesgo hasta disponer de una consulta vectorial o raster procesable verificada. |
+
+Fuentes oficiales: [Catálogo WMS Biodiversidad y Bosques del MITECO](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/biodiversidad/wms_bdn.html).
