@@ -13,10 +13,10 @@ const builtProperty = (overrides = {}) => ({
 test('normalizes and stores the rural/urban type and initial valuation assumptions', () => {
   assert.deepEqual(normalizeTasacionInputs({
     tipo_tasacion: 'URBANO',
-    initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado', ceeFechaRegistro: '2024-12-01', ceeCalificacion: 'B' },
+    initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado', ceeFechaRegistro: '2024-12-01', ceeCalificacionEnergia: 'B', ceeCalificacionEmisiones: 'B' },
   }), {
     tipo_tasacion: 'urbano',
-    initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado', ceeFechaRegistro: '2024-12-01', ceeCalificacion: 'B' },
+    initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado', ceeFechaRegistro: '2024-12-01', ceeCalificacionEnergia: 'B', ceeCalificacionEmisiones: 'B' },
   });
   assert.throws(() => normalizeTasacionInputs({ tipo_tasacion: 'industrial' }), { status: 422 });
   assert.throws(() => normalizeTasacionInputs({ tipo_tasacion: 'urbano', initialAssumptions: { ceeFechaRegistro: '2024-02-31' } }), { status: 422 });
@@ -61,9 +61,11 @@ test('requires a registered CEE for a completed building in a mortgage valuation
 
 test('accepts a declared registered CEE but clearly states that the platform has not verified it', () => {
   const result = validatePreTasacion(builtProperty({
-    initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado', ceeFechaRegistro: '2024-12-01', ceeCalificacion: 'B' },
+    initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado', ceeFechaRegistro: '2024-12-01', ceeCalificacionEnergia: 'B', ceeCalificacionEmisiones: 'B' },
   }));
   assert.equal(result.ok, true);
+  assert.equal(result.cee.ratingEnergy, 'B');
+  assert.equal(result.cee.ratingEmissions, 'B');
   assert.match(result.cee.verification, /todavía no verifica/);
 });
 
@@ -78,7 +80,7 @@ test('accepts a declared CEE and registration request for a building under const
 
 test('rejects an expired G-rated CEE registered on or after 3 June 2021', () => {
   const result = validatePreTasacion(builtProperty({
-    initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado', ceeFechaRegistro: '2021-06-03', ceeCalificacion: 'G' },
+    initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado', ceeFechaRegistro: '2021-06-03', ceeCalificacionEnergia: 'B', ceeCalificacionEmisiones: 'G' },
   }));
   assert.equal(result.ok, false);
   assert.match(result.blocked.join(' '), /vigencia máxima/);
@@ -86,7 +88,7 @@ test('rejects an expired G-rated CEE registered on or after 3 June 2021', () => 
 
 test('uses ten years for G-rated certificates registered before 3 June 2021', () => {
   const result = validatePreTasacion(builtProperty({
-    initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado', ceeFechaRegistro: '2020-06-03', ceeCalificacion: 'G' },
+    initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado', ceeFechaRegistro: '2020-06-03', ceeCalificacionEnergia: 'G', ceeCalificacionEmisiones: 'B' },
   }));
   assert.equal(result.ok, true);
   assert.equal(result.cee.validUntil, '2030-06-03');
@@ -97,7 +99,7 @@ test('requires date and rating to calculate a registered CEE validity period', (
     initialAssumptions: { finalidad: 'hipotecaria', estadoConstruccion: 'terminado', estadoCee: 'registrado' },
   }));
   assert.equal(result.ok, false);
-  assert.match(result.blocked.join(' '), /fecha de registro y la calificación/);
+  assert.match(result.blocked.join(' '), /fecha de registro y las calificaciones de consumo y emisiones/);
 });
 
 test('does not require a CEE for bare land without buildings', () => {
