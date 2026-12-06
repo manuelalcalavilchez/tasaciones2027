@@ -599,7 +599,7 @@ app.get('/api/valuations', requireAuth, async (req, res, next) => {
     const values = req.session.user.role === 'admin'
       ? await pool.query(`SELECT v.id, v.analysis_id, v.status, v.adopted_value_eur, v.adopted_method, v.updated_at, a.reference_catastral, a.data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id ORDER BY v.updated_at DESC LIMIT 100`)
       : await pool.query(`SELECT v.id, v.analysis_id, v.status, v.adopted_value_eur, v.adopted_method, v.updated_at, a.reference_catastral, a.data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE a.created_by=$1 ORDER BY v.updated_at DESC LIMIT 100`, [req.session.user.id]);
-    res.json(values.rows.map(row => ({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, updatedAt: row.updated_at, municipality: row.data?.cadastralUnits?.[0]?.municipality || null })));
+    res.json(values.rows.map(row => ({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, tipoTasacion: row.data?.tipo_tasacion || null, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, updatedAt: row.updated_at, municipality: row.data?.cadastralUnits?.[0]?.municipality || null })));
   } catch (error) { next(error); }
 });
 
@@ -634,6 +634,8 @@ app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
   try {
     const row = await getValuationCase(req, req.params.id);
     if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
+    const validation = validatePreTasacion(row.analysis_data || {});
+    if (!validation.ok) return res.status(422).json({ detail: validation.message, validation });
     const body = req.body || {};
     const allowedNumeric = ['surfaceM2', 'annualRentEur', 'capitalizationRatePct', 'replacementCostEur', 'improvementsCostEur', 'depreciationPct'];
     const data = { ...(row.data || {}) };
