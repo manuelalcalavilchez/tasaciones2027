@@ -682,83 +682,47 @@ document.addEventListener('DOMContentLoaded', () => {
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  function generatePdfReport(kind) {
+  async function generatePdfReport(kind) {
     const isLot = kind === 'lot';
     if (!isLot && currentLotId) return;
-    if (isLot && !currentLotId) {
-      window.alert('Primero abre un lote para generar su informe.');
+    const entityId = isLot ? currentLotId : currentAnalysisId;
+    if (!entityId) {
+      window.alert(isLot ? 'Primero abre un lote para generar su informe.' : 'Primero realiza o abre un análisis para generar su informe.');
       return;
     }
-    const title = isLot
-      ? document.querySelector('#lot-result-name')?.textContent || 'Lote conjunto'
-      : document.querySelector('#result-reference')?.textContent || 'Análisis catastral';
-    const selectors = isLot ? ['#lot-result', '#map-panel'] : ['#analysis-result'];
-    const sections = selectors.map(selector => {
-      const source = document.querySelector(selector);
-      if (!source || source.hidden) return '';
-      const clone = source.cloneNode(true);
-      clone.removeAttribute('hidden');
-      clone.querySelectorAll('button, .leaflet-control-container, .map-actions').forEach(node => node.remove());
-      clone.querySelectorAll('[hidden]').forEach(node => node.remove());
-      return clone.outerHTML;
-    }).filter(Boolean).join('');
-    if (!sections) {
-      window.alert('Primero realiza o abre un análisis para generar su informe.');
-      return;
+    const button = document.querySelector(isLot ? '#generate-lot-report' : '#generate-analysis-report');
+    button.disabled = true;
+    try {
+      const endpoint = isLot
+        ? `/api/cadastre/lots/${encodeURIComponent(entityId)}/report.pdf`
+        : `/api/cadastre/analyses/${encodeURIComponent(entityId)}/report.pdf`;
+      const response = await fetch(endpoint, { credentials: 'same-origin' });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.detail || 'No se pudo generar el informe PDF.');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const title = isLot
+        ? document.querySelector('#lot-result-name')?.textContent || 'lote-agrario'
+        : document.querySelector('#result-reference')?.textContent || 'finca-rustica';
+      const prefix = isLot ? 'informe-lote-agrario' : 'informe-agrario';
+      link.href = url;
+      link.download = `${prefix}-${title.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      window.alert(error.message);
+    } finally {
+      button.disabled = false;
     }
-    const reportWindow = window.open('', '_blank');
-    if (!reportWindow) {
-      window.alert('El navegador ha bloqueado la ventana del informe. Permite las ventanas emergentes para este sitio e inténtalo de nuevo.');
-      return;
-    }
-    const generatedAt = new Date().toLocaleString('es-ES');
-    reportWindow.document.open();
-    reportWindow.document.write(`<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
-<title>Informe · ${esc(title)}</title>
-<style>
-@page{size:A4;margin:16mm}
-*{box-sizing:border-box}body{margin:0;color:#24352d;font:10pt/1.5 Arial,sans-serif}
-header{padding:0 0 14px;border-bottom:2px solid #315545;margin-bottom:20px}
-header .brand{font-size:9pt;letter-spacing:.14em;font-weight:700;color:#315545}
-header h1{font:26pt Georgia,serif;margin:12px 0 4px;overflow-wrap:anywhere}
-header p{margin:0;color:#68746e;font-size:9pt}
-h2,h3{color:#24352d}h2{font:18pt Georgia,serif}h3{font-size:12pt}
-.panel,.stat{break-inside:avoid;border:1px solid #dce4dd;padding:12px;margin:12px 0;background:#fff}
-.stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.stat strong{display:block;font:19pt Georgia,serif;margin:8px 0 3px;color:#24352d}
-.analysis-columns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.detail-list{display:grid;grid-template-columns:1fr 1fr;gap:9px}
-.detail-list dt{font-size:7pt;text-transform:uppercase;color:#68746e}
-.detail-list dd{margin:3px 0;font-weight:700}
-.data-table{width:100%;border-collapse:collapse;font-size:8pt}
-.data-table th,.data-table td{padding:6px;border-bottom:1px solid #dce4dd;text-align:left;vertical-align:top}
-.data-table th{background:#eef2ed;font-size:7pt;text-transform:uppercase}
-.territorial-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
-.territorial-stats article{border:1px solid #dce4dd;padding:8px}
-.territorial-stats article span,.muted,.map-attribution{color:#68746e}
-.affection-maps{margin:18px 0}.affection-map{margin:12px 0 18px;padding:10px;border:1px solid #dce4dd;break-inside:avoid}.affection-map figcaption{font-weight:700;margin-bottom:8px}.affection-map svg{display:block;width:100%;height:auto;max-height:420px;background:#f2f5f1}.affection-legend{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:8px;font-size:8pt}.affection-legend span{display:inline-flex;align-items:center;gap:5px}.affection-legend i{width:10px;height:10px;display:inline-block;border:1px solid #555}.affection-map-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.affection-map-grid .affection-map{margin:0}.affection-map-grid .affection-map svg{max-height:260px}.affection-map-grid .affection-legend{font-size:7pt}
-#parcel-map{height:330px!important;width:100%;border:1px solid #dce4dd}
-.leaflet-container{font:inherit}
-.source-actions a{display:none}
-a{color:#315545;text-decoration:none}
-footer{border-top:1px solid #dce4dd;margin-top:24px;padding-top:8px;color:#68746e;font-size:8pt}
-@media print{.panel,.stat,.affection-map{break-inside:avoid}.data-table tr{break-inside:avoid}.affection-map-grid{grid-template-columns:1fr 1fr}.affection-map svg{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
-</style></head><body>
-<header><div class="brand">ANÁLISIS TERRITORIAL · TECNOLOGÍA ALCALÁ</div><h1>Informe técnico catastral</h1><p>${esc(title)} · Generado el ${esc(generatedAt)}</p></header>
-${sections}
-<footer>Informe generado a partir de los datos disponibles en la plataforma. Las fuentes y fechas de consulta se muestran en cada apartado cuando están disponibles. Este documento no sustituye certificaciones catastrales ni informes administrativos oficiales.</footer>
-</body></html>`);
-    reportWindow.document.close();
-    window.setTimeout(() => {
-      reportWindow.focus();
-      reportWindow.print();
-    }, 1800);
   }
 
-  document.querySelector('#generate-analysis-report')?.addEventListener('click', () => generatePdfReport('analysis'));
-  document.querySelector('#generate-lot-report')?.addEventListener('click', () => generatePdfReport('lot'));
+  document.querySelector('#generate-analysis-report')?.addEventListener('click', () => { void generatePdfReport('analysis'); });
+  document.querySelector('#generate-lot-report')?.addEventListener('click', () => { void generatePdfReport('lot'); });
 
   document.querySelector('#recent-analyses').addEventListener('change', event => {
     const checkbox = event.target.closest('[data-select-analysis]');

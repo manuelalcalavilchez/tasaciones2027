@@ -110,3 +110,30 @@ CREATE TABLE IF NOT EXISTS valuation_comparables (
 );
 CREATE INDEX IF NOT EXISTS valuation_comparables_case_idx ON valuation_comparables (valuation_id, created_at);
 
+
+
+-- Legacy-compatible cadastral report index. Existing analyses and reports are retained.
+CREATE TABLE IF NOT EXISTS cadastral_reports (
+  id TEXT PRIMARY KEY,
+  analysis_id TEXT NOT NULL REFERENCES cadastral_analyses(id) ON DELETE CASCADE,
+  generated_by BIGINT REFERENCES app_users(id),
+  file_name TEXT NOT NULL,
+  byte_length BIGINT NOT NULL CHECK (byte_length >= 0),
+  generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS cadastral_reports_generated_idx ON cadastral_reports (generated_at DESC);
+
+-- Unified document registry. PDF bytes are regenerated from persisted source records.
+CREATE TABLE IF NOT EXISTS generated_reports (
+  id TEXT PRIMARY KEY,
+  report_type TEXT NOT NULL CHECK (report_type IN ('cadastral', 'valuation', 'lot')),
+  entity_id TEXT NOT NULL,
+  generated_by BIGINT REFERENCES app_users(id),
+  file_name TEXT NOT NULL,
+  byte_length BIGINT NOT NULL CHECK (byte_length >= 0),
+  generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE generated_reports DROP CONSTRAINT IF EXISTS generated_reports_report_type_check;
+ALTER TABLE generated_reports ADD CONSTRAINT generated_reports_report_type_check CHECK (report_type IN ('cadastral', 'valuation', 'lot'));
+CREATE INDEX IF NOT EXISTS generated_reports_generated_idx ON generated_reports (generated_at DESC);
+CREATE INDEX IF NOT EXISTS generated_reports_entity_idx ON generated_reports (report_type, entity_id, generated_at DESC);
