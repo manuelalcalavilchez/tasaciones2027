@@ -55,7 +55,15 @@ Variables de entorno de la API:
 - `INITIAL_ADMIN_PASSWORD_FILE=/run/secrets/tasaciones-admin-password`
 - `SESSION_SECRET_FILE=/run/secrets/tasaciones-session-secret`
 
-Montar únicamente los tres ficheros de secretos indicados, en solo lectura. El código de API (`server.js`, `schema.sql`, `seed-appraisals.json`, `cadastre.js`, `sigpac.js`, `territorial.js`, `lots.js` y `source-metadata.js`) se incluye en la imagen de `Dockerfile.api`; no montar esos archivos ni `node_modules` desde el host.
+Montar únicamente los tres ficheros de secretos indicados, en solo lectura. El código de API (`server.js`, `schema.sql`, `seed-appraisals.json`, `cadastre.js`, `sigpac.js`, `territorial.js`, `lots.js`, `source-metadata.js` y `pre-tasar.js`) se incluye en la imagen de `Dockerfile.api`; no montar esos archivos ni `node_modules` desde el host.
+
+### Flujo híbrido Rural/Urbano y pre-tasación
+
+- El tipo de tasación (`rural` o `urbano`) y las hipótesis iniciales se guardan en `cadastral_analyses.data` (JSONB), sin migración destructiva.
+- `GET /api/validations/pre-tasar?analysisId=...` valida el análisis autenticado y devuelve advertencias y bloqueos.
+- `PUT /api/cadastre/analyses/:id/assumptions` actualiza únicamente el tipo y las hipótesis dentro del JSONB existente, conservando geometrías, fuentes y resultados previos.
+- `POST /api/valuations` repite la validación en servidor y rechaza con HTTP 422 cuando existe un bloqueo.
+- El CEE se exige cuando el inmueble incluye edificio y la finalidad entra en el ámbito de la Orden ECO/805/2003. Se comprueba la vigencia máxima declarada: diez años, o cinco años para calificación G registrada desde el 3 de junio de 2021. La aplicación no verifica el documento ni el asiento registral: requiere revisión documental profesional.
 
 ## Base de datos y persistencia
 
@@ -106,3 +114,5 @@ Antes de cualquier cambio de servicio, generar y verificar una copia de la base.
 ## Migración completa
 
 El `docker-compose.yml` y los Dockerfiles permiten reconstruir los servicios en un VPS nuevo con una base PostgreSQL/PostGIS dedicada. Crear `.env` a partir de `.env.example`, generar secretos nuevos, desplegar con `docker compose up -d --build`, restaurar el dump y verificar login y expedientes antes de cambiar el tráfico DNS.
+
+[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
