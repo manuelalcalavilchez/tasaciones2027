@@ -339,8 +339,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const estado = document.querySelector('#tasacion-estado-construccion').selectedOptions[0]?.textContent || 'No indicado';
     const cee = document.querySelector('#tasacion-cee').selectedOptions[0]?.textContent || 'No indicado';
     const fecha = document.querySelector('#tasacion-cee-fecha').value;
-    const calificacion = document.querySelector('#tasacion-cee-calificacion').value;
-    const ceeDetails = [cee, fecha ? `registro ${fecha}` : null, calificacion ? `calificación ${calificacion}` : null].filter(Boolean).join(' · ');
+    const calificacionEnergia = document.querySelector('#tasacion-cee-calificacion-energia').value;
+    const calificacionEmisiones = document.querySelector('#tasacion-cee-calificacion-emisiones').value;
+    const ceeDetails = [cee, fecha ? `registro ${fecha}` : null, calificacionEnergia ? `consumo ${calificacionEnergia}` : null, calificacionEmisiones ? `emisiones ${calificacionEmisiones}` : null].filter(Boolean).join(' · ');
     document.querySelector('#tasacion-assumptions-summary').textContent = [
       `Tipo: ${tipo === 'urbano' ? 'Urbano' : 'Rural'}`,
       `Finalidad: ${finalidad}`,
@@ -364,7 +365,8 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#tasacion-estado-construccion').value = initialAssumptions.estadoConstruccion || (hasBuildings ? 'desconocido' : 'sin_edificacion');
     document.querySelector('#tasacion-cee').value = initialAssumptions.estadoCee || 'no_aportado';
     document.querySelector('#tasacion-cee-fecha').value = initialAssumptions.ceeFechaRegistro || '';
-    document.querySelector('#tasacion-cee-calificacion').value = initialAssumptions.ceeCalificacion || '';
+    document.querySelector('#tasacion-cee-calificacion-energia').value = initialAssumptions.ceeCalificacionEnergia || initialAssumptions.ceeCalificacion || '';
+    document.querySelector('#tasacion-cee-calificacion-emisiones').value = initialAssumptions.ceeCalificacionEmisiones || initialAssumptions.ceeCalificacion || '';
     renderTasacionAssumptionsSummary();
     const constructions = Array.isArray(data.constructions) ? data.constructions : [];
     const subparcels = Array.isArray(data.subparcels) ? data.subparcels : [];
@@ -496,7 +498,8 @@ document.addEventListener('DOMContentLoaded', () => {
             estadoConstruccion: document.querySelector('#tasacion-estado-construccion').value,
             estadoCee: document.querySelector('#tasacion-cee').value,
             ceeFechaRegistro: document.querySelector('#tasacion-cee-fecha').value,
-            ceeCalificacion: document.querySelector('#tasacion-cee-calificacion').value,
+            ceeCalificacionEnergia: document.querySelector('#tasacion-cee-calificacion-energia').value,
+            ceeCalificacionEmisiones: document.querySelector('#tasacion-cee-calificacion-emisiones').value,
           },
         }),
       });
@@ -529,7 +532,8 @@ document.addEventListener('DOMContentLoaded', () => {
             estadoConstruccion: document.querySelector('#tasacion-estado-construccion').value,
             estadoCee: document.querySelector('#tasacion-cee').value,
             ceeFechaRegistro: document.querySelector('#tasacion-cee-fecha').value,
-            ceeCalificacion: document.querySelector('#tasacion-cee-calificacion').value,
+            ceeCalificacionEnergia: document.querySelector('#tasacion-cee-calificacion-energia').value,
+            ceeCalificacionEmisiones: document.querySelector('#tasacion-cee-calificacion-emisiones').value,
           },
         }),
       });
