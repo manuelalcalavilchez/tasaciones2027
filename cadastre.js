@@ -276,9 +276,16 @@ export function projectToMercator(point) {
   return proj4('EPSG:4326', 'EPSG:3857', point);
 }
 
-function mapExtent(geometry, width, height) {
-  if (!geometry?.coordinates?.length) throw new Error('No hay geometría parcelaria para encuadrar el mapa.');
-  const points = geometry.coordinates.flat(2).map(projectToMercator);
+export function geometryPolygonRings(geometry) {
+  if (geometry?.type === 'Polygon') return [Array.isArray(geometry.coordinates) ? geometry.coordinates : []];
+  if (geometry?.type === 'MultiPolygon') return Array.isArray(geometry.coordinates) ? geometry.coordinates : [];
+  return [];
+}
+
+export function mapExtent(geometry, width, height) {
+  const polygons = geometryPolygonRings(geometry);
+  if (!polygons.length) throw new Error('No hay geometría parcelaria para encuadrar el mapa.');
+  const points = polygons.flat(2).map(projectToMercator);
   let [minX, minY, maxX, maxY] = [
     Math.min(...points.map((point) => point[0])), Math.min(...points.map((point) => point[1])),
     Math.max(...points.map((point) => point[0])), Math.max(...points.map((point) => point[1])),

@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { fetchPnoaMap, projectToMercator } from './cadastre.js';
+import { fetchPnoaMap, projectToMercator, geometryPolygonRings } from './cadastre.js';
 
 const COLORS = { ink: '#172A35', muted: '#63727B', teal: '#147D78', pale: '#EAF2F1', line: '#D9E2E4', white: '#FFFFFF', amber: '#A56A16' };
 const fmt = (value, decimals = 0) => value == null || value === '' ? 'No disponible' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: decimals }).format(Number(value));
@@ -48,12 +48,6 @@ function drawFooter(doc, pageNumber) {
   doc.save().strokeColor(COLORS.line).lineWidth(0.6).moveTo(48, y - 12).lineTo(547, y - 12).stroke().restore();
   doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7).text('DOSSIER DE ANÁLISIS TERRITORIAL · DATOS Y FUENTES IDENTIFICADOS', 48, y - 2, { width: 420 });
   doc.text(String(pageNumber).padStart(2, '0'), 520, y - 2, { width: 27, align: 'right' });
-}
-
-export function geometryPolygonRings(geometry) {
-  if (geometry?.type === 'Polygon') return [list(geometry.coordinates)];
-  if (geometry?.type === 'MultiPolygon') return list(geometry.coordinates);
-  return [];
 }
 
 function drawMapOverlay(doc, map, geometry, box) {

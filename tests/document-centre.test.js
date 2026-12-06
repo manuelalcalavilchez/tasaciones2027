@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { safeDownloadName } from '../download-name.js';
-import { buildCadastralPdf, buildLotPdf, geometryPolygonRings } from '../report.js';
+import { buildCadastralPdf, buildLotPdf } from '../report.js';
+import { geometryPolygonRings } from '../cadastre.js';
 import { buildValuationPdf } from '../valuation-engine/report.js';
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
