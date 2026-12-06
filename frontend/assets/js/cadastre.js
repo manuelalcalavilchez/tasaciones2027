@@ -17,6 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentGeometryKind = 'parcela_catastral';
   let currentMemberAnalysisIds = [];
   let currentAnalysisId = null;
+  let preTasacionRequest = 0;
   let currentLotId = null;
   const selectedAnalysisIds = new Set();
 
@@ -303,6 +304,51 @@ document.addEventListener('DOMContentLoaded', () => {
     button.disabled = !currentGeometry;
   }
 
+  async function loadPreTasacion(analysisId, baseWarnings = []) {
+    const request = ++preTasacionRequest;
+    const notice = document.querySelector('#pre-tasar-blocked-notice');
+    const statusNode = document.querySelector('#pre-tasar-status');
+    const warningsNode = document.querySelector('#analysis-warnings');
+    notice.hidden = true;
+    notice.textContent = '';
+    statusNode.textContent = 'Comprobando los requisitos previos a la valoración…';
+    try {
+      const response = await fetch(`/api/validations/pre-tasar?analysisId=${encodeURIComponent(analysisId)}`, { credentials: 'same-origin' });
+      const validation = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(validation.detail || 'No se pudo completar la validación previa.');
+      if (request !== preTasacionRequest) return;
+      const warnings = [...new Set([...(baseWarnings || []), ...(validation.warnings || [])])];
+      warningsNode.hidden = warnings.length === 0;
+      warningsNode.textContent = warnings.join(' ');
+      if (validation.blocked?.length) {
+        notice.hidden = false;
+        notice.innerHTML = `<strong>${esc(validation.message || 'No se puede continuar con la valoración.')}</strong><ul>${validation.blocked.map(item => `<li>${esc(item)}</li>`).join('')}</ul>`;
+      }
+      statusNode.textContent = [validation.cee?.verification, validation.cee?.validUntil ? `Vigencia máxima calculada hasta ${validation.cee.validUntil}.` : null, validation.message].filter(Boolean).join(' ');
+      statusNode.className = validation.ok ? 'analysis-status success' : 'analysis-status error';
+    } catch (error) {
+      if (request !== preTasacionRequest) return;
+      statusNode.textContent = error.message;
+      statusNode.className = 'analysis-status error';
+    }
+  }
+
+  function renderTasacionAssumptionsSummary() {
+    const tipo = document.querySelector('#tasacion-tipo').value;
+    const finalidad = document.querySelector('#tasacion-finalidad').selectedOptions[0]?.textContent || 'No indicada';
+    const estado = document.querySelector('#tasacion-estado-construccion').selectedOptions[0]?.textContent || 'No indicado';
+    const cee = document.querySelector('#tasacion-cee').selectedOptions[0]?.textContent || 'No indicado';
+    const fecha = document.querySelector('#tasacion-cee-fecha').value;
+    const calificacion = document.querySelector('#tasacion-cee-calificacion').value;
+    const ceeDetails = [cee, fecha ? `registro ${fecha}` : null, calificacion ? `calificación ${calificacion}` : null].filter(Boolean).join(' · ');
+    document.querySelector('#tasacion-assumptions-summary').textContent = [
+      `Tipo: ${tipo === 'urbano' ? 'Urbano' : 'Rural'}`,
+      `Finalidad: ${finalidad}`,
+      `Edificación: ${estado}`,
+      `CEE (declaración pendiente de revisión documental): ${ceeDetails}`,
+    ].join(' · ');
+  }
+
   function renderAnalysis(payload) {
     currentLotId = null;
     document.querySelector('#analysis-result').classList.remove('lot-map-only');
@@ -311,6 +357,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const data = payload.data || payload;
     currentAnalysisId = payload.id || null;
     const units = Array.isArray(data.cadastralUnits) ? data.cadastralUnits : [];
+    const hasBuildings = (data.constructions || []).length > 0 || units.some(unit => Number(unit.yearBuilt) > 0);
+    const initialAssumptions = data.initialAssumptions || {};
+    document.querySelector('#tasacion-tipo').value = data.tipo_tasacion || (units[0]?.propertyType === 'UR' ? 'urbano' : 'rural');
+    document.querySelector('#tasacion-finalidad').value = initialAssumptions.finalidad || 'hipotecaria';
+    document.querySelector('#tasacion-estado-construccion').value = initialAssumptions.estadoConstruccion || (hasBuildings ? 'desconocido' : 'sin_edificacion');
+    document.querySelector('#tasacion-cee').value = initialAssumptions.estadoCee || 'no_aportado';
+    document.querySelector('#tasacion-cee-fecha').value = initialAssumptions.ceeFechaRegistro || '';
+    document.querySelector('#tasacion-cee-calificacion').value = initialAssumptions.ceeCalificacion || '';
+    renderTasacionAssumptionsSummary();
     const constructions = Array.isArray(data.constructions) ? data.constructions : [];
     const subparcels = Array.isArray(data.subparcels) ? data.subparcels : [];
     const primary = units[0] || {};
@@ -348,6 +403,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const warnings = document.querySelector('#analysis-warnings');
     if (data.warnings?.length) { warnings.hidden = false; warnings.textContent = data.warnings.join(' '); } else { warnings.hidden = true; }
     result.hidden = false;
+    if (currentAnalysisId) void loadPreTasacion(currentAnalysisId, data.warnings || []);
     currentGeometryKind = 'parcela_catastral';
     currentGeometrySource = 'Catastro INSPIRE WFS GetParcel; consulta descriptiva Catastro cuando corresponda';
     currentMemberAnalysisIds = payload.id ? [payload.id] : [];
@@ -384,7 +440,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const position = group.findIndex(item => item.id === row.id);
         const isRepeat = position > 0;
         const stamp = new Date(row.createdAt).toLocaleString('es-ES');
-        return `<tr class="${isRepeat ? 'analysis-repeat-row' : 'analysis-group-row'}"><td><input type="checkbox" aria-label="Seleccionar análisis ${esc(row.referenceCatastral)}" data-select-analysis="${esc(row.id)}" ${selectedAnalysisIds.has(row.id) ? 'checked' : ''}></td><td><strong>${isRepeat ? '↳ ' : ''}${esc(row.referenceCatastral)}</strong><small class="muted">${isRepeat ? `Repetición ${position + 1} del mismo elemento` : group.length > 1 ? `${group.length} análisis de esta parcela` : 'Análisis'}</small></td><td>${esc([row.municipality, row.province].filter(Boolean).join(' · '))}</td><td>${row.areaM2 == null ? '—' : `${number(row.areaM2)} m²`}</td><td>${stamp}</td><td><button class="button small-button" type="button" data-open-analysis="${esc(row.id)}">Abrir</button></td></tr>`;
+        return `<tr class="${isRepeat ? 'analysis-repeat-row' : 'analysis-group-row'}"><td><input type="checkbox" aria-label="Seleccionar análisis ${esc(row.referenceCatastral)}" data-select-analysis="${esc(row.id)}" ${selectedAnalysisIds.has(row.id) ? 'checked' : ''}></td><td><strong>${isRepeat ? '↳ ' : ''}${esc(row.referenceCatastral)}</strong><small class="muted">${row.tipoTasacion ? `Tipo: ${row.tipoTasacion === 'urbano' ? 'Urbano' : 'Rural'} · ` : ''}${isRepeat ? `Repetición ${position + 1} del mismo elemento` : group.length > 1 ? `${group.length} análisis de esta parcela` : 'Análisis'}</small></td><td>${esc([row.municipality, row.province].filter(Boolean).join(' · '))}</td><td>${row.areaM2 == null ? '—' : `${number(row.areaM2)} m²`}</td><td>${stamp}</td><td><button class="button small-button" type="button" data-open-analysis="${esc(row.id)}">Abrir</button></td></tr>`;
       }).join('') : '<tr><td colspan="6">Todavía no hay análisis guardados.</td></tr>';
       updateLotSelection();
     } catch (error) { body.innerHTML = `<tr><td colspan="6">${esc(error.message)}</td></tr>`; }
@@ -432,7 +488,17 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const response = await fetch('/api/cadastre/analyses', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ referenceCatastral: form.elements.referenceCatastral.value }),
+        body: JSON.stringify({
+          referenceCatastral: form.elements.referenceCatastral.value,
+          tipo_tasacion: document.querySelector('#tasacion-tipo').value,
+          initialAssumptions: {
+            finalidad: document.querySelector('#tasacion-finalidad').value,
+            estadoConstruccion: document.querySelector('#tasacion-estado-construccion').value,
+            estadoCee: document.querySelector('#tasacion-cee').value,
+            ceeFechaRegistro: document.querySelector('#tasacion-cee-fecha').value,
+            ceeCalificacion: document.querySelector('#tasacion-cee-calificacion').value,
+          },
+        }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'No se pudo completar el análisis.');
@@ -446,6 +512,38 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally { button.disabled = false; }
   });
 
+
+  document.querySelector('#save-tasacion-assumptions')?.addEventListener('click', async () => {
+    if (!currentAnalysisId) return;
+    const saveButton = document.querySelector('#save-tasacion-assumptions');
+    const statusNode = document.querySelector('#pre-tasar-status');
+    saveButton.disabled = true;
+    statusNode.textContent = 'Guardando las hipótesis en el expediente y revalidando…';
+    try {
+      const response = await fetch(`/api/cadastre/analyses/${encodeURIComponent(currentAnalysisId)}/assumptions`, {
+        method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tipo_tasacion: document.querySelector('#tasacion-tipo').value,
+          initialAssumptions: {
+            finalidad: document.querySelector('#tasacion-finalidad').value,
+            estadoConstruccion: document.querySelector('#tasacion-estado-construccion').value,
+            estadoCee: document.querySelector('#tasacion-cee').value,
+            ceeFechaRegistro: document.querySelector('#tasacion-cee-fecha').value,
+            ceeCalificacion: document.querySelector('#tasacion-cee-calificacion').value,
+          },
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'No se pudieron guardar las hipótesis.');
+      renderTasacionAssumptionsSummary();
+      statusNode.textContent = 'Datos guardados. Actualizando la validación previa…';
+      await loadPreTasacion(currentAnalysisId, data.data?.warnings || []);
+      await loadRecent();
+    } catch (error) {
+      statusNode.textContent = error.message;
+      statusNode.className = 'analysis-status error';
+    } finally { saveButton.disabled = false; }
+  });
 
   document.querySelector('#batch-file')?.addEventListener('change', async (event) => {
     const file = event.target.files?.[0];
@@ -748,3 +846,5 @@ ${sections}
   loadLots();
 });
 
+
+[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
