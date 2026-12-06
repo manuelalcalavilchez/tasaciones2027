@@ -678,6 +678,9 @@ app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
     res.json({ id: row.id, status, data, calculations, adoptedValueEur: adoptedValue, adoptedMethod });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
+    if (Number.isInteger(error.status) && error.status >= 400 && error.status < 500) {
+      return res.status(error.status).json({ detail: error.message });
+    }
     next(error);
   } finally { client.release(); }
 });

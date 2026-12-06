@@ -476,7 +476,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'No se pudo completar la consulta SIGPAC.');
       renderSigpac(data);
-      status.textContent += ' · Resultado guardado en el expediente.';
+      await loadPreTasacion(currentAnalysisId, data.warnings || []);
+      status.textContent += ' · Resultado guardado en el expediente y validación actualizada.';
     } catch (error) {
       status.textContent = error.message;
     } finally {
