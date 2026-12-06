@@ -168,5 +168,3 @@ CREATE TABLE IF NOT EXISTS source_documents (
 );
 CREATE INDEX IF NOT EXISTS source_documents_analysis_idx ON source_documents (analysis_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS source_documents_owner_idx ON source_documents (created_by, created_at DESC);
-
-[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
