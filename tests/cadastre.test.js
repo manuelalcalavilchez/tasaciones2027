@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliseReference, parseParcelGeometry, getPlanningSourceForProvince } from '../cadastre.js';
+import { normaliseReference, parseParcelGeometry, geometryPolygonRings, mapExtent } from '../cadastre.js';
 
 test('normalises supported cadastral reference lengths', () => {
   assert.equal(normaliseReference(' 2749704yj0624n '), '2749704YJ0624N');
@@ -23,10 +23,17 @@ test('parses INSPIRE WFS geographic axes into GeoJSON longitude/latitude', () =>
 });
 
 
-test('selects the regional planning WMS according to the cadastral province', () => {
-  assert.match(getPlanningSourceForProvince('Valencia').service, /Planeamiento/);
-  assert.match(getPlanningSourceForProvince('Alicante').name, /Valencià/);
-  assert.match(getPlanningSourceForProvince('Castellón').name, /Valencià/);
-  assert.match(getPlanningSourceForProvince('Murcia').name, /Murcia/);
-  assert.match(getPlanningSourceForProvince('Almería').name, /Sistema de Información Urbana/);
+test('map extent and polygon helpers preserve coordinate pairs for Polygon and MultiPolygon', () => {
+  const ring = [[-2.5, 36.8], [-2.4, 36.8], [-2.4, 36.9], [-2.5, 36.8]];
+  const polygon = { type: 'Polygon', coordinates: [ring] };
+  const multiPolygon = { type: 'MultiPolygon', coordinates: [[ring], [ring]] };
+  assert.deepEqual(geometryPolygonRings(polygon), [[ring]]);
+  assert.deepEqual(geometryPolygonRings(multiPolygon), [[ring], [ring]]);
+  for (const geometry of [polygon, multiPolygon]) {
+    const bbox = mapExtent(geometry, 1100, 760);
+    assert.equal(bbox.length, 4);
+    assert.ok(bbox.every(Number.isFinite));
+  }
+  assert.throws(() => mapExtent({ type: 'Polygon', coordinates: [] }, 1100, 760), /coordenadas no válidas/);
+  assert.throws(() => mapExtent({ type: 'Polygon', coordinates: [[[NaN, 36.8], [-2.4, 36.8], [-2.4, 36.9]]] }, 1100, 760), /coordenadas no válidas/);
 });

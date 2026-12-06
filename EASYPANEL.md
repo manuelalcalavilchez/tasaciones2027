@@ -55,7 +55,15 @@ Variables de entorno de la API:
 - `INITIAL_ADMIN_PASSWORD_FILE=/run/secrets/tasaciones-admin-password`
 - `SESSION_SECRET_FILE=/run/secrets/tasaciones-session-secret`
 
-Montar únicamente los tres ficheros de secretos indicados, en solo lectura. El código (`server.js`, `schema.sql` y `seed-appraisals.json`) ya se incluye en la imagen de `Dockerfile.api`; no montar esos archivos ni `node_modules` desde el host.
+Montar únicamente los tres ficheros de secretos indicados, en solo lectura. El código de API (`server.js`, `schema.sql`, `seed-appraisals.json`, `cadastre.js`, `sigpac.js`, `territorial.js`, `lots.js`, `source-metadata.js` y `pre-tasar.js`) se incluye en la imagen de `Dockerfile.api`; no montar esos archivos ni `node_modules` desde el host.
+
+### Flujo híbrido Rural/Urbano y pre-tasación
+
+- El tipo de tasación queda fijado a `rural`; las hipótesis iniciales se guardan en `cadastral_analyses.data` (JSONB), sin migración destructiva.
+- `GET /api/validations/pre-tasar?analysisId=...` valida el análisis autenticado y devuelve advertencias y bloqueos.
+- `PUT /api/cadastre/analyses/:id/assumptions` actualiza únicamente el tipo y las hipótesis dentro del JSONB existente, conservando geometrías, fuentes y resultados previos.
+- `POST /api/valuations` repite la validación en servidor y rechaza con HTTP 422 cuando existe un bloqueo.
+- El CEE se exige cuando el inmueble incluye edificio y la finalidad entra en el ámbito de la Orden ECO/805/2003. Se comprueba la vigencia máxima declarada: diez años, o cinco años si la calificación G aparece en cualquiera de los dos indicadores (consumo energético o emisiones) y el certificado se registró desde el 3 de junio de 2021. La aplicación no verifica el documento ni el asiento registral: requiere revisión documental profesional.
 
 ## Base de datos y persistencia
 

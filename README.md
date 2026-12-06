@@ -44,8 +44,8 @@ La base de producción actual es el servicio compartido `bbdd_db`, con base lóg
 
 - Dirección General del Catastro: `Consulta_DNPRC` y cartografía INSPIRE WFS `GetParcel`.
 - IGN/CNIG: PNOA Máxima Actualidad, PNOA histórico y mapa raster WMS.
-- Catastro WMS para cartografía parcelaria; SIU nacional; planeamiento GVA y Murcia según provincia.
-- Inventario de integración futura: orquestador catastral, KML, altimetría, pendientes, urbanismo, Red Natura 2000, geovisores, CAD, clima y herramientas documentales.
+- Catastro WMS, SIGPAC/FEGA, PNOA, IGN/CNIG y capas rurales de agua, relieve y protección territorial.
+- Ámbito de producto: análisis y tasación de fincas rústicas y explotaciones agrarias. El visor conserva cartografía contextual, SIGPAC, vías pecuarias, espacios protegidos, incendios y erosión, sin sustituir certificaciones oficiales.
 
 ## Desarrollo y despliegue
 
@@ -84,3 +84,8 @@ El módulo de análisis catastral permite calcular bajo demanda elevación, pend
 El contexto territorial incluye también vías pecuarias clasificadas y cartografía hidráulica del SNCZI (DPH deslindado/estimado, zona de flujo preferente y periodos de retorno T=10/50/100/500), con intersección geométrica y estado individual por fuente.
 
 El visor incorpora además capas históricas de frecuencia de incendios (1996–2015) y cartografía INES de erosión laminar, eólica, potencial, movimientos en masa y cárcavas. Se muestran como contexto cartográfico, sin presentarlas como índices actuales ni como intersecciones parcelarias calculadas.
+
+
+## Alcance agrario
+
+Tasaciones2027 se desarrolla exclusivamente para análisis territorial y tasación de fincas rústicas y explotaciones agrarias. No ofrece tasación de viviendas, locales, solares ni otros activos urbanos.

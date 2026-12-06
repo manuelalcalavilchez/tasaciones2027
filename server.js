@@ -7,9 +7,12 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fetchCadastralData, normaliseReference } from './cadastre.js';
 import { calculateValuation } from './valuation-engine/calculation.js';
+import { normalizeCropBudgets } from './valuation-engine/agrarian-income.js';
 import { analyzeTerritorialContext } from './territorial.js';
 import { fetchSigpacAnalysis } from './sigpac.js';
 import { mergePolygonGeometries } from './lots.js';
+import { collectLotSourceRecords, publicAnalysisData } from './source-metadata.js';
+import { normalizeTasacionInputs, validatePreTasacion } from './pre-tasar.js';
 
 const { Pool } = pg;
 const app = express();
@@ -318,7 +321,7 @@ app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
 app.get('/api/cadastre/lookup/:reference', requireAuth, async (req, res, next) => {
   try {
     const data = await fetchCadastralData(req.params.reference);
-    res.json(data);
+    res.json(publicAnalysisData(data));
   } catch (error) {
     res.status(error.status || 502).json({ detail: error.message || 'No se pudo consultar Catastro.' });
   }
@@ -342,11 +345,23 @@ app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
         const reference = references[index];
         try {
           const normalized = normaliseReference(reference);
-          const data = await fetchCadastralData(normalized);
+          const cadastralData = await fetchCadastralData(normalized);
+          const tipo_tasacion = 'rural';
+          const hasBuildings = (cadastralData.constructions || []).length > 0
+            || (cadastralData.cadastralUnits || []).some(unit => Number(unit.yearBuilt) > 0);
+          const data = {
+            ...cadastralData,
+            tipo_tasacion,
+            initialAssumptions: {
+              finalidad: 'hipotecaria',
+              estadoConstruccion: hasBuildings ? 'desconocido' : 'sin_edificacion',
+              estadoCee: 'no_aportado',
+            },
+          };
           const id = randomUUID();
           await pool.query('INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7)', [id, normalized, data.parcelReference, JSON.stringify(data), JSON.stringify(data.geometry || null), JSON.stringify(data.sources), req.session.user.id]);
-          await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: normalized, batch: true });
-          results[index] = { reference: normalized, status: 'created', analysisId: id, parcelReference: data.parcelReference, municipality: data.cadastralUnits?.[0]?.municipality || null };
+          await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: normalized, batch: true, tipo_tasacion });
+          results[index] = { reference: normalized, status: 'created', analysisId: id, parcelReference: data.parcelReference, municipality: data.cadastralUnits?.[0]?.municipality || null, tipoTasacion: tipo_tasacion };
         } catch (error) { results[index] = { reference, status: 'error', detail: error.message || 'Consulta fallida' }; }
       }
     }
@@ -370,6 +385,7 @@ app.get('/api/cadastre/analyses', requireAuth, async (_req, res, next) => {
       municipality: row.data?.cadastralUnits?.[0]?.municipality || null,
       province: row.data?.cadastralUnits?.[0]?.province || null,
       areaM2: row.data?.parcel?.areaM2 || row.data?.property?.landSurfaceM2 || null,
+      tipoTasacion: row.data?.tipo_tasacion || null,
     })));
   } catch (error) { next(error); }
 });
@@ -377,15 +393,17 @@ app.get('/api/cadastre/analyses', requireAuth, async (_req, res, next) => {
 app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
   try {
     const reference = normaliseReference(req.body?.referenceCatastral);
-    const data = await fetchCadastralData(reference);
+    const { tipo_tasacion, initialAssumptions } = normalizeTasacionInputs(req.body || {});
+    const cadastralData = await fetchCadastralData(reference);
+    const data = { ...cadastralData, tipo_tasacion, initialAssumptions };
     const id = randomUUID();
     const geometry = data.geometry || null;
     await pool.query(
       'INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7)',
       [id, reference, data.parcelReference, JSON.stringify(data), JSON.stringify(geometry), JSON.stringify(data.sources), req.session.user.id],
     );
-    await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: reference });
-    res.status(201).json({ id, referenceCatastral: reference, parcelReference: data.parcelReference, createdAt: new Date().toISOString(), data });
+    await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: reference, tipo_tasacion, finalidad: initialAssumptions.finalidad });
+    res.status(201).json({ id, referenceCatastral: reference, parcelReference: data.parcelReference, createdAt: new Date().toISOString(), data: publicAnalysisData(data) });
   } catch (error) {
     res.status(error.status || 502).json({ detail: error.message || 'No se pudo crear el análisis catastral.' });
   }
@@ -400,9 +418,20 @@ app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
     const row = result.rows[0];
-    res.json({ id: row.id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, createdAt: row.created_at, data: row.data, geometry: row.geometry_geojson, sources: row.source_metadata });
+    res.json({ id: row.id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, createdAt: row.created_at, data: publicAnalysisData(row.data), geometry: row.geometry_geojson, sources: row.source_metadata });
   } catch (error) { next(error); }
 });
+
+function isOutOfScopeAnalysis(data = {}) {
+  const type = String(data?.tipo_tasacion || '').trim().toLowerCase();
+  return Boolean(type && type !== 'rural');
+}
+
+function outOfScopeAnalysisError() {
+  const error = new Error('Este analisis historico esta fuera del ambito agrario y se conserva solo para consulta.');
+  error.status = 409;
+  return error;
+}
 
 async function getLotRows(req, ids) {
   const uniqueIds = [...new Set(ids.map(value => String(value)))];
@@ -414,6 +443,7 @@ async function getLotRows(req, ids) {
     : 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
   const result = await pool.query(query, isAdmin ? [uniqueIds] : [uniqueIds, req.session.user.id]);
   if (result.rowCount !== uniqueIds.length) throw new Error('Algún análisis seleccionado no existe o no tienes permiso para utilizarlo.');
+  if (result.rows.some(row => isOutOfScopeAnalysis(row.data))) throw outOfScopeAnalysisError();
   return result.rows;
 }
 
@@ -471,6 +501,7 @@ app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
       geometries = recintos.map(item => item.geometry);
       lotData = { ...lotData, unit: 'recintos SIGPAC', recintos: recintos.map(({ geometry, ...item }) => item), recintosCount: recintos.length, sources: sigpacSources, warnings: [...new Set(sigpacWarnings)] };
     }
+    lotData.sources = collectLotSourceRecords(rows, lotData);
     const merged = mergePolygonGeometries(geometries);
     const id = randomUUID();
     const result = await pool.query(
@@ -480,7 +511,9 @@ app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
     await audit(req, 'create', 'cadastral_lot', id, { type, name, memberCount: rows.length, areaM2: merged.areaM2 });
     res.status(201).json({ id, type, name, memberCount: rows.length, areaM2: merged.areaM2, geometry: merged.geometry, data: lotData, createdAt: result.rows[0].created_at });
   } catch (error) {
-    const status = /Selecciona al menos|como máximo|no existe o no tienes permiso|no tienen geometría|No hay geometrías|No se pudo unir/.test(error.message) ? 422 : 502;
+    const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500
+      ? error.status
+      : (/Selecciona al menos|como m\u00e1ximo|no existe o no tienes permiso|no tienen geometr\u00eda|No hay geometr\u00edas|No se pudo unir/.test(error.message) ? 422 : 502);
     res.status(status).json({ detail: error.message || 'No se pudo crear el lote.' });
   }
 });
@@ -492,21 +525,40 @@ app.get('/api/cadastre/lots/:id', requireAuth, async (req, res, next) => {
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });
     const row = result.rows[0];
-    res.json({ id: row.id, type: row.lot_type, name: row.name, memberAnalysisIds: row.member_analysis_ids, areaM2: row.area_m2, geometry: row.geometry_geojson, data: row.data, territorial: row.data?.territorial || null, createdAt: row.created_at });
+    const memberQuery = isAdmin
+      ? 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[])'
+      : 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
+    const memberIds = row.member_analysis_ids || row.data?.sourceAnalysisIds || [];
+    const members = await pool.query(memberQuery, isAdmin ? [memberIds] : [memberIds, req.session.user.id]);
+    const data = { ...(row.data || {}), sources: collectLotSourceRecords(members.rows, row.data || {}) };
+    if (members.rowCount !== memberIds.length) data.sourceProvenanceWarning = 'No se pudieron recuperar las fuentes de todos los análisis de origen.';
+    else delete data.sourceProvenanceWarning;
+    res.json({ id: row.id, type: row.lot_type, name: row.name, memberAnalysisIds: row.member_analysis_ids, areaM2: row.area_m2, geometry: row.geometry_geojson, data, sources: data.sources, territorial: data.territorial || null, createdAt: row.created_at });
   } catch (error) { next(error); }
 });
 
 app.post('/api/cadastre/lots/:id/territorial', requireAuth, async (req, res, next) => {
   try {
     const isAdmin = req.session.user.role === 'admin';
-    const query = isAdmin ? 'SELECT id, geometry_geojson, data FROM cadastral_lots WHERE id=$1' : 'SELECT id, geometry_geojson, data FROM cadastral_lots WHERE id=$1 AND created_by=$2';
+    const query = isAdmin ? 'SELECT id, geometry_geojson, data, member_analysis_ids FROM cadastral_lots WHERE id=$1' : 'SELECT id, geometry_geojson, data, member_analysis_ids FROM cadastral_lots WHERE id=$1 AND created_by=$2';
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });
     const row = result.rows[0];
+    const memberIds = row.member_analysis_ids || row.data?.sourceAnalysisIds || [];
+    const memberQuery = isAdmin
+      ? 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[])'
+      : 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
+    const members = await pool.query(memberQuery, isAdmin ? [memberIds] : [memberIds, req.session.user.id]);
+    if (members.rowCount !== memberIds.length) return res.status(409).json({ detail: 'No se puede analizar un lote cuyos analisis de origen ya no estan disponibles.' });
+    if (members.rows.some(member => isOutOfScopeAnalysis(member.data))) return res.status(409).json({ detail: outOfScopeAnalysisError().message });
     const territorial = await analyzeTerritorialContext(row.geometry_geojson);
-    await pool.query("UPDATE cadastral_lots SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{territorial}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(territorial)]);
+    const updatedData = { ...(row.data || {}), territorial };
+    updatedData.sources = collectLotSourceRecords(members.rows, updatedData);
+    if (members.rowCount !== memberIds.length) updatedData.sourceProvenanceWarning = 'No se pudieron recuperar las fuentes de todos los análisis de origen.';
+    else delete updatedData.sourceProvenanceWarning;
+    await pool.query('UPDATE cadastral_lots SET data=$2::jsonb WHERE id=$1', [row.id, JSON.stringify(updatedData)]);
     await audit(req, 'analyze_territorial_context', 'cadastral_lot', row.id, { terrainStatus: territorial.terrain?.status, protectedIntersectionCount: territorial.protectedAreas?.intersections?.length || 0 });
-    res.json(territorial);
+    res.json({ ...territorial, sources: updatedData.sources, sourceProvenanceWarning: updatedData.sourceProvenanceWarning || null });
   } catch (error) { next(error); }
 });
 
@@ -519,6 +571,41 @@ async function getOwnedAnalysis(req, analysisId) {
   const result = await pool.query(query, req.session.user.role === 'admin' ? [analysisId] : [analysisId, req.session.user.id]);
   return result.rows[0] || null;
 }
+
+app.put('/api/cadastre/analyses/:id/assumptions', requireAuth, async (req, res, next) => {
+  try {
+    const existing = await getOwnedAnalysis(req, req.params.id);
+    if (!existing) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    if (existing.data?.tipo_tasacion && String(existing.data.tipo_tasacion).toLowerCase() !== 'rural') {
+      return res.status(409).json({ detail: 'Este análisis histórico está fuera del ámbito agrario y se conserva solo para consulta.' });
+    }
+    const { tipo_tasacion, initialAssumptions } = normalizeTasacionInputs(req.body || {});
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? "UPDATE cadastral_analyses SET data=jsonb_set(jsonb_set(COALESCE(data,'{}'::jsonb),'{tipo_tasacion}',to_jsonb($2::text),TRUE),'{initialAssumptions}',$3::jsonb,TRUE) WHERE id=$1 RETURNING data"
+      : "UPDATE cadastral_analyses SET data=jsonb_set(jsonb_set(COALESCE(data,'{}'::jsonb),'{tipo_tasacion}',to_jsonb($2::text),TRUE),'{initialAssumptions}',$3::jsonb,TRUE) WHERE id=$1 AND created_by=$4 RETURNING data";
+    const values = isAdmin
+      ? [req.params.id, tipo_tasacion, JSON.stringify(initialAssumptions)]
+      : [req.params.id, tipo_tasacion, JSON.stringify(initialAssumptions), req.session.user.id];
+    const result = await pool.query(query, values);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    const data = result.rows[0].data;
+    await audit(req, 'update_valuation_assumptions', 'cadastral_analysis', req.params.id, { tipo_tasacion, finalidad: initialAssumptions.finalidad });
+    res.json({ id: req.params.id, data: publicAnalysisData(data), validation: validatePreTasacion(data) });
+  } catch (error) {
+    res.status(error.status || 500).json({ detail: error.message || 'No se pudieron guardar las hipótesis de tasación.' });
+  }
+});
+
+app.get('/api/validations/pre-tasar', requireAuth, async (req, res, next) => {
+  try {
+    const analysisId = String(req.query.analysisId || '');
+    if (!analysisId) return res.status(422).json({ detail: 'Indica el identificador del análisis.' });
+    const analysis = await getOwnedAnalysis(req, analysisId);
+    if (!analysis) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    res.json(validatePreTasacion(analysis.data || {}));
+  } catch (error) { next(error); }
+});
 
 async function getValuationCase(req, caseId) {
   const query = req.session.user.role === 'admin'
@@ -533,7 +620,7 @@ app.get('/api/valuations', requireAuth, async (req, res, next) => {
     const values = req.session.user.role === 'admin'
       ? await pool.query(`SELECT v.id, v.analysis_id, v.status, v.adopted_value_eur, v.adopted_method, v.updated_at, a.reference_catastral, a.data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id ORDER BY v.updated_at DESC LIMIT 100`)
       : await pool.query(`SELECT v.id, v.analysis_id, v.status, v.adopted_value_eur, v.adopted_method, v.updated_at, a.reference_catastral, a.data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE a.created_by=$1 ORDER BY v.updated_at DESC LIMIT 100`, [req.session.user.id]);
-    res.json(values.rows.map(row => ({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, updatedAt: row.updated_at, municipality: row.data?.cadastralUnits?.[0]?.municipality || null })));
+    res.json(values.rows.map(row => ({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, tipoTasacion: row.data?.tipo_tasacion || null, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, updatedAt: row.updated_at, municipality: row.data?.cadastralUnits?.[0]?.municipality || null })));
   } catch (error) { next(error); }
 });
 
@@ -542,6 +629,8 @@ app.post('/api/valuations', requireAuth, async (req, res, next) => {
     const analysisId = String(req.body?.analysisId || '');
     const analysis = await getOwnedAnalysis(req, analysisId);
     if (!analysis) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    const validation = validatePreTasacion(analysis.data || {});
+    if (!validation.ok) return res.status(422).json({ detail: validation.message, validation });
     const existing = await pool.query('SELECT id FROM valuation_cases WHERE analysis_id=$1', [analysisId]);
     if (existing.rowCount) return res.status(409).json({ detail: 'Este análisis ya tiene una hoja de valoración.', id: existing.rows[0].id });
     const id = randomUUID();
@@ -557,7 +646,7 @@ app.get('/api/valuations/:id', requireAuth, async (req, res, next) => {
     const row = await getValuationCase(req, req.params.id);
     if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
     const comps = await pool.query('SELECT id, source, source_url AS "sourceUrl", reference, municipality, transaction_date AS "transactionDate", surface_m2 AS "surfaceM2", price_eur AS "priceEur", adjustment_pct AS "adjustmentPct", verified, notes FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [row.id]);
-    res.json({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, data: row.data, analysisData: row.analysis_data, calculations: row.calculations, comparables: comps.rows });
+    res.json({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, data: row.data, analysisData: publicAnalysisData(row.analysis_data), calculations: row.calculations, comparables: comps.rows });
   } catch (error) { next(error); }
 });
 
@@ -566,6 +655,8 @@ app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
   try {
     const row = await getValuationCase(req, req.params.id);
     if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
+    const validation = validatePreTasacion(row.analysis_data || {});
+    if (!validation.ok) return res.status(422).json({ detail: validation.message, validation });
     const body = req.body || {};
     const allowedNumeric = ['surfaceM2', 'annualRentEur', 'capitalizationRatePct', 'replacementCostEur', 'improvementsCostEur', 'depreciationPct'];
     const data = { ...(row.data || {}) };
@@ -579,6 +670,7 @@ app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
     data.cultivationNotes = String(body.cultivationNotes || '').slice(0, 10000);
     data.improvementsDescription = String(body.improvementsDescription || '').slice(0, 10000);
     data.reservesNotes = String(body.reservesNotes || '').slice(0, 10000);
+    data.cropBudgets = body.cropBudgets === undefined ? (data.cropBudgets || []) : normalizeCropBudgets(body.cropBudgets, data.surfaceM2);
     const comparables = Array.isArray(body.comparables) ? body.comparables : [];
     if (comparables.length > 100) return res.status(422).json({ detail: 'Máximo 100 comparables por hoja.' });
     for (const item of comparables) {
@@ -602,6 +694,9 @@ app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
     res.json({ id: row.id, status, data, calculations, adoptedValueEur: adoptedValue, adoptedMethod });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
+    if (Number.isInteger(error.status) && error.status >= 400 && error.status < 500) {
+      return res.status(error.status).json({ detail: error.message });
+    }
     next(error);
   } finally { client.release(); }
 });
@@ -618,6 +713,7 @@ app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res,
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado.' });
     const row = result.rows[0];
+    if (isOutOfScopeAnalysis(row.data)) return res.status(409).json({ detail: outOfScopeAnalysisError().message });
     const geometry = row.geometry_geojson || row.data?.geometry;
     if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para estudiar el relieve y las afecciones.' });
     const territorial = await analyzeTerritorialContext(geometry);
@@ -641,6 +737,7 @@ app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado.' });
     const row = result.rows[0];
+    if (isOutOfScopeAnalysis(row.data)) return res.status(409).json({ detail: outOfScopeAnalysisError().message });
     const geometry = row.geometry_geojson || row.data?.geometry;
     if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para consultar SIGPAC.' });
     const sigpac = await fetchSigpacAnalysis(geometry);

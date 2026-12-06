@@ -7,9 +7,6 @@ const PNOA_WMS = 'https://www.ign.es/wms-inspire/pnoa-ma';
 const PNOA_HISTORIC_WMS = 'https://www.ign.es/wms/pnoa-historico';
 const IGN_RASTER_WMS = 'https://www.ign.es/wms-inspire/mapa-raster';
 const CATASTRO_WMS = 'https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx';
-const SIU_WMS = 'https://mapas.fomento.gob.es/arcgis/services/SIU/Servicios_OGC/MapServer/WMSServer';
-const GVA_PLANNING_WMS = 'https://terramapas.icv.gva.es/0702_Planeamiento';
-const MURCIA_PLANNING_WMS = 'https://mapas-gis-inter.carm.es/geoserver/SIT_USU_PLA_URB_CARM/wms';
 const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
@@ -124,9 +121,9 @@ function normaliseUnit(unit) {
   const rc = id.rc || {};
   const location = unit?.dt || {};
   const locs = location?.locs || {};
-  const urban = locs?.lous?.lourb || locs?.lors?.lourb || {};
+  const addressData = locs?.lous?.lourb || locs?.lors?.lourb || {};
   const rural = locs?.lors?.lorus || locs?.lous?.lorus || {};
-  const direction = urban?.dir || {};
+  const direction = addressData?.dir || {};
   const polygonParcel = rural?.cpp || {};
   const address = valueText(unit?.ldt) || valueText(location.ldt) || [direction.tv, direction.nv, direction.pnp, location.nm, location.np].filter(Boolean).join(' ');
   return compact({
@@ -136,8 +133,8 @@ function normaliseUnit(unit) {
     municipality: valueText(location.nm) || null,
     municipalityCode: valueText(location.cmc) || null,
     address: address || null,
-    postalCode: valueText(urban.dp) || null,
-    district: valueText(urban.dm) || null,
+    postalCode: valueText(addressData.dp) || null,
+    district: valueText(addressData.dm) || null,
     paraje: valueText(rural.npa) || null,
     polygon: valueText(polygonParcel.cpo) || null,
     parcel: valueText(polygonParcel.cpa) || null,
@@ -256,8 +253,20 @@ export async function fetchCadastralData(input) {
     geometry: geometry.geometry,
     warnings: [geometry.warning].filter(Boolean),
     sources: [
-      { name: 'Dirección General del Catastro — datos catastrales no protegidos', service: 'COVCCallejero.svc / Consulta_DNPRC (JSON)', url: dataUrl.toString(), accessedAt: now },
-      { name: 'Dirección General del Catastro — cartografía INSPIRE', service: 'WFS GetParcel', url: geometryUrl.toString(), accessedAt: now, status: geometryResult.status === 'fulfilled' && geometry.geometry ? 'ok' : 'unavailable' },
+      {
+        name: 'Dirección General del Catastro — datos catastrales no protegidos', service: 'COVCCallejero.svc / Consulta_DNPRC (JSON)', url: dataUrl.toString(), accessedAt: now,
+        license: 'Servicio web libre para datos catastrales no protegidos; no se declara una licencia CC BY específica. Aplican las condiciones de uso de la Sede Electrónica y las limitaciones operativas del servicio.',
+        licenseStatus: 'conditions', licenseUrl: 'https://www.sedecatastro.gob.es/Accesos/SECAccDescargaDatos.aspx',
+        attribution: 'Dirección General del Catastro', coverage: 'Territorio nacional bajo competencia de la DGC; excluye País Vasco y Navarra.',
+        datasetDate: 'El servicio no expone fecha de actualización por inmueble; se registra la fecha de consulta.',
+      },
+      {
+        name: 'Dirección General del Catastro — cartografía INSPIRE', service: 'WFS GetParcel', url: geometryUrl.toString(), accessedAt: now, status: geometryResult.status === 'fulfilled' && geometry.geometry ? 'ok' : 'unavailable',
+        license: 'Licencia DGC INSPIRE v1.0 (julio de 2016): permite el uso propio y productos de valor añadido transformados; no redistribuir la información catastral original sin transformación.',
+        licenseStatus: 'verified', licenseUrl: 'https://www.catastro.hacienda.gob.es/webinspire/documentos/Licencia.pdf',
+        attribution: 'Dirección General del Catastro', coverage: 'Territorio nacional bajo competencia de la DGC; excluye País Vasco y Navarra.',
+        datasetDate: 'El servicio WFS no expone fecha de actualización por inmueble; se registra la fecha de consulta.',
+      },
     ],
     raw: { catastro: root },
   };
@@ -267,9 +276,20 @@ export function projectToMercator(point) {
   return proj4('EPSG:4326', 'EPSG:3857', point);
 }
 
-function mapExtent(geometry, width, height) {
-  if (!geometry?.coordinates?.length) throw new Error('No hay geometría parcelaria para encuadrar el mapa.');
-  const points = geometry.coordinates.flat(2).map(projectToMercator);
+export function geometryPolygonRings(geometry) {
+  if (geometry?.type === 'Polygon') return [Array.isArray(geometry.coordinates) ? geometry.coordinates : []];
+  if (geometry?.type === 'MultiPolygon') return Array.isArray(geometry.coordinates) ? geometry.coordinates : [];
+  return [];
+}
+
+export function mapExtent(geometry, width, height) {
+  const polygons = geometryPolygonRings(geometry);
+  if (!polygons.length) throw new Error('No hay geometría parcelaria para encuadrar el mapa.');
+  const coordinatePairs = polygons.flat(2);
+  if (coordinatePairs.length < 3 || coordinatePairs.some(point => !Array.isArray(point) || point.length < 2 || !Number.isFinite(Number(point[0])) || !Number.isFinite(Number(point[1])))) {
+    throw new Error('La geometría parcelaria contiene coordenadas no válidas para encuadrar el mapa.');
+  }
+  const points = coordinatePairs.map(projectToMercator);
   let [minX, minY, maxX, maxY] = [
     Math.min(...points.map((point) => point[0])), Math.min(...points.map((point) => point[1])),
     Math.max(...points.map((point) => point[0])), Math.max(...points.map((point) => point[1])),
@@ -307,38 +327,6 @@ async function fetchWmsMap({ url, layers, version = '1.3.0', geometry, width = 1
     throw new Error('El servicio cartográfico no devolvió una imagen PNG válida.');
   }
   return { buffer, bbox, width, height, sourceUrl: url, layers, version };
-}
-
-export function getPlanningSourceForProvince(province) {
-  const value = String(province || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-  const code = value.slice(0, 2);
-  const provinceNames = value.split(/[\/,]/).map((part) => part.trim());
-  const isValencianCommunity = provinceNames.some((part) => ['alicante', 'alacant', 'castellon', 'castello', 'valencia'].includes(part)) || ['03', '12', '46'].includes(value);
-  if (isValencianCommunity) {
-    return {
-      name: 'Institut Cartogràfic Valencià — Planeamiento urbanístico',
-      service: 'WMS Planeamiento.Clasificacion + Planeamiento.Zonificacion',
-      url: GVA_PLANNING_WMS,
-      layers: 'Planeamiento.Clasificacion,Planeamiento.Zonificacion',
-      version: '1.3.0',
-    };
-  }
-  if (value === 'murcia' || value === 'region de murcia' || code === '30') {
-    return {
-      name: 'IDERM — Planeamiento urbanístico de la Región de Murcia',
-      service: 'WMS clases_plu_ze_37mun + plu_ze_37_mun_uso_suelo',
-      url: MURCIA_PLANNING_WMS,
-      layers: 'clases_plu_ze_37mun,plu_ze_37_mun_uso_suelo',
-      version: '1.3.0',
-    };
-  }
-  return {
-    name: 'Sistema de Información Urbana — Ministerio de Vivienda y Agenda Urbana',
-    service: 'WMS OGC_Clases_Suelo',
-    url: SIU_WMS,
-    layers: 'OGC_Clases_Suelo',
-    version: '1.1.1',
-  };
 }
 
 export async function fetchPnoaMap(geometry, width = 1100, height = 760) {

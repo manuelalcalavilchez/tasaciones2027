@@ -17,6 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentGeometryKind = 'parcela_catastral';
   let currentMemberAnalysisIds = [];
   let currentAnalysisId = null;
+  let preTasacionRequest = 0;
   let currentLotId = null;
   const selectedAnalysisIds = new Set();
 
@@ -46,10 +47,19 @@ document.addEventListener('DOMContentLoaded', () => {
     return '';
   }
 
-  function renderSourceLine(source = {}) {
+  function renderSourceLine(source = {}, compact = false) {
     const status = source.status || 'consultado';
-    const accessed = source.accessedAt ? ` · Acceso: ${new Date(source.accessedAt).toLocaleString('es-ES')}` : '';
-    return `<span>${esc(source.name || 'Fuente externa')} · ${esc(source.service || 'Servicio')} · ${esc(status)}${esc(accessed)}</span><div class="source-actions">${sourceServiceLink(source)}<a href="${sourceDocHref(source)}">Origen y método</a></div>${source.warning ? `<small class="source-warning">${esc(source.warning)}</small>` : ''}`;
+    const formatDate = value => value ? new Date(value).toLocaleString('es-ES') : '—';
+    const access = source.accessCount > 1 && source.accessedFrom && source.accessedTo
+      ? `Consultas: ${number(source.accessCount)} · ${formatDate(source.accessedFrom)} – ${formatDate(source.accessedTo)}`
+      : source.accessedAt ? `Acceso: ${formatDate(source.accessedAt)}` : 'Acceso: no registrado';
+    const licenseStatus = ({ verified: 'Verificada', conditions: 'Condiciones de uso', 'not-stated': 'No declarada por el servicio' })[source.licenseStatus] || 'No registrada en esta consulta histórica';
+    const license = source.license || 'No consta una licencia/condición específica en el histórico de esta consulta; consultar el registro vigente.';
+    const details = compact
+      ? [`Licencia/uso (${licenseStatus}): ${license}`, source.attribution ? `Atribución: ${source.attribution}` : ''].filter(Boolean)
+      : [`Licencia/uso (${licenseStatus}): ${license}`, source.attribution ? `Atribución: ${source.attribution}` : '', source.coverage ? `Cobertura: ${source.coverage}` : '', source.datasetDate ? `Fecha del conjunto: ${source.datasetDate}` : 'Fecha del conjunto: no publicada por el servicio.', source.verticalReference ? `Referencia vertical: ${source.verticalReference}` : ''].filter(Boolean);
+    const licenseLink = source.licenseUrl ? `<a href="${esc(source.licenseUrl)}" target="_blank" rel="noopener">Licencia/condiciones ↗</a>` : '';
+    return `<article class="source-entry${compact ? ' source-entry-compact' : ''}"><div class="source-entry-heading"><strong>${esc(source.name || 'Fuente externa')}</strong><span>${esc(source.service || 'Servicio')} · ${esc(status)} · ${esc(access)}</span></div><div class="source-entry-details">${details.map(item => `<small>${esc(item)}</small>`).join('')}</div><div class="source-actions">${sourceServiceLink(source)}${licenseLink}<a href="${sourceDocHref(source)}">Origen y método</a></div>${source.warning ? `<small class="source-warning">${esc(source.warning)}</small>` : ''}</article>`;
   }
 
   function downloadFile(filename, content, mime) {
@@ -98,50 +108,43 @@ document.addEventListener('DOMContentLoaded', () => {
     const L = window.L;
     mapInstance = L.map('parcel-map', { zoomControl: true, maxZoom: 23, preferCanvas: true });
     const pnoa = L.tileLayer.wms('https://www.ign.es/wms-inspire/pnoa-ma', {
-      layers: 'OI.OrthoimageCoverage', format: 'image/png', transparent: false, version: '1.3.0', maxZoom: 23, attribution: '© IGN/CNIG · PNOA',
+      layers: 'OI.OrthoimageCoverage', format: 'image/png', transparent: false, version: '1.3.0', maxZoom: 23, attribution: '© IGN/CNIG · PNOA (CC BY 4.0) / Copernicus Sentinel-2 (aviso legal propio) · <a href="https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice" target="_blank" rel="noopener">condiciones Sentinel</a>',
     });
     const ignRaster = L.tileLayer.wms('https://www.ign.es/wms-inspire/mapa-raster', {
-      layers: 'mtn_rasterizado', format: 'image/png', transparent: false, version: '1.3.0', maxZoom: 23, attribution: '© IGN',
+      layers: 'mtn_rasterizado', format: 'image/png', transparent: false, version: '1.3.0', maxZoom: 23, attribution: '© IGN/CNIG · <a href="https://creativecommons.org/licenses/by/4.0/deed.es" target="_blank" rel="noopener">CC BY 4.0</a>',
     });
     const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-      maxNativeZoom: 18, maxZoom: 23, attribution: 'Tiles © Esri',
+      maxNativeZoom: 18, maxZoom: 23, attribution: '<a href="https://www.esri.com/en-us/legal/terms/full-master-agreement" target="_blank" rel="noopener">Tiles © Esri · Terms</a>',
     });
     const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxNativeZoom: 19, maxZoom: 23, attribution: '© OpenStreetMap contributors',
+      maxNativeZoom: 19, maxZoom: 23, attribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL 1.0</a>',
     });
     const ignBase = L.tileLayer('https://www.ign.es/wmts/ign-base?layer=IGNBaseTodo&style=default&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0&Format=image/jpeg&TileMatrix={z}&TileCol={x}&TileRow={y}', {
-      maxNativeZoom: 19, maxZoom: 23, attribution: '© IGN',
+      maxNativeZoom: 19, maxZoom: 23, attribution: '© IGN/CNIG · <a href="https://creativecommons.org/licenses/by/4.0/deed.es" target="_blank" rel="noopener">CC BY 4.0</a>',
     });
     const baseLayers = { 'Ortofoto PNOA actual': pnoa, 'IGN mapa raster': ignRaster, 'Satélite Esri': esri, 'IGN Base': ignBase, 'OpenStreetMap': osm };
     const overlays = {
-      'Red Natura 2000 · MITECO 2024': L.tileLayer.wms('https://iepnb.gob.es/geoserver/RN2000/wms', { layers: 'RN2000:rn2000_2024', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.75, attribution: '© MITECO · IEPNB' }),
-      'Vías pecuarias clasificadas · 2024': L.tileLayer.wms('https://iepnb.gob.es/geoserver/vias_pecuarias/wms', { layers: 'vias_pecuarias:rgvp_2024', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© MITECO · Red General de Vías Pecuarias' }),
-      'Dominio público hidráulico deslindado': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:DPH_Deslindado', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© MITECO · SNCZI' }),
-      'Dominio público hidráulico estimado': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:DPH_Estimado', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · SNCZI' }),
-      'Zona de flujo preferente': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:ZI_Laminas_ZFP', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.75, attribution: '© MITECO · SNCZI' }),
-      'Inundación fluvial · T=10 años': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:Zi_laminas_q10', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · SNCZI' }),
-      'Inundación fluvial · T=50 años': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:Zi_laminas_q50', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · SNCZI' }),
-      'Inundación fluvial · T=100 años': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:Zi_laminas_q100', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · SNCZI' }),
-      'Inundación fluvial · T=500 años': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:Zi_laminas_q500', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · SNCZI' }),
-      'Espacios naturales protegidos · MITECO 2024': L.tileLayer.wms('https://iepnb.gob.es/geoserver/ENP/wms', { layers: 'ENP:enp_2024', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© MITECO · IEPNB' }),
-      'Incendios forestales · frecuencia 1996–2005': L.tileLayer.wms('https://iepnb.gob.es/geoserver/incendios_forestales/wms', { layers: 'frec_incend_1996_2005', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© MITECO · IEPNB' }),
-      'Incendios forestales · frecuencia 2006–2015': L.tileLayer.wms('https://iepnb.gob.es/geoserver/incendios_forestales/wms', { layers: 'frec_incend_2006_2015', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© MITECO · IEPNB' }),
-      'Erosión laminar': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'ErosionLaminarNiveles', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES' }),
-      'Erosión eólica': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'ErosionEolica', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES' }),
-      'Erosión potencial': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'ErosionPotencialNiveles', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES' }),
-      'Movimientos en masa': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'MovimientosMasa', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES' }),
-      'Cárcavas': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'carcavas', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES' }),
-      'Recintos SIGPAC · FEGA': L.tileLayer.wms('https://sigpac-hubcloud.es/wms', { layers: 'AU.Sigpac:recinto', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© FEGA · SIGPAC · CC BY 4.0' }),
-      'Cultivo declarado SIGPAC · FEGA': L.tileLayer.wms('https://sigpac-hubcloud.es/wms', { layers: 'AU.Sigpac:cultivo_declarado', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© FEGA · SIGPAC · CC BY 4.0' }),
-      'Cartografía catastral': L.tileLayer.wms('https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx', { layers: 'Catastro', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.9, attribution: '© Dirección General del Catastro' }),
-      'Sistema de Información Urbana': L.tileLayer.wms('https://mapas.fomento.gob.es/arcgis/services/SIU/Servicios_OGC/MapServer/WMSServer', { layers: 'OGC_Clases_Suelo', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© Sistema de Información Urbana' }),
+      'Red Natura 2000 · MITECO 2024': L.tileLayer.wms('https://iepnb.gob.es/geoserver/RN2000/wms', { layers: 'RN2000:rn2000_2024', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.75, attribution: '© MITECO · IEPNB · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Vías pecuarias clasificadas · 2024': L.tileLayer.wms('https://iepnb.gob.es/geoserver/vias_pecuarias/wms', { layers: 'vias_pecuarias:rgvp_2024', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© MITECO · Red General de Vías Pecuarias · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Dominio público hidráulico deslindado': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:DPH_Deslindado', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© MITECO · SNCZI · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Dominio público hidráulico estimado': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:DPH_Estimado', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · SNCZI · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Zona de flujo preferente': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:ZI_Laminas_ZFP', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.75, attribution: '© MITECO · SNCZI · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Inundación fluvial · T=10 años': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:Zi_laminas_q10', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · SNCZI · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Inundación fluvial · T=50 años': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:Zi_laminas_q50', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · SNCZI · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Inundación fluvial · T=100 años': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:Zi_laminas_q100', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · SNCZI · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Inundación fluvial · T=500 años': L.tileLayer.wms('https://gis.miteco.gob.es/geoserver/agua/wms', { layers: 'agua:Zi_laminas_q500', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · SNCZI · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Espacios naturales protegidos · MITECO 2024': L.tileLayer.wms('https://iepnb.gob.es/geoserver/ENP/wms', { layers: 'ENP:enp_2024', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© MITECO · IEPNB · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Incendios forestales · frecuencia 1996–2005': L.tileLayer.wms('https://iepnb.gob.es/geoserver/incendios_forestales/wms', { layers: 'frec_incend_1996_2005', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© MITECO · IEPNB · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Incendios forestales · frecuencia 2006–2015': L.tileLayer.wms('https://iepnb.gob.es/geoserver/incendios_forestales/wms', { layers: 'frec_incend_2006_2015', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.7, attribution: '© MITECO · IEPNB · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Erosión laminar': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'ErosionLaminarNiveles', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Erosión eólica': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'ErosionEolica', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Erosión potencial': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'ErosionPotencialNiveles', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Movimientos en masa': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'MovimientosMasa', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Cárcavas': L.tileLayer.wms('https://iepnb.gob.es/geoserver/INES/wms', { layers: 'carcavas', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.65, attribution: '© MITECO · INES · <a href="https://www.datosabiertos.miteco.gob.es/es/aviso-legal.html" target="_blank" rel="noopener">condiciones generales; licencia de capa no declarada</a>' }),
+      'Recintos SIGPAC · FEGA': L.tileLayer.wms('https://sigpac-hubcloud.es/wms', { layers: 'AU.Sigpac:recinto', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© FEGA · SIGPAC · <a href="https://creativecommons.org/licenses/by/4.0/deed.es" target="_blank" rel="noopener">CC BY 4.0</a>' }),
+      'Cultivo declarado SIGPAC · FEGA': L.tileLayer.wms('https://sigpac-hubcloud.es/wms', { layers: 'AU.Sigpac:cultivo_declarado', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© FEGA · SIGPAC · <a href="https://creativecommons.org/licenses/by/4.0/deed.es" target="_blank" rel="noopener">CC BY 4.0</a>' }),
+      'Cartografía catastral': L.tileLayer.wms('https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx', { layers: 'Catastro', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.9, attribution: '© Dirección General del Catastro · <a href="https://www.sedecatastro.gob.es/Accesos/SECAccDescargaDatos.aspx" target="_blank" rel="noopener">condiciones de uso</a>' }),
     };
-    const normalizedProvince = String(province || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const provinceNames = normalizedProvince.split(/[\/,]/).map((part) => part.trim());
-    if (provinceNames.some((part) => ['alicante', 'alacant', 'castellon', 'castello', 'valencia'].includes(part))) {
-      overlays['GVA · Clasificación'] = L.tileLayer.wms('https://terramapas.icv.gva.es/0702_Planeamiento', { layers: 'Planeamiento.Clasificacion', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© Institut Cartogràfic Valencià' });
-      overlays['GVA · Zonificación'] = L.tileLayer.wms('https://terramapas.icv.gva.es/0702_Planeamiento', { layers: 'Planeamiento.Zonificacion', format: 'image/png', transparent: true, version: '1.3.0', opacity: 0.7, attribution: '© Institut Cartogràfic Valencià' });
-    }
     pnoa.addTo(mapInstance);
     L.control.layers(baseLayers, overlays, { collapsed: true, position: 'topright' }).addTo(mapInstance);
     L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(mapInstance);
@@ -152,8 +155,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }).addTo(mapInstance);
     if (parcelLayer.getBounds().isValid()) mapInstance.fitBounds(parcelLayer.getBounds(), { padding: [45, 45], maxZoom: 19 });
     const coordinateLabel = document.querySelector('#map-coordinates');
-    mapInstance.on('mousemove', (event) => { coordinateLabel.textContent = `Lat ${event.latlng.lat.toFixed(6)} · Lon ${event.latlng.lng.toFixed(6)} · Capas de Catastro, IGN/CNIG y planeamiento territorial`; });
-    mapInstance.on('mouseout', () => { coordinateLabel.textContent = 'Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. La disponibilidad varía según cobertura.'; });
+    mapInstance.on('mousemove', (event) => { coordinateLabel.textContent = `Lat ${event.latlng.lat.toFixed(6)} · Lon ${event.latlng.lng.toFixed(6)} · Capas de Catastro, IGN/CNIG, SIGPAC y medio rural`; });
+    mapInstance.on('mouseout', () => { coordinateLabel.textContent = 'Capas cartográficas de Catastro, IGN/CNIG, SIGPAC y medio rural. La disponibilidad varía según cobertura.'; });
     window.setTimeout(() => mapInstance?.invalidateSize(), 120);
   }
 
@@ -180,7 +183,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (historicalLayer) { mapInstance.removeLayer(historicalLayer); historicalLayer = null; }
     if (historySelect.value) {
       historicalLayer = window.L.tileLayer.wms('https://www.ign.es/wms/pnoa-historico', {
-        layers: historySelect.value, format: 'image/jpeg', transparent: false, version: '1.1.1', maxZoom: 23, attribution: '© IGN/CNIG · PNOA histórico',
+        layers: historySelect.value, format: 'image/jpeg', transparent: false, version: '1.1.1', maxZoom: 23, attribution: '© IGN/CNIG · PNOA histórico · <a href="https://creativecommons.org/licenses/by/4.0/deed.es" target="_blank" rel="noopener">CC BY 4.0</a>',
       }).addTo(mapInstance);
     }
   });
@@ -258,7 +261,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ?(protectedRows.length?`Se han detectado ${protectedRows.length} intersecciones espaciales.`:'No se han detectado intersecciones en las capas consultadas. Esto no sustituye certificados ni comprobaciones administrativas.')
       :'Consulta parcial: alguna capa no respondió o devolvió resultados limitados. No puede concluirse ausencia de afecciones.';
     const affectionMaps = renderAffectionMaps(currentGeometry, protectedRows);
-    host.innerHTML=`<div class="territorial-stats">${terrainCards.map(([label,value])=>`<article><span>${esc(label)}</span><strong>${esc(value)}</strong></article>`).join('')}</div><div class="territorial-protection"><h3>Afecciones ambientales, hidráulicas y pecuarias</h3><p class="muted">${esc(protectionMessage)}</p>${affectionMaps}${protectedRows.length?`<div class="table-scroll"><table class="data-table"><thead><tr><th>Tipo de afección</th><th>Elemento / espacio</th><th>Superficie de solape</th><th>% del recinto</th><th>Ámbito / año</th></tr></thead><tbody>${protectedRows.map(x=>`<tr><td>${esc(x.category)}</td><td><strong>${esc(x.name||'—')}</strong><br><small>${esc(x.reference||'')}</small></td><td>${x.intersectionMeasure==='linear'?'Cruce lineal':x.intersectionAreaM2==null?'No calculable · repetir análisis':`${number(x.intersectionAreaM2)} m² (${number(x.intersectionAreaM2/10000)} ha)`}</td><td>${x.intersectionPercent==null?'—':`${number(x.intersectionPercent)} %`}</td><td>${esc([x.scope,x.designationYear].filter(Boolean).join(' · ')||'—')}</td></tr>`).join('')}</tbody></table></div><p class="muted">Las superficies se calculan sobre la geometría vectorial de intersección. Los porcentajes por elemento pueden solaparse entre sí y no deben sumarse como superficie única.</p>`:''}<div class="territorial-sources">${(protectedAreas.layers||[]).map(x=>`<div>${renderSourceLine({...x.source,status:x.status,warning:x.warning||`${x.candidateCount} entidades candidatas`})}</div>`).join('')}<div>${renderSourceLine({...terrain.source,status:terrain.status,warning:[terrain.warning,terrain.source?.metadataWarning].filter(Boolean).join(' · ')})}</div></div></div>`;
+    host.innerHTML=`<div class="territorial-stats">${terrainCards.map(([label,value])=>`<article><span>${esc(label)}</span><strong>${esc(value)}</strong></article>`).join('')}</div><div class="territorial-protection"><h3>Afecciones ambientales, hidráulicas y pecuarias</h3><p class="muted">${esc(protectionMessage)}</p>${affectionMaps}${protectedRows.length?`<div class="table-scroll"><table class="data-table"><thead><tr><th>Tipo de afección</th><th>Elemento / espacio</th><th>Superficie de solape</th><th>% del recinto</th><th>Ámbito / año</th></tr></thead><tbody>${protectedRows.map(x=>`<tr><td>${esc(x.category)}</td><td><strong>${esc(x.name||'—')}</strong><br><small>${esc(x.reference||'')}</small></td><td>${x.intersectionMeasure==='linear'?'Cruce lineal':x.intersectionAreaM2==null?'No calculable · repetir análisis':`${number(x.intersectionAreaM2)} m² (${number(x.intersectionAreaM2/10000)} ha)`}</td><td>${x.intersectionPercent==null?'—':`${number(x.intersectionPercent)} %`}</td><td>${esc([x.scope,x.designationYear].filter(Boolean).join(' · ')||'—')}</td></tr>`).join('')}</tbody></table></div><p class="muted">Las superficies se calculan sobre la geometría vectorial de intersección. Los porcentajes por elemento pueden solaparse entre sí y no deben sumarse como superficie única.</p>`:''}<div class="territorial-sources">${(protectedAreas.layers||[]).map(x=>renderSourceLine({...x.source,status:x.status,warning:x.warning||`${x.candidateCount} entidades candidatas`},true)).join('')}${renderSourceLine({...terrain.source,status:terrain.status,warning:[terrain.warning,terrain.source?.metadataWarning].filter(Boolean).join(' · ')},true)}</div></div>`;
     host.hidden=false;
     status.textContent=territorial.queriedAt?`Consulta realizada: ${new Date(territorial.queriedAt).toLocaleString('es-ES')}`:'Contexto territorial guardado.';
     button.disabled=!currentGeometry;
@@ -288,10 +291,56 @@ document.addEventListener('DOMContentLoaded', () => {
       ${rows ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Referencia SIGPAC</th><th>Uso</th><th>Superficie oficial del recinto</th><th>Pendiente media</th><th>Altitud media</th><th>Cultivo declarado</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No se han detectado recintos intersectados en los datos recuperados.</p>'}
       <p class="muted">Las superficies del recinto son las publicadas por SIGPAC y corresponden al recinto completo, no a la porción de intersección con la parcela catastral. La superficie de cultivo declarado se conserva separada. Los códigos de producto y uso no se traducen sin un catálogo oficial de campaña.</p>
       ${(sigpac.warnings || []).map(warning => `<p class="notice">${esc(warning)}</p>`).join('')}
-      <div class="territorial-sources">${(sigpac.sources || []).map(source => `<div>${renderSourceLine(source)}${source.license ? `<small>Licencia indicada: ${esc(source.license)}</small>` : ''}</div>`).join('')}</div>`;
+      <div class="territorial-sources">${(sigpac.sources || []).map(source => renderSourceLine(source, true)).join('')}</div>`;
     host.hidden = false;
     status.textContent = sigpac.queriedAt ? `Consulta SIGPAC: ${new Date(sigpac.queriedAt).toLocaleString('es-ES')} · ${esc(sigpac.status)}` : 'Resultado SIGPAC guardado.';
     button.disabled = !currentGeometry;
+  }
+
+  async function loadPreTasacion(analysisId, baseWarnings = []) {
+    const request = ++preTasacionRequest;
+    const notice = document.querySelector('#pre-tasar-blocked-notice');
+    const statusNode = document.querySelector('#pre-tasar-status');
+    const warningsNode = document.querySelector('#analysis-warnings');
+    notice.hidden = true;
+    notice.textContent = '';
+    statusNode.textContent = 'Comprobando los requisitos previos a la valoración…';
+    try {
+      const response = await fetch(`/api/validations/pre-tasar?analysisId=${encodeURIComponent(analysisId)}`, { credentials: 'same-origin' });
+      const validation = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(validation.detail || 'No se pudo completar la validación previa.');
+      if (request !== preTasacionRequest) return;
+      const warnings = [...new Set([...(baseWarnings || []), ...(validation.warnings || [])])];
+      warningsNode.hidden = warnings.length === 0;
+      warningsNode.textContent = warnings.join(' ');
+      if (validation.blocked?.length) {
+        notice.hidden = false;
+        notice.innerHTML = `<strong>${esc(validation.message || 'No se puede continuar con la valoración.')}</strong><ul>${validation.blocked.map(item => `<li>${esc(item)}</li>`).join('')}</ul>`;
+      }
+      statusNode.textContent = [validation.cee?.verification, validation.cee?.validUntil ? `Vigencia máxima calculada hasta ${validation.cee.validUntil}.` : null, validation.message].filter(Boolean).join(' ');
+      statusNode.className = validation.ok ? 'analysis-status success' : 'analysis-status error';
+    } catch (error) {
+      if (request !== preTasacionRequest) return;
+      statusNode.textContent = error.message;
+      statusNode.className = 'analysis-status error';
+    }
+  }
+
+  function renderTasacionAssumptionsSummary() {
+    const tipo = 'rural';
+    const finalidad = document.querySelector('#tasacion-finalidad').selectedOptions[0]?.textContent || 'No indicada';
+    const estado = document.querySelector('#tasacion-estado-construccion').selectedOptions[0]?.textContent || 'No indicado';
+    const cee = document.querySelector('#tasacion-cee').selectedOptions[0]?.textContent || 'No indicado';
+    const fecha = document.querySelector('#tasacion-cee-fecha').value;
+    const calificacionEnergia = document.querySelector('#tasacion-cee-calificacion-energia').value;
+    const calificacionEmisiones = document.querySelector('#tasacion-cee-calificacion-emisiones').value;
+    const ceeDetails = [cee, fecha ? `registro ${fecha}` : null, calificacionEnergia ? `consumo ${calificacionEnergia}` : null, calificacionEmisiones ? `emisiones ${calificacionEmisiones}` : null].filter(Boolean).join(' · ');
+    document.querySelector('#tasacion-assumptions-summary').textContent = [
+      'Tipo: Agrario',
+      `Finalidad: ${finalidad}`,
+      `Edificación: ${estado}`,
+      `CEE (declaración pendiente de revisión documental): ${ceeDetails}`,
+    ].join(' · ');
   }
 
   function renderAnalysis(payload) {
@@ -300,8 +349,27 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#generate-analysis-report').hidden = false;
     document.querySelector('#lot-result').hidden = true;
     const data = payload.data || payload;
+    const outOfScope = Boolean(data.tipo_tasacion && String(data.tipo_tasacion).toLowerCase() !== 'rural');
     currentAnalysisId = payload.id || null;
     const units = Array.isArray(data.cadastralUnits) ? data.cadastralUnits : [];
+    const hasBuildings = (data.constructions || []).length > 0 || units.some(unit => Number(unit.yearBuilt) > 0);
+    const initialAssumptions = data.initialAssumptions || {};
+    document.querySelector('#tasacion-finalidad').value = initialAssumptions.finalidad || 'hipotecaria';
+    document.querySelector('#tasacion-estado-construccion').value = initialAssumptions.estadoConstruccion || (hasBuildings ? 'desconocido' : 'sin_edificacion');
+    document.querySelector('#tasacion-cee').value = initialAssumptions.estadoCee || 'no_aportado';
+    document.querySelector('#tasacion-cee-fecha').value = initialAssumptions.ceeFechaRegistro || '';
+    document.querySelector('#tasacion-cee-calificacion-energia').value = initialAssumptions.ceeCalificacionEnergia || initialAssumptions.ceeCalificacion || '';
+    document.querySelector('#tasacion-cee-calificacion-emisiones').value = initialAssumptions.ceeCalificacionEmisiones || initialAssumptions.ceeCalificacion || '';
+    renderTasacionAssumptionsSummary();
+    if (outOfScope) document.querySelector('#tasacion-assumptions-summary').textContent = `Análisis histórico ${String(data.tipo_tasacion).toLowerCase()} · fuera del ámbito agrario · solo consulta`;
+    for (const selector of ['#tasacion-finalidad','#tasacion-estado-construccion','#tasacion-cee','#tasacion-cee-fecha','#tasacion-cee-calificacion-energia','#tasacion-cee-calificacion-emisiones']) document.querySelector(selector).disabled = outOfScope;
+    const outOfScopeNotice = document.querySelector('#pre-tasar-blocked-notice');
+    outOfScopeNotice.hidden = !outOfScope;
+    if (outOfScope) outOfScopeNotice.textContent = `Análisis histórico ${String(data.tipo_tasacion).toLowerCase()}: queda fuera del ámbito de tasación agraria y se conserva solo para consulta. No se pueden actualizar sus hipótesis, ejecutar nuevos cruces agrarios ni generar un dossier agrario.`;
+    document.querySelector('#save-tasacion-assumptions').hidden = outOfScope;
+    document.querySelector('#generate-analysis-report').hidden = outOfScope;
+    document.querySelector('#analyse-territory').disabled = outOfScope;
+    document.querySelector('#analyse-sigpac').disabled = outOfScope;
     const constructions = Array.isArray(data.constructions) ? data.constructions : [];
     const subparcels = Array.isArray(data.subparcels) ? data.subparcels : [];
     const primary = units[0] || {};
@@ -320,18 +388,26 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#result-buildings').textContent = constructions.length;
     document.querySelector('#result-subparcels').textContent = subparcels.length;
     const details = [
-      ['Naturaleza', primary.propertyType === 'UR' ? 'Urbana' : primary.propertyType === 'RU' ? 'Rústica' : primary.propertyType],
+      ['Naturaleza catastral', primary.propertyType === 'RU' ? 'Rústica' : primary.propertyType || 'No indicada'],
       ['Uso principal', primary.use], ['Superficie finca / solar', property.landSurfaceM2 ?? property.solarSurfaceM2 ? `${number(property.landSurfaceM2 ?? property.solarSurfaceM2)} m²` : null],
       ['Año de construcción', primary.yearBuilt], ['Código postal', primary.postalCode], ['Paraje', primary.paraje],
       ['Polígono / parcela', [primary.polygon, primary.parcel].filter(Boolean).join(' / ')],
     ];
     document.querySelector('#property-details').innerHTML = details.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value || 'No disponible')}</dd></div>`).join('');
-    document.querySelector('#source-list').innerHTML = (data.sources || []).map((source) => `<article><strong>${esc(source.name)}</strong>${renderSourceLine(source)}</article>`).join('') || '<p class="muted">No hay fuentes registradas.</p>';
+    const sourceRecords = [
+      ...(data.sources || []),
+      ...(data.sigpac?.sources || []),
+      ...(data.territorial?.terrain?.source ? [{ ...data.territorial.terrain.source, status: data.territorial.terrain.status || data.territorial.terrain.source.status, warning: [data.territorial.terrain.warning, data.territorial.terrain.source.metadataWarning, data.territorial.terrain.source.warning].filter(Boolean).join(' · ') || null }] : []),
+      ...(data.territorial?.protectedAreas?.layers || []).map(layer => ({ ...layer.source, status: layer.status, warning: layer.warning || layer.source?.warning })),
+    ].filter(Boolean);
+    const uniqueSources = [...new Map(sourceRecords.map(source => [`${source.name || ''}|${source.service || ''}|${source.url || ''}`, source])).values()];
+    document.querySelector('#source-list').innerHTML = uniqueSources.map(source => renderSourceLine(source)).join('') || '<p class="muted">No hay fuentes registradas.</p>';
     document.querySelector('#construction-rows').innerHTML = constructions.length ? constructions.map((item) => `<tr><td>${esc(item.use)}</td><td>${esc(item.typology)}</td><td>${item.surfaceM2 == null ? '—' : `${number(item.surfaceM2)} m²`}</td></tr>`).join('') : '<tr><td colspan="3">Sin unidades constructivas devueltas por Catastro.</td></tr>';
     document.querySelector('#subparcel-rows').innerHTML = subparcels.length ? subparcels.map((item) => `<tr><td>${esc(item.code)}</td><td>${esc([item.cadastralClassification, item.crop].filter(Boolean).join(' · '))}</td><td>${esc(item.productiveIntensity)}</td><td>${item.surfaceM2 == null ? '—' : `${number(item.surfaceM2)} m²`}</td></tr>`).join('') : '<tr><td colspan="4">Sin subparcelas devueltas por Catastro.</td></tr>';
     const warnings = document.querySelector('#analysis-warnings');
     if (data.warnings?.length) { warnings.hidden = false; warnings.textContent = data.warnings.join(' '); } else { warnings.hidden = true; }
     result.hidden = false;
+    if (currentAnalysisId && !outOfScope) void loadPreTasacion(currentAnalysisId, data.warnings || []);
     currentGeometryKind = 'parcela_catastral';
     currentGeometrySource = 'Catastro INSPIRE WFS GetParcel; consulta descriptiva Catastro cuando corresponda';
     currentMemberAnalysisIds = payload.id ? [payload.id] : [];
@@ -367,8 +443,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const group = groups.get(row.parcelReference || row.referenceCatastral);
         const position = group.findIndex(item => item.id === row.id);
         const isRepeat = position > 0;
+        const outOfScope = Boolean(row.tipoTasacion && String(row.tipoTasacion).toLowerCase() !== 'rural');
         const stamp = new Date(row.createdAt).toLocaleString('es-ES');
-        return `<tr class="${isRepeat ? 'analysis-repeat-row' : 'analysis-group-row'}"><td><input type="checkbox" aria-label="Seleccionar análisis ${esc(row.referenceCatastral)}" data-select-analysis="${esc(row.id)}" ${selectedAnalysisIds.has(row.id) ? 'checked' : ''}></td><td><strong>${isRepeat ? '↳ ' : ''}${esc(row.referenceCatastral)}</strong><small class="muted">${isRepeat ? `Repetición ${position + 1} del mismo elemento` : group.length > 1 ? `${group.length} análisis de esta parcela` : 'Análisis'}</small></td><td>${esc([row.municipality, row.province].filter(Boolean).join(' · '))}</td><td>${row.areaM2 == null ? '—' : `${number(row.areaM2)} m²`}</td><td>${stamp}</td><td><button class="button small-button" type="button" data-open-analysis="${esc(row.id)}">Abrir</button></td></tr>`;
+        return `<tr class="${isRepeat ? 'analysis-repeat-row' : 'analysis-group-row'}"><td><input type="checkbox" aria-label="Seleccionar análisis ${esc(row.referenceCatastral)}" data-select-analysis="${esc(row.id)}" ${selectedAnalysisIds.has(row.id) ? 'checked' : ''} ${outOfScope ? 'disabled' : ''}></td><td><strong>${isRepeat ? '↳ ' : ''}${esc(row.referenceCatastral)}</strong><small class="muted">${outOfScope ? 'Histórico fuera del ámbito agrario · solo consulta' : row.tipoTasacion === 'rural' ? 'Tipo: Agrario · ' : ''}${isRepeat ? `Repetición ${position + 1} del mismo elemento` : group.length > 1 ? `${group.length} análisis de esta parcela` : 'Análisis'}</small></td><td>${esc([row.municipality, row.province].filter(Boolean).join(' · '))}</td><td>${row.areaM2 == null ? '—' : `${number(row.areaM2)} m²`}</td><td>${stamp}</td><td><button class="button small-button" type="button" data-open-analysis="${esc(row.id)}">Abrir</button></td></tr>`;
       }).join('') : '<tr><td colspan="6">Todavía no hay análisis guardados.</td></tr>';
       updateLotSelection();
     } catch (error) { body.innerHTML = `<tr><td colspan="6">${esc(error.message)}</td></tr>`; }
@@ -399,7 +476,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'No se pudo completar la consulta SIGPAC.');
       renderSigpac(data);
-      status.textContent += ' · Resultado guardado en el expediente.';
+      await loadPreTasacion(currentAnalysisId, data.warnings || []);
+      status.textContent += ' · Resultado guardado en el expediente y validación actualizada.';
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -416,7 +494,18 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const response = await fetch('/api/cadastre/analyses', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ referenceCatastral: form.elements.referenceCatastral.value }),
+        body: JSON.stringify({
+          referenceCatastral: form.elements.referenceCatastral.value,
+          tipo_tasacion: 'rural',
+          initialAssumptions: {
+            finalidad: document.querySelector('#tasacion-finalidad').value,
+            estadoConstruccion: document.querySelector('#tasacion-estado-construccion').value,
+            estadoCee: document.querySelector('#tasacion-cee').value,
+            ceeFechaRegistro: document.querySelector('#tasacion-cee-fecha').value,
+            ceeCalificacionEnergia: document.querySelector('#tasacion-cee-calificacion-energia').value,
+            ceeCalificacionEmisiones: document.querySelector('#tasacion-cee-calificacion-emisiones').value,
+          },
+        }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'No se pudo completar el análisis.');
@@ -430,6 +519,39 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally { button.disabled = false; }
   });
 
+
+  document.querySelector('#save-tasacion-assumptions')?.addEventListener('click', async () => {
+    if (!currentAnalysisId) return;
+    const saveButton = document.querySelector('#save-tasacion-assumptions');
+    const statusNode = document.querySelector('#pre-tasar-status');
+    saveButton.disabled = true;
+    statusNode.textContent = 'Guardando las hipótesis en el expediente y revalidando…';
+    try {
+      const response = await fetch(`/api/cadastre/analyses/${encodeURIComponent(currentAnalysisId)}/assumptions`, {
+        method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tipo_tasacion: 'rural',
+          initialAssumptions: {
+            finalidad: document.querySelector('#tasacion-finalidad').value,
+            estadoConstruccion: document.querySelector('#tasacion-estado-construccion').value,
+            estadoCee: document.querySelector('#tasacion-cee').value,
+            ceeFechaRegistro: document.querySelector('#tasacion-cee-fecha').value,
+            ceeCalificacionEnergia: document.querySelector('#tasacion-cee-calificacion-energia').value,
+            ceeCalificacionEmisiones: document.querySelector('#tasacion-cee-calificacion-emisiones').value,
+          },
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'No se pudieron guardar las hipótesis.');
+      renderTasacionAssumptionsSummary();
+      statusNode.textContent = 'Datos guardados. Actualizando la validación previa…';
+      await loadPreTasacion(currentAnalysisId, data.data?.warnings || []);
+      await loadRecent();
+    } catch (error) {
+      statusNode.textContent = error.message;
+      statusNode.className = 'analysis-status error';
+    } finally { saveButton.disabled = false; }
+  });
 
   document.querySelector('#batch-file')?.addEventListener('change', async (event) => {
     const file = event.target.files?.[0];
@@ -547,6 +669,9 @@ document.addEventListener('DOMContentLoaded', () => {
       membersHost.innerHTML = `<h3>Referencias catastrales incluidas</h3><p class="muted">${(lot.data?.sourceReferences || []).map(esc).join(' · ') || 'No hay referencias disponibles.'}</p>`;
     }
     if (lot.data?.warnings?.length) membersHost.innerHTML += lot.data.warnings.map(warning => `<p class="notice">${esc(warning)}</p>`).join('');
+    if (lot.data?.sourceProvenanceWarning) membersHost.innerHTML += `<p class="notice">${esc(lot.data.sourceProvenanceWarning)}</p>`;
+    const lotSourceHost = document.querySelector('#lot-source-list');
+    lotSourceHost.innerHTML = (lot.data?.sources || lot.sources || []).map(source => renderSourceLine(source)).join('') || '<p class="muted">No se han podido recuperar fuentes registradas para los análisis de origen.</p>';
     document.querySelector('#lot-territorial-status').textContent = lot.territorial?.queriedAt ? `Análisis territorial guardado: ${new Date(lot.territorial.queriedAt).toLocaleString('es-ES')}` : 'El lote está listo para analizarse como una única unidad.';
     if (lot.territorial) {
       renderTerritorial(lot.territorial);
@@ -705,6 +830,8 @@ ${sections}
       const lotSummary = document.querySelector('#lot-territorial-summary');
       lotSummary.innerHTML = sourceSummary.innerHTML;
       lotSummary.hidden = false;
+      if (Array.isArray(data.sources)) document.querySelector('#lot-source-list').innerHTML = data.sources.map(source => renderSourceLine(source)).join('');
+      if (data.sourceProvenanceWarning) document.querySelector('#lot-members-summary').innerHTML += `<p class="notice">${esc(data.sourceProvenanceWarning)}</p>`;
       status.textContent = 'Análisis territorial del lote completo guardado.';
     } catch (error) { status.textContent = error.message; }
     finally { button.disabled = false; }

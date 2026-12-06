@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Análisis catastral | Análisis territorial</title>
-  <link rel="stylesheet" href="/assets/css/main.css?v=lot-grouping-v2">
+  <title>Fincas rústicas | Análisis territorial</title>
+  <link rel="stylesheet" href="/assets/css/main.css?v=agrarian-pre-tasar-v2">
   <link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
 </head>
 <body>
@@ -12,10 +12,10 @@
     <aside class="sidebar">
       <a class="brand" href="/">ANÁLISIS TERRITORIAL</a>
       <a class="item" href="/app/dashboard.html">Resumen</a>
-      <a class="item active" href="/app/analisis-catastral.html">Análisis catastral</a>
+      <a class="item active" href="/app/analisis-catastral.html">Fincas rústicas</a>
       <a class="item" href="/app/expedientes.html">Expedientes</a>
       <a class="item" href="/app/parcelas.html">Parcelas</a>
-      <a class="item" href="/app/valoraciones.html">Valoraciones</a>
+      <a class="item" href="/app/valoraciones.html">Tasaciones agrarias</a>
       <a class="item" href="/pages/fuentes-datos.html">Fuentes y metodología ↗</a>
       <a class="item" href="/">Web pública ↗</a>
     </aside>
@@ -23,8 +23,8 @@
       <div class="app-top">
         <div>
           <p class="eyebrow">IDENTIFICACIÓN · DATOS OFICIALES · CARTOGRAFÍA</p>
-          <h1>Análisis catastral</h1>
-          <p class="muted">Introduce una referencia para recuperar los datos no protegidos, la geometría parcelaria y preparar un dossier técnico.</p>
+          <h1>Análisis de finca rústica</h1>
+          <p class="muted">Introduce una referencia para recuperar los datos no protegidos, la geometría parcelaria y preparar un informe técnico agrario.</p>
         </div>
         <div class="app-user">
           <span class="muted" data-user-email></span>
@@ -34,12 +34,21 @@
 
       <section class="panel cadastral-search">
         <form id="cadastral-form">
+          <div class="form-grid tasacion-inputs">
+            <input type="hidden" id="tasacion-tipo" name="tipo_tasacion" value="rural">
+            <label for="tasacion-finalidad">Finalidad<select id="tasacion-finalidad" name="finalidad"><option value="hipotecaria">Garantía hipotecaria</option><option value="eco805">Otra finalidad incluida en Orden ECO/805/2003</option><option value="otra">Otra finalidad fuera de Orden ECO/805/2003</option></select></label>
+            <label for="tasacion-estado-construccion">Estado de la edificación<select id="tasacion-estado-construccion" name="estadoConstruccion"><option value="desconocido">No determinado</option><option value="terminado">Edificio terminado</option><option value="en_construccion">En construcción / proyecto</option><option value="sin_edificacion">Suelo sin edificación</option></select></label>
+            <label for="tasacion-cee">Estado documental CEE<select id="tasacion-cee" name="estadoCee"><option value="no_aportado">No aportado</option><option value="registrado">Declaro CEE registrado (pendiente de revisión)</option><option value="solicitud">Declaro CEE + solicitud (obra/proyecto)</option><option value="no_aplica">No aplicable</option></select></label>
+            <label for="tasacion-cee-fecha">Fecha de registro del CEE<input id="tasacion-cee-fecha" type="date"></label>
+            <label for="tasacion-cee-calificacion-energia">Calificación de consumo energético<select id="tasacion-cee-calificacion-energia"><option value="">Sin indicar</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option></select></label>
+            <label for="tasacion-cee-calificacion-emisiones">Calificación de emisiones de CO₂<select id="tasacion-cee-calificacion-emisiones"><option value="">Sin indicar</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option></select></label>
+          </div>
           <label for="cadastral-reference">Referencia catastral</label>
           <div class="cadastral-search-row">
             <input id="cadastral-reference" name="referenceCatastral" type="text" inputmode="text" maxlength="20" minlength="14" placeholder="Ej. 2749704YJ0624N0001DI" autocomplete="off" required>
             <button class="button primary" type="submit" id="analyse-button">Analizar parcela</button>
           </div>
-          <p class="muted">Admite referencias de parcela de 14 caracteres e inmuebles de 18 o 20 caracteres. La consulta utiliza servicios oficiales de acceso a datos no protegidos.</p>
+          <p class="muted">Admite referencias de parcela de 14 caracteres e inmuebles de 18 o 20 caracteres. La consulta utiliza servicios oficiales de acceso a datos no protegidos. El CEE se exige cuando corresponde por tipo de bien, estado y finalidad; la declaración del estado documental no sustituye la comprobación del certificado original.</p>
           <p id="analysis-status" class="analysis-status" role="status" aria-live="polite"></p>
         </form>
       </section>
@@ -61,9 +70,11 @@
 
       <section id="analysis-result" class="analysis-result" hidden>
         <div class="result-heading">
-          <div><p class="eyebrow">RESULTADO DE CONSULTA</p><h2 id="result-reference">—</h2><p id="result-location" class="muted"></p></div>
+          <div><p class="eyebrow">RESULTADO DE CONSULTA</p><h2 id="result-reference">—</h2><p id="result-location" class="muted"></p><p id="tasacion-assumptions-summary" class="muted"></p></div>
           <div class="result-actions"><button class="button primary" type="button" id="generate-analysis-report">Generar informe PDF</button></div>
         </div>
+        <div id="pre-tasar-blocked-notice" class="pre-tasar-blocked-notice" role="alert" hidden></div>
+        <div class="form-actions"><button class="button" type="button" id="save-tasacion-assumptions">Guardar datos de tasación y volver a validar</button><span id="pre-tasar-status" class="analysis-status" role="status" aria-live="polite"></span></div>
         <div class="stat-grid cadastral-stats">
           <div class="stat">Superficie de parcela<strong id="result-area">—</strong><span>m² · <span id="result-area-source">Fuente: INSPIRE / Catastro</span></span></div>
           <div class="stat">Bienes asociados<strong id="result-units">—</strong><span>Unidades catastrales</span></div>
@@ -80,7 +91,7 @@
         </section>
         <section id="map-panel" class="panel map-panel" hidden>
           <div class="map-heading">
-            <div><p class="eyebrow">CARTOGRAFÍA MULTICAPA</p><h2>Contexto territorial</h2><p class="muted">Ortofotografía, Catastro, planeamiento, espacios protegidos, vías pecuarias y capas hidráulicas del MITECO.</p></div>
+            <div><p class="eyebrow">CARTOGRAFÍA MULTICAPA</p><h2>Contexto territorial</h2><p class="muted">Ortofotografía, Catastro, SIGPAC, relieve, recursos hídricos, espacios protegidos, vías pecuarias, incendios y erosión como contexto territorial.</p></div>
             <div class="map-actions">
               <label for="pnoa-historical">Vuelo histórico</label>
               <select id="pnoa-historical">
@@ -89,10 +100,11 @@
                 <option value="SIGPAC">SIGPAC histórico</option><option value="OLISTAT">Vuelo OLISTAT 1997–1998</option><option value="Nacional_1981-1986">Vuelo Nacional 1981–1986</option><option value="Interministerial_1973-1986">Vuelo Interministerial 1973–1986</option><option value="AMS_1956-1957">Vuelo americano 1956–1957</option>
               </select>
               <div class="map-export"><button class="button small-button" type="button" id="export-geojson">GeoJSON</button><button class="button small-button" type="button" id="export-kml">KML</button></div>
+              <small class="muted">El KML puede incluir geometría catastral original; su redistribución está sujeta a las condiciones de la DGC.</small>
             </div>
           </div>
           <div id="parcel-map" role="application" aria-label="Mapa interactivo de la parcela catastral"></div>
-          <p id="map-coordinates" class="map-attribution">Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. La disponibilidad varía según cobertura. <a href="/pages/fuentes-datos.html#cartografia">Procedencia de las capas ↗</a></p>
+          <p id="map-coordinates" class="map-attribution">Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. El WMS PNOA puede mostrar Copernicus Sentinel-2 a escalas pequeñas; la fecha/año por tesela no se expone en esta vista. <a href="/pages/fuentes-datos.html#cartografia">Procedencia, licencias y vigencia ↗</a></p>
         </section>
         <div class="analysis-columns">
           <section class="panel"><h2>Identificación y finca</h2><p class="muted">Los datos descriptivos proceden de la consulta oficial no protegida de Catastro.</p><dl id="property-details" class="detail-list"></dl></section>
@@ -133,11 +145,15 @@
         <div id="lot-members-summary"></div>
         <p id="lot-territorial-status" class="analysis-status" role="status" aria-live="polite"></p>
         <div id="lot-territorial-summary" hidden></div>
+        <section id="lot-sources-panel" class="panel source-list-panel">
+          <h3>Fuentes, licencias y trazabilidad</h3>
+          <div id="lot-source-list" class="source-list"><p class="muted">Las fuentes se recuperarán de los análisis que componen el lote.</p></div>
+        </section>
       </section>
     </main>
   </div>
   <script src="/assets/vendor/leaflet/leaflet.js"></script>
   <script src="/assets/js/app.js"></script>
-  <script src="/assets/js/cadastre.js?v=affection-maps-v2"></script>
+  <script src="/assets/js/cadastre.js?v=agrarian-pre-tasar-v2"></script>
 </body>
 </html>
