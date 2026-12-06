@@ -38,6 +38,19 @@ test('server validates ownership and enforces the same gate before creating a va
   assert.match(server, /app\.put\('\/api\/valuations\/:id'[\s\S]*?validatePreTasacion\(row\.analysis_data \|\| \{\}\)[\s\S]*?if \(!validation\.ok\) return res\.status\(422\)/);
 });
 
+test('legacy urban analyses are read-only at API level for lots, territorial context and SIGPAC', () => {
+  assert.match(server, /function isOutOfScopeAnalysis\(data = \{\}\) [\s\S]*?type !== 'rural'/);
+  assert.match(server, /getLotRows\(req, ids\)[\s\S]*?result\.rows\.some\(row => isOutOfScopeAnalysis\(row\.data\)\)\) throw outOfScopeAnalysisError/);
+  const lotCreate = server.slice(server.indexOf("app.post('/api/cadastre/lots',"), server.indexOf("app.get('/api/cadastre/lots/:id'"));
+  assert.match(lotCreate, /error\.status >= 400[\s\S]*?\? error\.status/);
+  const lotTerritorial = server.slice(server.indexOf("app.post('/api/cadastre/lots/:id/territorial'"), server.indexOf('// Transparent valuation workspace'));
+  assert.match(lotTerritorial, /members\.rows\.some\(member => isOutOfScopeAnalysis\(member\.data\)\)/);
+  const analysisTerritorial = server.slice(server.indexOf("app.post('/api/cadastre/analyses/:id/territorial'"), server.indexOf("app.post('/api/cadastre/analyses/:id/sigpac'"));
+  assert.match(analysisTerritorial, /isOutOfScopeAnalysis\(row\.data\)/);
+  const sigpacRoute = server.slice(server.indexOf("app.post('/api/cadastre/analyses/:id/sigpac'"), server.indexOf("app.use('/api'", server.indexOf("app.post('/api/cadastre/analyses/:id/sigpac'")));
+  assert.match(sigpacRoute, /isOutOfScopeAnalysis\(row\.data\)/);
+});
+
 test('valuation screen shows the specific CEE/document blockers returned by the API', () => {
   assert.match(valuationScript, /error\.validation=data\.validation/);
   assert.match(valuationScript, /e\.validation\?\.blocked\?\.length/);

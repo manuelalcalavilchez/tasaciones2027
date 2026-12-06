@@ -422,6 +422,17 @@ app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+function isOutOfScopeAnalysis(data = {}) {
+  const type = String(data?.tipo_tasacion || '').trim().toLowerCase();
+  return Boolean(type && type !== 'rural');
+}
+
+function outOfScopeAnalysisError() {
+  const error = new Error('Este analisis historico esta fuera del ambito agrario y se conserva solo para consulta.');
+  error.status = 409;
+  return error;
+}
+
 async function getLotRows(req, ids) {
   const uniqueIds = [...new Set(ids.map(value => String(value)))];
   if (uniqueIds.length < 2) throw new Error('Selecciona al menos dos análisis para crear un lote.');
@@ -432,6 +443,7 @@ async function getLotRows(req, ids) {
     : 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
   const result = await pool.query(query, isAdmin ? [uniqueIds] : [uniqueIds, req.session.user.id]);
   if (result.rowCount !== uniqueIds.length) throw new Error('Algún análisis seleccionado no existe o no tienes permiso para utilizarlo.');
+  if (result.rows.some(row => isOutOfScopeAnalysis(row.data))) throw outOfScopeAnalysisError();
   return result.rows;
 }
 
@@ -499,7 +511,9 @@ app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
     await audit(req, 'create', 'cadastral_lot', id, { type, name, memberCount: rows.length, areaM2: merged.areaM2 });
     res.status(201).json({ id, type, name, memberCount: rows.length, areaM2: merged.areaM2, geometry: merged.geometry, data: lotData, createdAt: result.rows[0].created_at });
   } catch (error) {
-    const status = /Selecciona al menos|como máximo|no existe o no tienes permiso|no tienen geometría|No hay geometrías|No se pudo unir/.test(error.message) ? 422 : 502;
+    const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500
+      ? error.status
+      : (/Selecciona al menos|como m\u00e1ximo|no existe o no tienes permiso|no tienen geometr\u00eda|No hay geometr\u00edas|No se pudo unir/.test(error.message) ? 422 : 502);
     res.status(status).json({ detail: error.message || 'No se pudo crear el lote.' });
   }
 });
@@ -530,12 +544,14 @@ app.post('/api/cadastre/lots/:id/territorial', requireAuth, async (req, res, nex
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });
     const row = result.rows[0];
-    const territorial = await analyzeTerritorialContext(row.geometry_geojson);
+    const memberIds = row.member_analysis_ids || row.data?.sourceAnalysisIds || [];
     const memberQuery = isAdmin
       ? 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[])'
       : 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
-    const memberIds = row.member_analysis_ids || row.data?.sourceAnalysisIds || [];
     const members = await pool.query(memberQuery, isAdmin ? [memberIds] : [memberIds, req.session.user.id]);
+    if (members.rowCount !== memberIds.length) return res.status(409).json({ detail: 'No se puede analizar un lote cuyos analisis de origen ya no estan disponibles.' });
+    if (members.rows.some(member => isOutOfScopeAnalysis(member.data))) return res.status(409).json({ detail: outOfScopeAnalysisError().message });
+    const territorial = await analyzeTerritorialContext(row.geometry_geojson);
     const updatedData = { ...(row.data || {}), territorial };
     updatedData.sources = collectLotSourceRecords(members.rows, updatedData);
     if (members.rowCount !== memberIds.length) updatedData.sourceProvenanceWarning = 'No se pudieron recuperar las fuentes de todos los análisis de origen.';
@@ -697,6 +713,7 @@ app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res,
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado.' });
     const row = result.rows[0];
+    if (isOutOfScopeAnalysis(row.data)) return res.status(409).json({ detail: outOfScopeAnalysisError().message });
     const geometry = row.geometry_geojson || row.data?.geometry;
     if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para estudiar el relieve y las afecciones.' });
     const territorial = await analyzeTerritorialContext(geometry);
@@ -720,6 +737,7 @@ app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado.' });
     const row = result.rows[0];
+    if (isOutOfScopeAnalysis(row.data)) return res.status(409).json({ detail: outOfScopeAnalysisError().message });
     const geometry = row.geometry_geojson || row.data?.geometry;
     if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para consultar SIGPAC.' });
     const sigpac = await fetchSigpacAnalysis(geometry);
