@@ -84,3 +84,8 @@ El módulo de análisis catastral permite calcular bajo demanda elevación, pend
 El contexto territorial incluye también vías pecuarias clasificadas y cartografía hidráulica del SNCZI (DPH deslindado/estimado, zona de flujo preferente y periodos de retorno T=10/50/100/500), con intersección geométrica y estado individual por fuente.
 
 El visor incorpora además capas históricas de frecuencia de incendios (1996–2015) y cartografía INES de erosión laminar, eólica, potencial, movimientos en masa y cárcavas. Se muestran como contexto cartográfico, sin presentarlas como índices actuales ni como intersecciones parcelarias calculadas.
+
+
+## Centro documental
+
+La sección privada Informes reúne dossiers catastrales y hojas de valoración. El historial permite filtrar por tipo y buscar por referencia, municipio o nombre de archivo. `GET /api/reports` lista los documentos accesibles y `GET /api/reports/:id/download` regenera el PDF desde su análisis u hoja de valoración de origen, aplicando control de propiedad y rol. La tabla `generated_reports` conserva metadatos de trazabilidad y mantiene compatibilidad con los informes catastrales históricos. El diseño y sus límites se describen en `documentation/document-management.md`.
