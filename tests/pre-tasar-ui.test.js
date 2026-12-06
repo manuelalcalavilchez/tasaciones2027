@@ -14,12 +14,13 @@ test('analysis form exposes the rural/urban type and the initial legal/document 
   assert.match(html, /id="tasacion-estado-construccion"/);
   assert.match(html, /id="tasacion-cee"/);
   assert.match(html, /id="tasacion-cee-fecha"/);
-  assert.match(html, /id="tasacion-cee-calificacion"/);
+  assert.match(html, /id="tasacion-cee-calificacion-energia"/);
+  assert.match(html, /id="tasacion-cee-calificacion-emisiones"/);
 });
 
 test('analysis save persists type and initial assumptions, then automatically requests pre-valuation validation', () => {
   assert.match(cadastreScript, /tipo_tasacion: document\.querySelector\('#tasacion-tipo'\)\.value/);
-  assert.match(cadastreScript, /initialAssumptions:[\s\S]*?finalidad:[\s\S]*?estadoConstruccion:[\s\S]*?estadoCee:[\s\S]*?ceeFechaRegistro:[\s\S]*?ceeCalificacion:/);
+  assert.match(cadastreScript, /initialAssumptions:[\s\S]*?finalidad:[\s\S]*?estadoConstruccion:[\s\S]*?estadoCee:[\s\S]*?ceeFechaRegistro:[\s\S]*?ceeCalificacionEnergia:[\s\S]*?ceeCalificacionEmisiones:/);
   assert.match(cadastreScript, /\/api\/validations\/pre-tasar\?analysisId=/);
   assert.match(cadastreScript, /loadPreTasacion\(currentAnalysisId/);
   assert.match(cadastreScript, /pre-tasar-blocked-notice/);
