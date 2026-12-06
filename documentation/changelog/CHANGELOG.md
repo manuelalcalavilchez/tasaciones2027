@@ -20,3 +20,11 @@
 - Selección de PNOA histórico 2004–2024 y vuelos históricos disponibles.
 - Exportación de geometría parcelaria a GeoJSON y KML.
 - Dossier PDF ampliado con mapa de planeamiento/clasificación del suelo y fuente registrada.
+
+
+## Centro documental unificado
+
+- Biblioteca privada de dossiers catastrales y hojas de valoración con búsqueda y filtros.
+- Registro aditivo `generated_reports`, manteniendo lectura de los registros históricos `cadastral_reports`.
+- Descarga regenerada desde el análisis o valoración de origen con comprobación de propiedad y rol.
+- Recuperación de generadores PDF y dependencia `pdfkit` en la imagen de API.

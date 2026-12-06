@@ -6,6 +6,8 @@ import pg from 'pg';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fetchCadastralData, normaliseReference } from './cadastre.js';
+import { buildCadastralPdf } from './report.js';
+import { buildValuationPdf } from './valuation-engine/report.js';
 import { calculateValuation } from './valuation-engine/calculation.js';
 import { analyzeTerritorialContext } from './territorial.js';
 import { fetchSigpacAnalysis } from './sigpac.js';
@@ -374,6 +376,86 @@ app.get('/api/cadastre/analyses', requireAuth, async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
+// Biblioteca documental. Conserva los registros catastrales históricos y añade
+// el registro unificado para los documentos generados desde esta versión.
+app.get('/api/reports', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const values = isAdmin ? [] : [req.session.user.id];
+    const result = await pool.query(`
+      SELECT r.id, r.report_type AS "reportType", r.entity_id AS "entityId",
+             r.file_name AS "fileName", r.byte_length AS "byteLength",
+             r.generated_at AS "generatedAt", r.generated_by AS "generatedBy",
+             CASE WHEN r.report_type = 'cadastral' THEN a.reference_catastral ELSE a2.reference_catastral END AS "referenceCatastral",
+             CASE WHEN r.report_type = 'cadastral' THEN a.parcel_reference ELSE a2.parcel_reference END AS "parcelReference",
+             CASE WHEN r.report_type = 'cadastral' THEN a.data->'cadastralUnits'->0->>'municipality' ELSE a2.data->'cadastralUnits'->0->>'municipality' END AS municipality
+      FROM (
+        SELECT id, 'cadastral'::text AS report_type, analysis_id AS entity_id, generated_by, file_name, byte_length, generated_at
+        FROM cadastral_reports cr
+        WHERE NOT EXISTS (SELECT 1 FROM generated_reports gr WHERE gr.id = cr.id)
+        UNION ALL
+        SELECT id, report_type, entity_id, generated_by, file_name, byte_length, generated_at
+        FROM generated_reports
+      ) r
+      LEFT JOIN cadastral_analyses a ON r.report_type = 'cadastral' AND a.id = r.entity_id
+      LEFT JOIN valuation_cases v ON r.report_type = 'valuation' AND v.id = r.entity_id
+      LEFT JOIN cadastral_analyses a2 ON a2.id = v.analysis_id
+      ${isAdmin ? '' : 'WHERE r.generated_by = $1'}
+      ORDER BY r.generated_at DESC
+      LIMIT 250
+    `, values);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const result = await pool.query(
+      isAdmin ? 'SELECT * FROM generated_reports WHERE id = $1' : 'SELECT * FROM generated_reports WHERE id = $1 AND generated_by = $2',
+      isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
+    );
+    if (!result.rowCount) {
+      const legacy = await pool.query(
+        isAdmin ? 'SELECT id, analysis_id AS entity_id, file_name FROM cadastral_reports WHERE id = $1' : 'SELECT id, analysis_id AS entity_id, file_name FROM cadastral_reports WHERE id = $1 AND generated_by = $2',
+        isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
+      );
+      if (!legacy.rowCount) return res.status(404).json({ detail: 'Informe no encontrado o sin permisos.' });
+      const analysis = await pool.query(
+        isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
+        isAdmin ? [legacy.rows[0].entity_id] : [legacy.rows[0].entity_id, req.session.user.id],
+      );
+      if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
+      const pdf = await buildCadastralPdf(analysis.rows[0]);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${legacy.rows[0].file_name}"`);
+      res.setHeader('Content-Length', String(pdf.length));
+      return res.send(pdf);
+    }
+    const report = result.rows[0];
+    if (report.report_type === 'cadastral') {
+      const analysis = await pool.query(
+        isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
+        isAdmin ? [report.entity_id] : [report.entity_id, req.session.user.id],
+      );
+      if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
+      const pdf = await buildCadastralPdf(analysis.rows[0]);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${report.file_name}"`);
+      res.setHeader('Content-Length', String(pdf.length));
+      return res.send(pdf);
+    }
+    const valuation = await getValuationCase(req, report.entity_id);
+    if (!valuation) return res.status(404).json({ detail: 'La hoja de valoración asociada ya no está disponible.' });
+    const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [valuation.id]);
+    const pdf = await buildValuationPdf(valuation, comps.rows);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${report.file_name}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    return res.send(pdf);
+  } catch (error) { next(error); }
+});
+
 app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
   try {
     const reference = normaliseReference(req.body?.referenceCatastral);
@@ -401,6 +483,34 @@ app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
     const row = result.rows[0];
     res.json({ id: row.id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, createdAt: row.created_at, data: row.data, geometry: row.geometry_geojson, sources: row.source_metadata });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT * FROM cadastral_analyses WHERE id = $1'
+      : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
+    const row = result.rows[0];
+    const pdf = await buildCadastralPdf(row);
+    const fileName = `dossier-catastral-${row.parcel_reference}.pdf`;
+    const reportId = randomUUID();
+    await pool.query(
+      'INSERT INTO cadastral_reports (id, analysis_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5)',
+      [reportId, row.id, req.session.user.id, fileName, pdf.length],
+    );
+    await pool.query(
+      'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
+      [reportId, 'cadastral', row.id, req.session.user.id, fileName, pdf.length],
+    );
+    await audit(req, 'generate_pdf', 'cadastral_analysis', row.id, { reportId, fileName, byteLength: pdf.length });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    res.send(pdf);
   } catch (error) { next(error); }
 });
 
@@ -608,6 +718,26 @@ app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
 
 
 
+
+app.get('/api/valuations/:id/report.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const row = await getValuationCase(req, req.params.id);
+    if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
+    const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [row.id]);
+    const pdf = await buildValuationPdf(row, comps.rows);
+    const fileName = `valoracion-${row.parcel_reference}.pdf`;
+    const reportId = randomUUID();
+    await pool.query(
+      'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
+      [reportId, 'valuation', row.id, req.session.user.id, fileName, pdf.length],
+    );
+    await audit(req, 'generate_pdf', 'valuation_case', row.id, { reportId, fileName, byteLength: pdf.length });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    res.send(pdf);
+  } catch (error) { next(error); }
+});
 
 app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res, next) => {
   try {
