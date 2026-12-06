@@ -54,8 +54,9 @@ Variables de entorno de la API:
 - `INITIAL_ADMIN_USER=manuelalcalavilchez@gmail.com`
 - `INITIAL_ADMIN_PASSWORD_FILE=/run/secrets/tasaciones-admin-password`
 - `SESSION_SECRET_FILE=/run/secrets/tasaciones-session-secret`
+- `SOURCE_DOCUMENTS_DIR=/app/data/source-documents`
 
-Montar únicamente los tres ficheros de secretos indicados, en solo lectura. El código de API (`server.js`, `schema.sql`, `seed-appraisals.json`, `cadastre.js`, `sigpac.js`, `territorial.js`, `lots.js`, `source-metadata.js` y `pre-tasar.js`) se incluye en la imagen de `Dockerfile.api`; no montar esos archivos ni `node_modules` desde el host.
+Montar únicamente los tres ficheros de secretos indicados, en solo lectura. Además, conectar a la API un volumen persistente independiente en `/app/data/source-documents` (por ejemplo, `tasaciones_source_documents`) con permisos de escritura para el usuario `node` (UID 1000). No montar este directorio sobre el código de la aplicación. La base de datos conserva los metadatos y SHA-256; los ficheros binarios se guardan en ese volumen. El código de API (`server.js`, `schema.sql`, `seed-appraisals.json`, `cadastre.js`, `sigpac.js`, `territorial.js`, `lots.js`, `source-metadata.js`, `source-documents.js`, `pre-tasar.js`, `report.js` y `download-name.js`) se incluye en la imagen de `Dockerfile.api`; no montar esos archivos ni `node_modules` desde el host.
 
 ### Flujo híbrido Rural/Urbano y pre-tasación
 

@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { OFFICIAL_SOURCE_RESOURCES } from '../source-documents.js';
 
 const C = { ink: '#172A35', muted: '#63727B', teal: '#147D78', pale: '#EAF2F1', line: '#D9E2E4', white: '#FFFFFF', amber: '#A56A16' };
 const fmt = (v, d=2) => v == null || v === '' ? '—' : new Intl.NumberFormat('es-ES',{minimumFractionDigits:0,maximumFractionDigits:d}).format(Number(v));
@@ -91,6 +92,34 @@ export async function buildValuationPdf(row, comparables=[]) {
     doc.moveDown(1.2);
     doc.fillColor(C.ink).font('Helvetica-Bold').fontSize(8).text('ALCANCE');
     doc.moveDown(.35).fillColor(C.muted).font('Helvetica').fontSize(8).text('Este documento es una hoja de cálculo y documentación técnica. No constituye una tasación homologada ni certificación administrativa. La aplicación no verifica la realidad de los precios, transacciones, rentas o costes aportados. El valor adoptado es una decisión manual que debe ser justificada y revisada por un técnico competente. La referencia catastral por sí sola no determina el valor de mercado.',{width:499,lineGap:4});
+    doc.addPage();
+    heading(doc,'Documentación original y fuentes oficiales','Anexos documentales conservados y enlaces a los organismos emisores.');
+    const sourceDocuments = Array.isArray(row.analysis_data?.sourceDocuments) ? row.analysis_data.sourceDocuments : [];
+    if (sourceDocuments.length) {
+      for (const item of sourceDocuments) {
+        doc.fillColor(C.ink).font('Helvetica-Bold').fontSize(8).text(item.title || item.fileName || 'Documento de fuente', { width: 499 });
+        doc.moveDown(.15).fillColor(C.amber).font('Helvetica-Bold').fontSize(7).text(item.documentKind === 'official_original' ? 'ORIGINAL OFICIAL CONSERVADO' : 'EXTRACTO TÉCNICO DERIVADO · NO ES EL ORIGINAL OFICIAL', { width: 499 });
+        doc.moveDown(.15).fillColor(C.muted).font('Helvetica').fontSize(7).text(`${item.sourceName || 'Fuente no indicada'} · ${item.fileName || 'archivo no disponible'} · ${item.byteLength == null ? 'tamaño no disponible' : `${fmt(item.byteLength)} bytes`}`, { width: 499 });
+        if (item.sha256) doc.moveDown(.1).text(`SHA-256: ${item.sha256}`, { width: 499 });
+        if (item.officialUrl) doc.moveDown(.1).fillColor(C.teal).text('Abrir fuente oficial / descarga del conjunto', { link: item.officialUrl, underline: true, width: 499 });
+        doc.moveDown(.45);
+      }
+    } else {
+      doc.fillColor(C.muted).font('Helvetica').fontSize(8).text('No se ha conservado un extracto SIGPAC descargable para este análisis.', { width: 499 });
+    }
+    for (const warning of (row.analysis_data?.sourceDocumentWarnings || [])) {
+      doc.moveDown(.2).fillColor(C.amber).font('Helvetica').fontSize(7).text(warning, { width: 499 });
+    }
+    doc.moveDown(.3).fillColor(C.ink).font('Helvetica-Bold').fontSize(8).text('PORTALES Y DESCARGAS OFICIALES');
+    doc.moveDown(.2);
+    for (const resource of OFFICIAL_SOURCE_RESOURCES) {
+      doc.fillColor(C.ink).font('Helvetica-Bold').fontSize(7).text(`${resource.category} · ${resource.title}`, { width: 499 });
+      doc.moveDown(.08).fillColor(C.teal).font('Helvetica').fontSize(6.5).text(resource.url, { link: resource.url, underline: true, width: 499 });
+      doc.moveDown(.08).fillColor(C.muted).font('Helvetica').fontSize(6.5).text(`${resource.publisher} · ${resource.note}`, { width: 499, lineGap: 1 });
+      doc.moveDown(.3);
+    }
+    doc.moveDown(.3).fillColor(C.amber).font('Helvetica-Bold').fontSize(7).text('AUTENTICIDAD', { width: 499 });
+    doc.moveDown(.15).fillColor(C.muted).font('Helvetica').fontSize(7).text('Un extracto GeoJSON generado por la plataforma no es un original oficial ni una certificación. SIGPAC publica principalmente cartografía y datos geográficos por campaña; la consulta descriptiva y gráfica libre de Catastro no es una certificación. Las certificaciones protegidas solo pueden obtenerse por los canales autorizados.', { width: 499, lineGap: 2 });
     const range=doc.bufferedPageRange();for(let i=0;i<range.count;i++){doc.switchToPage(i);footer(doc,i+1);}doc.end();
   });
 }

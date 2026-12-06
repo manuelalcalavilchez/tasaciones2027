@@ -88,7 +88,7 @@ El visor incorpora además capas históricas de frecuencia de incendios (1996–
 
 ## Centro documental
 
-La sección privada Informes reúne dossiers catastrales y hojas de valoración. El historial permite filtrar por tipo y buscar por referencia, municipio o nombre de archivo. `GET /api/reports` lista los documentos accesibles y `GET /api/reports/:id/download` regenera el PDF desde su análisis u hoja de valoración de origen, aplicando control de propiedad y rol. La tabla `generated_reports` conserva metadatos de trazabilidad y mantiene compatibilidad con los informes catastrales históricos. El diseño y sus límites se describen en `documentation/document-management.md`.
+La sección privada Informes reúne dossiers agrarios, hojas de valoración y documentos de fuente. El historial permite filtrar por tipo y buscar por referencia, municipio o nombre de archivo. `GET /api/reports` lista los informes y `GET /api/reports/:id/download` regenera el PDF desde su análisis u hoja de valoración de origen. `GET /api/source-documents` lista los archivos de evidencia, `GET /api/source-documents/:id/download` los descarga con control de propiedad y `GET /api/source-documents/resources` ofrece los portales oficiales. Cuando hay recintos SIGPAC con geometría, se conserva un GeoJSON derivado con SHA-256, campaña y procedencia; no se etiqueta como original oficial. El almacenamiento binario requiere un volumen persistente en `/app/data/source-documents`. El diseño, límites y despliegue se describen en `documentation/document-management.md` y `EASYPANEL.md`.
 
 
 ## Alcance agrario

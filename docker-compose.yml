@@ -30,6 +30,9 @@ services:
       INITIAL_ADMIN_USER: ${INITIAL_ADMIN_USER:-admin}
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
       SESSION_SECRET: ${SESSION_SECRET:?Define SESSION_SECRET}
+      SOURCE_DOCUMENTS_DIR: /app/data/source-documents
+    volumes:
+      - source_documents:/app/data/source-documents
     depends_on:
       db:
         condition: service_healthy
@@ -61,6 +64,7 @@ services:
 
 volumes:
   postgres_data:
+  source_documents:
 
 networks:
   easypanel:

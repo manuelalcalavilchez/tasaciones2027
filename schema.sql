@@ -137,3 +137,31 @@ ALTER TABLE generated_reports DROP CONSTRAINT IF EXISTS generated_reports_report
 ALTER TABLE generated_reports ADD CONSTRAINT generated_reports_report_type_check CHECK (report_type IN ('cadastral', 'valuation', 'lot'));
 CREATE INDEX IF NOT EXISTS generated_reports_generated_idx ON generated_reports (generated_at DESC);
 CREATE INDEX IF NOT EXISTS generated_reports_entity_idx ON generated_reports (report_type, entity_id, generated_at DESC);
+
+-- Immutable evidence files and derived parcel extracts. Binary content lives in a
+-- persistent API volume; the database stores provenance, integrity and ownership.
+CREATE TABLE IF NOT EXISTS source_documents (
+  id TEXT PRIMARY KEY,
+  analysis_id TEXT NOT NULL REFERENCES cadastral_analyses(id) ON DELETE CASCADE,
+  created_by BIGINT REFERENCES app_users(id),
+  source_key TEXT NOT NULL,
+  document_kind TEXT NOT NULL CHECK (document_kind IN ('official_original', 'derived_extract')),
+  title TEXT NOT NULL,
+  source_name TEXT NOT NULL,
+  source_url TEXT,
+  official_url TEXT,
+  file_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  storage_key TEXT NOT NULL UNIQUE,
+  byte_length BIGINT NOT NULL CHECK (byte_length >= 0),
+  sha256 TEXT NOT NULL CHECK (sha256 ~ '^[a-f0-9]{64}$'),
+  campaign TEXT,
+  dataset_date TEXT,
+  accessed_at TIMESTAMPTZ,
+  license TEXT,
+  attribution TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (analysis_id, source_key, sha256)
+);
+CREATE INDEX IF NOT EXISTS source_documents_analysis_idx ON source_documents (analysis_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS source_documents_owner_idx ON source_documents (created_by, created_at DESC);
