@@ -113,13 +113,13 @@ async function fetchCollection(collection, bbox) {
 
 function sourceRecord(collection, status, accessedAt, warning = null) {
   return {
-    name: 'Fondo Español de Garantía Agraria (FEGA) — SIGPAC',
-    service: `OGC API Features · colección ${collection}`,
+    name: 'SIGPAC — servicio OGC API consultado',
+    service: `OGC API Features (servicio intermediario) · colección ${collection}`,
     url: `${API_BASE}/collections/${collection}`,
-    license: 'Creative Commons Reconocimiento 4.0 Internacional (CC BY 4.0).',
-    licenseStatus: 'verified',
-    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/deed.es',
-    attribution: 'Fondo Español de Garantía Agraria (FEGA)',
+    license: 'Consultar las condiciones de reutilización de la distribución oficial; el servicio intermediario no acredita por sí mismo la licencia del conjunto original.',
+    licenseStatus: 'conditions',
+    licenseUrl: 'https://datos.gob.es/es/catalogo/e0dat0002-recintos-del-sistema-de-informacion-geografica-de-parcelas-agricolas-sigpac-espana',
+    attribution: 'Datos SIGPAC publicados por FEGA; endpoint técnico consultado: sigpac-hubcloud.es. Verificar atribución y licencia en la distribución oficial.',
     coverage: 'Cobertura nacional; escala de referencia 1:5.000.',
     datasetDate: 'La colección OGC API declara extensión temporal desde 2011-11-11 sin fecha final y no publica un campo updated; campaña vigente según el servicio.',
     accessedAt,

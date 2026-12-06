@@ -6,7 +6,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const message = page.querySelector('[data-reports-message]');
   const search = page.querySelector('[data-report-search]');
   const type = page.querySelector('[data-report-type]');
+  const sourceList = page.querySelector('[data-source-documents-list]');
+  const sourceMessage = page.querySelector('[data-source-documents-message]');
+  const sourceResources = page.querySelector('[data-source-resources]');
   let reports = [];
+  let sourceDocuments = [];
+  let resources = [];
 
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -64,29 +69,93 @@ document.addEventListener('DOMContentLoaded', () => {
         '</tr>';
     }).join('');
   };
+  const renderSourceDocuments = () => {
+    if (!sourceList) return;
+    const term = search.value.trim().toLocaleLowerCase('es');
+    const visible = sourceDocuments.filter(item => [
+      item.title, item.fileName, item.referenceCatastral, item.parcelReference,
+      item.municipality, item.sourceName, item.campaign, item.sha256
+    ].join(' ').toLocaleLowerCase('es').includes(term));
+    if (!visible.length) {
+      sourceList.innerHTML = '<tr><td colspan="6" class="table-empty">No hay extractos conservados para este filtro. Ejecuta el análisis SIGPAC y genera el dossier agrario para registrar el extracto disponible.</td></tr>';
+      sourceMessage.textContent = 'No hay documentos de fuente conservados para el filtro actual.';
+      return;
+    }
+    sourceList.innerHTML = visible.map(item => {
+      const isOriginal = item.documentKind === 'official_original';
+      const kind = isOriginal ? 'Original oficial conservado' : 'Extracto técnico derivado · no es original';
+      const source = item.officialUrl
+        ? '<a href="' + escapeHtml(item.officialUrl) + '" target="_blank" rel="noopener noreferrer">Portal oficial</a>'
+        : escapeHtml(item.sourceUrl || 'Fuente no indicada');
+      const hash = item.sha256 ? escapeHtml(item.sha256.slice(0, 16) + '…') : 'Sin hash';
+      return '<tr>' +
+        '<td><strong>' + escapeHtml(item.title || item.fileName) + '</strong><small class="report-subtitle">' + escapeHtml(kind) + '</small><span class="report-filename">' + escapeHtml(item.fileName) + '</span></td>' +
+        '<td>' + escapeHtml(item.referenceCatastral || item.parcelReference || '—') + '<small class="report-subtitle">' + escapeHtml(item.municipality || '') + '</small></td>' +
+        '<td>' + escapeHtml(item.sourceName || 'Fuente no indicada') + '<small class="report-subtitle">' + escapeHtml(item.campaign || item.datasetDate || '') + '</small></td>' +
+        '<td>' + escapeHtml(formatDate(item.accessedAt || item.createdAt)) + '</td>' +
+        '<td><span title="' + escapeHtml(item.sha256 || '') + '">' + hash + '</span><small class="report-subtitle">' + escapeHtml(formatBytes(item.byteLength)) + '</small></td>' +
+        '<td><a class="button small-button report-download" href="/api/source-documents/' + encodeURIComponent(item.id) + '/download">Descargar GeoJSON</a><small class="report-subtitle">' + source + '</small></td>' +
+        '</tr>';
+    }).join('');
+    sourceMessage.textContent = visible.length + ' de ' + sourceDocuments.length + ' documentos de fuente · huella SHA-256 registrada.';
+  };
+  const renderResources = () => {
+    if (!sourceResources) return;
+    if (!resources.length) {
+      sourceResources.innerHTML = '<p class="muted">No se han podido cargar los portales oficiales.</p>';
+      return;
+    }
+    const labels = {
+      'official-download': 'Descarga oficial',
+      'official-viewer': 'Visor oficial',
+      'official-catalogue': 'Catálogo y servicios',
+      'official-portal': 'Sede electrónica',
+      'official-guidance': 'Ayuda oficial'
+    };
+    sourceResources.innerHTML = resources.map(item =>
+      '<article class="source-entry"><div class="source-entry-heading"><strong>' + escapeHtml(item.category + ' · ' + item.title) + '</strong><span>' + escapeHtml(labels[item.availability] || 'Fuente oficial') + '</span></div>' +
+      '<div class="source-entry-details"><small>' + escapeHtml(item.publisher) + ' · Formatos: ' + escapeHtml((item.formats || []).join(', ')) + '</small><small>' + escapeHtml(item.note) + '</small></div>' +
+      '<div class="source-actions"><a href="' + escapeHtml(item.url) + '" target="_blank" rel="noopener noreferrer">Abrir sitio oficial</a></div></article>'
+    ).join('');
+  };
   const load = async () => {
     list.innerHTML = '<tr><td colspan="6" class="table-empty">Cargando documentos…</td></tr>';
+    if (sourceList) sourceList.innerHTML = '<tr><td colspan="6" class="table-empty">Cargando documentación de fuentes…</td></tr>';
     message.textContent = 'Actualizando biblioteca documental…';
     try {
-      const response = await fetch('/api/reports', { credentials: 'same-origin' });
-      const data = await response.json().catch(() => []);
-      if (!response.ok) throw new Error(data.detail || 'No se pudieron recuperar los informes.');
-      reports = Array.isArray(data) ? data : [];
+      const [reportsResponse, docsResponse, resourcesResponse] = await Promise.all([
+        fetch('/api/reports', { credentials: 'same-origin' }),
+        fetch('/api/source-documents', { credentials: 'same-origin' }),
+        fetch('/api/source-documents/resources', { credentials: 'same-origin' })
+      ]);
+      const reportsData = await reportsResponse.json().catch(() => []);
+      if (!reportsResponse.ok) throw new Error(reportsData.detail || 'No se pudieron recuperar los informes.');
+      reports = Array.isArray(reportsData) ? reportsData : [];
+      const docsData = await docsResponse.json().catch(() => []);
+      sourceDocuments = docsResponse.ok && Array.isArray(docsData) ? docsData : [];
+      const resourcesData = await resourcesResponse.json().catch(() => []);
+      resources = resourcesResponse.ok && Array.isArray(resourcesData) ? resourcesData : [];
       updateStats();
       render();
+      renderSourceDocuments();
+      renderResources();
       message.textContent = reports.length
-        ? 'Historial actualizado. Los documentos se descargan regenerándose desde su fuente.'
-        : 'Todavía no hay informes registrados. Genera el primero desde Análisis catastral o Valoraciones.';
+        ? 'Historial actualizado. Los PDF se regeneran desde sus análisis; los extractos conservados se descargan sin modificarlos.'
+        : 'Todavía no hay informes registrados. Genera el primero desde Análisis agrario o Valoraciones.';
     } catch (error) {
       reports = [];
+      sourceDocuments = [];
       updateStats();
+      render();
+      renderSourceDocuments();
       list.innerHTML = '<tr><td colspan="6" class="table-empty">' + escapeHtml(error.message) + '</td></tr>';
       count.textContent = 'No se pudo cargar el historial';
       message.textContent = 'Comprueba la conexión y vuelve a actualizar.';
     }
   };
-  search.addEventListener('input', render);
+  search.addEventListener('input', () => { render(); renderSourceDocuments(); });
   type.addEventListener('change', render);
   page.querySelector('[data-reports-refresh]').addEventListener('click', load);
+  page.querySelector('[data-source-documents-refresh]')?.addEventListener('click', load);
   load();
 });

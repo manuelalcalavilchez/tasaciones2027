@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { fetchPnoaMap, projectToMercator, geometryPolygonRings } from './cadastre.js';
+import { OFFICIAL_SOURCE_RESOURCES } from './source-documents.js';
 
 const COLORS = { ink: '#172A35', muted: '#63727B', teal: '#147D78', pale: '#EAF2F1', line: '#D9E2E4', white: '#FFFFFF', amber: '#A56A16' };
 const fmt = (value, decimals = 0) => value == null || value === '' ? 'No disponible' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: decimals }).format(Number(value));
@@ -115,6 +116,8 @@ export async function buildLotPdf(lot, analysisRows = []) {
     property: { landSurfaceM2: lot.area_m2 },
     parcel: { areaM2: lot.area_m2 },
     sigpac,
+    sourceDocuments: analysisRows.flatMap(row => list(row.data?.sourceDocuments)),
+    sourceDocumentWarnings: analysisRows.map(row => row.data?.sourceDocumentWarning).filter(Boolean),
     territorial: lot.data?.territorial || null,
     sources: [...new Map([...sourceRecords, ...list(lot.data?.sources)].map(source => [`${source.name || ''}|${source.service || ''}|${source.url || ''}`, source])).values()],
     lotMembers: analysisRows.map(row => ({
@@ -321,6 +324,39 @@ export async function buildCadastralPdf(analysis) {
     }
     doc.moveDown(1).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('LIMITACIONES DE INTERPRETACIÓN');
     doc.moveDown(.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('La altitud, pendiente y orientación son estadísticas del modelo digital del terreno y dependen de su resolución, fecha y cobertura. Las intersecciones ambientales se basan en las geometrías y versiones de las capas consultadas; no sustituyen informes de afección, consultas sectoriales ni certificaciones de la administración competente. La falta de respuesta de una fuente no debe interpretarse como ausencia de afección.',{width:499,lineGap:3});
+
+    // Final annex: links to the original publishers and immutable, hash-identified extracts.
+    doc.addPage();
+    sectionTitle(doc, 'Documentación original y anexos de fuente', 'Enlaces oficiales y archivos complementarios conservados para esta finca. La naturaleza de cada elemento se identifica expresamente.');
+    const sourceDocuments = list(data.sourceDocuments);
+    if (sourceDocuments.length) {
+      for (const item of sourceDocuments) {
+        doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text(item.title || item.fileName || 'Documento de fuente', 48, doc.y, { width: 499 });
+        doc.moveDown(0.2).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(7).text(item.documentKind === 'official_original' ? 'ORIGINAL OFICIAL CONSERVADO' : 'EXTRACTO TÉCNICO DERIVADO · NO ES EL ORIGINAL OFICIAL', { width: 499 });
+        doc.moveDown(0.2).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${item.sourceName || 'Fuente no indicada'} · ${item.fileName || 'archivo no disponible'} · ${item.byteLength == null ? 'tamaño no disponible' : `${fmt(item.byteLength)} bytes`}`, { width: 499 });
+        if (item.sha256) doc.moveDown(0.15).text(`SHA-256: ${item.sha256}`, { width: 499, lineBreak: true });
+        if (item.accessedAt) doc.moveDown(0.15).text(`Consulta: ${new Date(item.accessedAt).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' })}`, { width: 499 });
+        if (item.officialUrl) doc.moveDown(0.15).fillColor(COLORS.teal).text('Abrir fuente oficial / descarga del conjunto', { link: item.officialUrl, underline: true, width: 499 });
+        doc.moveDown(0.6);
+      }
+    } else {
+      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('No se ha conservado un extracto SIGPAC descargable para este análisis. Cuando existan recintos con geometría, el centro documental podrá generar un GeoJSON derivado y registrar su huella SHA-256.', { width: 499, lineGap: 3 });
+      doc.moveDown(0.6);
+    }
+    for (const warning of list(data.sourceDocumentWarnings)) {
+      doc.fillColor(COLORS.amber).font('Helvetica').fontSize(7).text(warning, { width: 499 });
+      doc.moveDown(0.3);
+    }
+    doc.moveDown(0.4).fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text('PORTALES Y DESCARGAS OFICIALES');
+    doc.moveDown(0.3);
+    for (const resource of OFFICIAL_SOURCE_RESOURCES) {
+      doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(7.5).text(`${resource.category} · ${resource.title}`, { width: 499 });
+      doc.moveDown(0.1).fillColor(COLORS.teal).font('Helvetica').fontSize(7).text(resource.url, { link: resource.url, underline: true, width: 499 });
+      doc.moveDown(0.1).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${resource.publisher} · Formatos: ${resource.formats.join(', ')}. ${resource.note}`, { width: 499, lineGap: 1 });
+      doc.moveDown(0.4);
+    }
+    doc.moveDown(0.4).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(7.5).text('NOTA SOBRE AUTENTICIDAD Y VALIDEZ', { width: 499 });
+    doc.moveDown(0.2).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text('La aplicación no transforma un extracto en documento oficial. Los originales se descargan del organismo emisor cuando este ofrece un fichero individual o un conjunto de datos. SIGPAC publica principalmente cartografía y datos geográficos por campaña; no debe suponerse que exista un PDF oficial individual para cada recinto. La consulta descriptiva y gráfica libre de Catastro no es una certificación. Las certificaciones protegidas solo pueden obtenerse por los canales autorizados.', { width: 499, lineGap: 2 });
 
     const range = doc.bufferedPageRange();
     for (let i = 0; i < range.count; i++) {

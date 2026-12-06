@@ -35,6 +35,8 @@ test('document registry migration is additive and retains legacy report rows', a
   const schema = await read('schema.sql');
   assert.match(schema, /CREATE TABLE IF NOT EXISTS cadastral_reports/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS generated_reports/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS source_documents/);
+  assert.match(schema, /'official_original', 'derived_extract'/);
   assert.match(schema, /report_type TEXT NOT NULL CHECK \(report_type IN \('cadastral', 'valuation', 'lot'\)\)/);
   assert.match(schema, /ADD CONSTRAINT generated_reports_report_type_check CHECK \(report_type IN \('cadastral', 'valuation', 'lot'\)\)/);
   assert.doesNotMatch(schema, /^\s*(DROP TABLE|TRUNCATE|DELETE FROM)\s+/im);
@@ -44,10 +46,37 @@ test('API image contains the PDF generators and dependency is locked', async () 
   const [docker, pkg, lock] = await Promise.all([
     read('Dockerfile.api'), read('package.json'), read('package-lock.json'),
   ]);
-  assert.match(docker, /server\.js schema\.sql seed-appraisals\.json cadastre\.js[\s\S]*source-metadata\.js pre-tasar\.js report\.js download-name\.js/);
+  assert.match(docker, /server\.js schema\.sql seed-appraisals\.json cadastre\.js[\s\S]*source-metadata\.js source-documents\.js pre-tasar\.js report\.js download-name\.js/);
   assert.match(docker, /COPY --chown=node:node valuation-engine \.\/valuation-engine/);
   assert.equal(JSON.parse(pkg).dependencies.pdfkit, '0.17.2');
   assert.equal(JSON.parse(lock).packages['node_modules/pdfkit'].version, '0.17.2');
+});
+
+test('source document API is authenticated, owner-scoped and exposes official resources', async () => {
+  const server = await read('server.js');
+  assert.match(server, /app\.get\('\/api\/source-documents\/resources', requireAuth/);
+  assert.match(server, /app\.get\('\/api\/source-documents', requireAuth/);
+  assert.match(server, /app\.post\('\/api\/cadastre\/analyses\/:id\/source-documents\/sigpac', requireAuth/);
+  assert.match(server, /app\.get\('\/api\/source-documents\/:id\/download', requireAuth/);
+  assert.match(server, /attachSourceDocuments\(\{ id: row\.analysis_id, created_by: row\.analysis_created_by/);
+  assert.match(server, /sd\.created_by = \$1 AND ca\.created_by = \$1/);
+  assert.match(server, /resolveSourceDocumentPath\(SOURCE_DOCUMENTS_DIR, document\.storage_key\)/);
+  assert.match(server, /actualHash !== document\.sha256/);
+});
+
+test('document centre exposes source evidence and original publisher links', async () => {
+  const [html, script, docker, compose, guide] = await Promise.all([
+    read('frontend/app/informes.html'), read('frontend/assets/js/informes.js'),
+    read('Dockerfile.api'), read('docker-compose.yml'), read('EASYPANEL.md'),
+  ]);
+  assert.match(html, /data-source-documents-list/);
+  assert.match(html, /data-source-resources/);
+  assert.match(script, /\/api\/source-documents/);
+  assert.match(script, /Descargar GeoJSON/);
+  assert.match(docker, /source-documents\.js/);
+  assert.match(compose, /source_documents:\/app\/data\/source-documents/);
+  assert.match(guide, /SOURCE_DOCUMENTS_DIR/);
+  assert.match(guide, /volumen persistente independiente/);
 });
 
 test('document centre is reachable from all full workspace sidebars', async () => {
@@ -93,12 +122,18 @@ test('agrarian lot PDFs are generated from owned member analyses and registered 
     read('server.js'), read('report.js'), read('frontend/app/informes.html'), read('frontend/assets/js/informes.js'),
   ]);
   assert.match(server, /app\.get\('\/api\/cadastre\/lots\/:id\/report\.pdf', requireAuth/);
-  assert.match(server, /buildLotPdf\(lot, members\)/);
+  assert.match(server, /buildLotPdf\(lot, documentedMembers\)/);
+  assert.match(server, /members\.map\(member => attachSourceDocuments\(member, req\.session\.user\.id\)\)/);
   assert.match(server, /\[reportId, 'lot', lot\.id/);
   assert.match(server, /LEFT JOIN cadastral_lots l ON r\.report_type = 'lot'/);
   assert.match(report, /export async function buildLotPdf/);
   assert.match(report, /Composición del lote agrario/);
+  assert.match(report, /Documentación original y anexos de fuente/);
+  assert.match(report, /EXTRACTO TÉCNICO DERIVADO/);
+  assert.match(report, /PORTALES Y DESCARGAS OFICIALES/);
   const valuationReport = await read('valuation-engine/report.js');
+  assert.match(valuationReport, /Documentación original y fuentes oficiales/);
+  assert.match(valuationReport, /EXTRACTO TÉCNICO DERIVADO/);
   assert.match(valuationReport, /Presupuestos agrarios por cultivo y campaña/);
   assert.match(valuationReport, /Renta neta media por campaña/);
   assert.match(valuationReport, /unitValueEurHa/);

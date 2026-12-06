@@ -4,7 +4,7 @@ import connectPgSimple from 'connect-pg-simple';
 import bcrypt from 'bcryptjs';
 import pg from 'pg';
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { fetchCadastralData, normaliseReference } from './cadastre.js';
 import { buildCadastralPdf, buildLotPdf } from './report.js';
 import { buildValuationPdf } from './valuation-engine/report.js';
@@ -16,10 +16,12 @@ import { fetchSigpacAnalysis } from './sigpac.js';
 import { mergePolygonGeometries } from './lots.js';
 import { collectLotSourceRecords, publicAnalysisData } from './source-metadata.js';
 import { normalizeTasacionInputs, validatePreTasacion } from './pre-tasar.js';
+import { OFFICIAL_SOURCE_RESOURCES, persistSigpacExtractDocument, resolveSourceDocumentPath } from './source-documents.js';
 
 const { Pool } = pg;
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
+const SOURCE_DOCUMENTS_DIR = process.env.SOURCE_DOCUMENTS_DIR || '/app/data/source-documents';
 
 function readSecret(fileEnv, fallbackEnv) {
   const file = process.env[fileEnv];
@@ -81,6 +83,8 @@ async function audit(req, action, entityType, entityId = null, details = {}) {
 }
 
 async function migrate() {
+  await fs.promises.mkdir(SOURCE_DOCUMENTS_DIR, { recursive: true });
+  await fs.promises.access(SOURCE_DOCUMENTS_DIR, fs.constants.W_OK);
   const schema = fs.readFileSync('/app/schema.sql', 'utf8');
   await pool.query(schema);
 
@@ -128,6 +132,34 @@ async function migrate() {
 
 function isAgrarianAnalysisData(data = {}) {
   return String(data?.tipo_tasacion || 'rural').trim().toLowerCase() === 'rural';
+}
+
+async function registerSigpacExtract(row, userId) {
+  if (!row?.data?.sigpac?.recintos?.length) return null;
+  return persistSigpacExtractDocument({ analysis: row, userId: row.created_by || userId, pool, storageDir: SOURCE_DOCUMENTS_DIR });
+}
+
+async function attachSourceDocuments(row, userId) {
+  let warning = null;
+  try { await registerSigpacExtract(row, userId); }
+  catch (error) { warning = 'No se pudo conservar el extracto SIGPAC en el almacenamiento documental: ' + error.message; }
+  const result = await pool.query(
+    `SELECT id, title, document_kind AS "documentKind", file_name AS "fileName",
+            source_name AS "sourceName", source_url AS "sourceUrl", official_url AS "officialUrl",
+            byte_length AS "byteLength", sha256, campaign, dataset_date AS "datasetDate",
+            accessed_at AS "accessedAt", license, attribution
+     FROM source_documents WHERE analysis_id = $1 ORDER BY created_at DESC`,
+    [row.id],
+  );
+  return {
+    ...row,
+    data: {
+      ...(row.data || {}),
+      sourceDocuments: result.rows,
+      sourceDocumentWarnings: warning ? [warning] : [],
+      ...(warning ? { sourceDocumentWarning: warning } : {}),
+    },
+  };
 }
 
 const OUT_OF_SCOPE_ANALYSIS_MESSAGE = 'Este análisis histórico está fuera del ámbito agrario y se conserva solo para consulta; no se pueden generar nuevos informes agrarios.';
@@ -436,6 +468,75 @@ app.get('/api/reports', requireAuth, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+// Fuentes oficiales y documentos de evidencia asociados a los análisis agrarios.
+app.get('/api/source-documents/resources', requireAuth, (_req, res) => {
+  res.json(OFFICIAL_SOURCE_RESOURCES);
+});
+
+app.get('/api/source-documents', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const result = await pool.query(`
+      SELECT sd.id, sd.analysis_id AS "analysisId", sd.document_kind AS "documentKind",
+             sd.title, sd.source_name AS "sourceName", sd.source_url AS "sourceUrl",
+             sd.official_url AS "officialUrl", sd.file_name AS "fileName",
+             sd.mime_type AS "mimeType", sd.byte_length AS "byteLength", sd.sha256,
+             sd.campaign, sd.dataset_date AS "datasetDate", sd.accessed_at AS "accessedAt",
+             sd.license, sd.attribution, sd.created_at AS "createdAt",
+             ca.reference_catastral AS "referenceCatastral",
+             ca.parcel_reference AS "parcelReference",
+             ca.data->'cadastralUnits'->0->>'municipality' AS municipality
+      FROM source_documents sd
+      JOIN cadastral_analyses ca ON ca.id = sd.analysis_id
+      ${isAdmin ? '' : 'WHERE sd.created_by = $1 AND ca.created_by = $1'}
+      ORDER BY sd.created_at DESC
+      LIMIT 500
+    `, isAdmin ? [] : [req.session.user.id]);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/cadastre/analyses/:id/source-documents/sigpac', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const result = await pool.query(
+      isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
+      isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
+    );
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado o sin permisos.' });
+    const row = result.rows[0];
+    if (!isAgrarianAnalysisData(row.data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    if (!row.data?.sigpac?.recintos?.length) return res.status(409).json({ detail: 'No hay recintos SIGPAC guardados. Ejecuta primero el análisis SIGPAC.' });
+    const document = await registerSigpacExtract(row, req.session.user.id);
+    if (!document) return res.status(422).json({ detail: 'No se ha podido generar un extracto SIGPAC con geometría descargable.' });
+    await audit(req, 'create_source_document', 'cadastral_analysis', row.id, { documentId: document.id, sha256: document.sha256, documentKind: document.documentKind });
+    res.status(201).json(document);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/source-documents/:id/download', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const result = await pool.query(
+      isAdmin ? 'SELECT * FROM source_documents WHERE id = $1' : 'SELECT * FROM source_documents WHERE id = $1 AND created_by = $2',
+      isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
+    );
+    if (!result.rowCount) return res.status(404).json({ detail: 'Documento no encontrado o sin permisos.' });
+    const document = result.rows[0];
+    const filePath = resolveSourceDocumentPath(SOURCE_DOCUMENTS_DIR, document.storage_key);
+    if (!filePath || !fs.existsSync(filePath) || fs.lstatSync(filePath).isSymbolicLink()) return res.status(410).json({ detail: 'El archivo no está disponible en el almacenamiento persistente.' });
+    const bytes = await fs.promises.readFile(filePath);
+    const actualHash = createHash('sha256').update(bytes).digest('hex');
+    if (actualHash !== document.sha256 || bytes.length !== Number(document.byte_length)) return res.status(409).json({ detail: 'El archivo no supera la verificación de integridad SHA-256; no se descargará.' });
+    const fileName = String(document.file_name || 'documento.geojson').replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 120);
+    res.setHeader('Content-Type', document.mime_type || 'application/geo+json');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', String(bytes.length));
+    res.setHeader('X-Content-SHA256', document.sha256);
+    return res.send(bytes);
+  } catch (error) { next(error); }
+});
+
 app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
   try {
     const isAdmin = req.session.user.role === 'admin';
@@ -455,7 +556,8 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
       );
       if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
       if (!isAgrarianAnalysisData(analysis.rows[0].data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
-      const pdf = await buildCadastralPdf(analysis.rows[0]);
+      const documentedAnalysis = await attachSourceDocuments(analysis.rows[0], req.session.user.id);
+      const pdf = await buildCadastralPdf(documentedAnalysis);
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(legacy.rows[0].file_name)}"`);
       res.setHeader('Content-Length', String(pdf.length));
@@ -471,7 +573,8 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
       const lot = lotResult.rows[0];
       const members = await getLotRows(req, lot.member_analysis_ids);
       if (members.some(member => !isAgrarianAnalysisData(member.data))) return res.status(409).json({ detail: 'Este lote contiene análisis históricos fuera del ámbito agrario; se conserva solo para consulta.' });
-      const pdf = await buildLotPdf(lot, members);
+      const documentedMembers = await Promise.all(members.map(member => attachSourceDocuments(member, req.session.user.id)));
+      const pdf = await buildLotPdf(lot, documentedMembers);
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
       res.setHeader('Content-Length', String(pdf.length));
@@ -484,7 +587,8 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
       );
       if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
       if (!isAgrarianAnalysisData(analysis.rows[0].data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
-      const pdf = await buildCadastralPdf(analysis.rows[0]);
+      const documentedAnalysis = await attachSourceDocuments(analysis.rows[0], req.session.user.id);
+      const pdf = await buildCadastralPdf(documentedAnalysis);
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
       res.setHeader('Content-Length', String(pdf.length));
@@ -493,8 +597,10 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
     const valuation = await getValuationCase(req, report.entity_id);
     if (!valuation) return res.status(404).json({ detail: 'La hoja de valoración asociada ya no está disponible.' });
     if (!isAgrarianAnalysisData(valuation.analysis_data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    const documentedAnalysis = await attachSourceDocuments({ id: valuation.analysis_id, created_by: valuation.analysis_created_by, reference_catastral: valuation.reference_catastral, parcel_reference: valuation.parcel_reference, data: valuation.analysis_data }, req.session.user.id);
+    const documentedValuation = { ...valuation, analysis_data: documentedAnalysis.data };
     const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [valuation.id]);
-    const pdf = await buildValuationPdf(valuation, comps.rows);
+    const pdf = await buildValuationPdf(documentedValuation, comps.rows);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
     res.setHeader('Content-Length', String(pdf.length));
@@ -544,7 +650,8 @@ app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, n
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
     const row = result.rows[0];
     if (!isAgrarianAnalysisData(row.data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
-    const pdf = await buildCadastralPdf(row);
+    const documentedAnalysis = await attachSourceDocuments(row, req.session.user.id);
+    const pdf = await buildCadastralPdf(documentedAnalysis);
     const fileName = `dossier-catastral-${row.parcel_reference}.pdf`;
     const reportId = randomUUID();
     await pool.query(
@@ -580,8 +687,8 @@ async function getLotRows(req, ids) {
   if (uniqueIds.length > 100) throw new Error('Un lote admite como máximo 100 análisis de origen.');
   const isAdmin = req.session.user.role === 'admin';
   const query = isAdmin
-    ? 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data FROM cadastral_analyses WHERE id = ANY($1::text[])'
-    : 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
+    ? 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data, created_by FROM cadastral_analyses WHERE id = ANY($1::text[])'
+    : 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data, created_by FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
   const result = await pool.query(query, isAdmin ? [uniqueIds] : [uniqueIds, req.session.user.id]);
   if (result.rowCount !== uniqueIds.length) throw new Error('Algún análisis seleccionado no existe o no tienes permiso para utilizarlo.');
   if (result.rows.some(row => isOutOfScopeAnalysis(row.data))) throw outOfScopeAnalysisError();
@@ -688,7 +795,8 @@ app.get('/api/cadastre/lots/:id/report.pdf', requireAuth, async (req, res, next)
     const lot = result.rows[0];
     const members = await getLotRows(req, lot.member_analysis_ids);
     if (members.some(member => !isAgrarianAnalysisData(member.data))) return res.status(409).json({ detail: 'Este lote contiene análisis históricos fuera del ámbito agrario; se conserva solo para consulta.' });
-    const pdf = await buildLotPdf(lot, members);
+    const documentedMembers = await Promise.all(members.map(member => attachSourceDocuments(member, req.session.user.id)));
+    const pdf = await buildLotPdf(lot, documentedMembers);
     const fileName = `informe-lote-agrario-${safeDownloadName(lot.name, 'lote').replace(/\.pdf$/i, '')}.pdf`;
     const reportId = randomUUID();
     await pool.query(
@@ -775,8 +883,8 @@ app.get('/api/validations/pre-tasar', requireAuth, async (req, res, next) => {
 
 async function getValuationCase(req, caseId) {
   const query = req.session.user.role === 'admin'
-    ? `SELECT v.*, a.reference_catastral, a.parcel_reference, a.data AS analysis_data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE v.id=$1`
-    : `SELECT v.*, a.reference_catastral, a.parcel_reference, a.data AS analysis_data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE v.id=$1 AND a.created_by=$2`;
+    ? `SELECT v.*, a.reference_catastral, a.parcel_reference, a.data AS analysis_data, a.created_by AS analysis_created_by FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE v.id=$1`
+    : `SELECT v.*, a.reference_catastral, a.parcel_reference, a.data AS analysis_data, a.created_by AS analysis_created_by FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE v.id=$1 AND a.created_by=$2`;
   const result = await pool.query(query, req.session.user.role === 'admin' ? [caseId] : [caseId, req.session.user.id]);
   return result.rows[0] || null;
 }
@@ -875,8 +983,10 @@ app.get('/api/valuations/:id/report.pdf', requireAuth, async (req, res, next) =>
     const row = await getValuationCase(req, req.params.id);
     if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
     if (!isAgrarianAnalysisData(row.analysis_data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    const documentedAnalysis = await attachSourceDocuments({ id: row.analysis_id, created_by: row.analysis_created_by, reference_catastral: row.reference_catastral, parcel_reference: row.parcel_reference, data: row.analysis_data }, req.session.user.id);
+    const documentedValuation = { ...row, analysis_data: documentedAnalysis.data };
     const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [row.id]);
-    const pdf = await buildValuationPdf(row, comps.rows);
+    const pdf = await buildValuationPdf(documentedValuation, comps.rows);
     const fileName = `valoracion-${row.parcel_reference}.pdf`;
     const reportId = randomUUID();
     await pool.query(
@@ -914,13 +1024,13 @@ app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res,
   } catch (error) { next(error); }
 });
 
-// SIGPAC: intersect official FEGA recintos and declared-crop features with the saved parcel geometry.
+// SIGPAC: intersect recinto and declared-crop features from the configured OGC API with the saved parcel geometry.
 app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next) => {
   try {
     const isAdmin = req.session.user.role === 'admin';
     const query = isAdmin
-      ? 'SELECT id, data, geometry_geojson FROM cadastral_analyses WHERE id=$1'
-      : 'SELECT id, data, geometry_geojson FROM cadastral_analyses WHERE id=$1 AND created_by=$2';
+      ? 'SELECT id, data, geometry_geojson, created_by FROM cadastral_analyses WHERE id=$1'
+      : 'SELECT id, data, geometry_geojson, created_by FROM cadastral_analyses WHERE id=$1 AND created_by=$2';
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado.' });
     const row = result.rows[0];
@@ -929,12 +1039,19 @@ app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next
     if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para consultar SIGPAC.' });
     const sigpac = await fetchSigpacAnalysis(geometry);
     await pool.query("UPDATE cadastral_analyses SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{sigpac}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(sigpac)]);
+    const updatedRow = { ...row, data: { ...(row.data || {}), sigpac } };
+    let sourceDocument = null;
+    let sourceDocumentWarning = null;
+    try { sourceDocument = await registerSigpacExtract(updatedRow, req.session.user.id); }
+    catch (error) { sourceDocumentWarning = 'Los datos SIGPAC se han guardado, pero no se pudo conservar el extracto descargable: ' + error.message; }
     await audit(req, 'analyze_sigpac', 'cadastral_analysis', row.id, {
       status: sigpac.status,
       recintosCount: sigpac.recintosCount,
       cropDeclarationsCount: sigpac.cropDeclarationsCount,
+      sourceDocumentId: sourceDocument?.id || null,
+      sourceDocumentWarning,
     });
-    res.json(sigpac);
+    res.json({ ...sigpac, sourceDocument, sourceDocumentWarning });
   } catch (error) { next(error); }
 });
 

@@ -46,6 +46,21 @@
       </div>
       <p class="muted page-footnote">Los PDF se regeneran desde el análisis o la hoja de valoración de origen. Así se evita mantener copias duplicadas de información sensible. Si el expediente de origen deja de estar disponible, el documento no podrá regenerarse.</p>
     </section>
+    <section class="panel">
+      <div class="list-heading"><div><h2>Documentación de fuentes</h2><p class="muted" data-source-documents-message>Archivos originales y extractos técnicos conservados con huella de integridad.</p></div><button class="button" type="button" data-source-documents-refresh>Actualizar</button></div>
+      <div class="table-wrap">
+        <table class="data-table report-table">
+          <thead><tr><th>Documento / naturaleza</th><th>Finca / referencia</th><th>Fuente y campaña</th><th>Consulta</th><th>Integridad</th><th>Acción</th></tr></thead>
+          <tbody data-source-documents-list><tr><td colspan="6" class="table-empty">Cargando documentación de fuentes…</td></tr></tbody>
+        </table>
+      </div>
+      <p class="page-footnote muted">Los originales oficiales se identifican como tales solo cuando se conserva el fichero emitido por el organismo. Los GeoJSON generados aquí son extractos técnicos derivados, no documentos oficiales ni certificaciones.</p>
+    </section>
+    <section class="panel">
+      <h2>Portales oficiales y descargas</h2>
+      <p class="muted">Accede a las descargas SIGPAC por campaña, al visor FEGA, a Catastro y a los catálogos ambientales y cartográficos.</p>
+      <div class="documentation-links" data-source-resources><p class="muted">Cargando fuentes oficiales…</p></div>
+    </section>
     <section class="panel report-help">
       <h2>Generar nuevos documentos</h2>
       <div class="report-help-grid">
@@ -57,6 +72,6 @@
   </main>
 </div>
 <script src="/assets/js/app.js"></script>
-<script src="/assets/js/informes.js?v=agrarian-report-centre-v3"></script>
+<script src="/assets/js/informes.js?v=official-source-documents-v1"></script>
 </body>
 </html>
