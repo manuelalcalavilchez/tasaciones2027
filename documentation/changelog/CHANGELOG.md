@@ -49,3 +49,5 @@
 - Los originales se conservan sin transformación, con SHA-256, URL exacta, campaña, fecha, licencia y atribución; límite de descarga 180 MB.
 - La biblioteca distingue originales oficiales y extractos derivados; dossier y tasación enlazan directamente al paquete original cuando está conservado.
 - Añadidas pruebas de integridad, descarga oficial simulada, permisos, visor y etiquetas documentales.
+
+- Configurado volumen persistente EasyPanel para los documentos fuente y recuperacion automatica de GeoJSON derivados ausentes desde el analisis almacenado, sin reconstruir ni falsear originales oficiales.

@@ -8,6 +8,7 @@ import {
   buildSigpacFeatureCollection,
   persistSigpacExtractDocument,
   persistOfficialSigpacMunicipalityOriginal,
+  restoreMissingDerivedSourceDocument,
   resolveSourceDocumentPath,
 } from '../source-documents.js';
 
@@ -145,6 +146,42 @@ test('preserves the official FEGA municipal GeoPackage ZIP as an immutable origi
     const file = resolveSourceDocumentPath(storageDir, inserted[9]);
     assert.deepEqual(await readFile(file), archive);
     assert.equal(urls.length, 5);
+  } finally {
+    await rm(storageDir, { recursive: true, force: true });
+  }
+});
+
+
+test('restores a missing derived GeoJSON from its stored analysis without relabeling it as original', async () => {
+  const storageDir = await mkdtemp(path.join(os.tmpdir(), 'tasaciones-restore-derived-'));
+  const document = {
+    id: 'document-restore-1',
+    document_kind: 'derived_extract',
+    file_name: 'sigpac-extract-old.geojson',
+    storage_key: '123e4567-e89b-12d3-a456-426614174000.geojson',
+  };
+  let updateParams;
+  const pool = { async query(sql, params) {
+    assert.match(sql, /UPDATE source_documents SET sha256/);
+    updateParams = params;
+    return { rowCount: 1, rows: [{ id: document.id, documentKind: 'derived_extract', fileName: params[2], sha256: params[0], byteLength: params[1] }] };
+  } };
+  try {
+    const restored = await restoreMissingDerivedSourceDocument({
+      document,
+      analysis: { id: 'analysis-restore', reference_catastral: '04000A00100001', data: { sigpac: { recintos: [{ geometry: polygon, sigpacReference: '04000000001' }] } } },
+      pool,
+      storageDir,
+    });
+    assert.equal(restored.documentKind, 'derived_extract');
+    assert.match(restored.fileName, /^sigpac-extract-[a-f0-9]{16}\.geojson$/);
+    assert.match(restored.sha256, /^[a-f0-9]{64}$/);
+    const file = resolveSourceDocumentPath(storageDir, document.storage_key);
+    const data = JSON.parse(await readFile(file, 'utf8'));
+    assert.equal(data.metadata.documentKind, 'derived_extract');
+    assert.equal(data.metadata.isOfficialOriginal, false);
+    assert.equal(data.features.length, 1);
+    assert.equal(updateParams[3], document.id);
   } finally {
     await rm(storageDir, { recursive: true, force: true });
   }
