@@ -273,12 +273,12 @@ export async function persistOfficialSigpacMunicipalityOriginal({
   for await (const chunk of response.body || []) {
     const part = Buffer.from(chunk);
     receivedBytes += part.length;
-    if (receivedBytes > maxBytes) throw new Error('El paquete oficial supera el l?mite permitido.');
+    if (receivedBytes > maxBytes) throw new Error('El paquete oficial supera el limite permitido.');
     chunks.push(part);
   }
   const bytes = Buffer.concat(chunks, receivedBytes);
-  if (!bytes.length) throw new Error('El paquete oficial est? vac?o.');
-  if (bytes.length > maxBytes) throw new Error('El paquete oficial supera el l?mite permitido.');
+  if (!bytes.length) throw new Error('El paquete oficial esta vacio.');
+  if (bytes.length > maxBytes) throw new Error('El paquete oficial supera el limite permitido.');
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new Error('FEGA no ha devuelto un archivo ZIP válido.');
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const sourceKey = 'sigpac-recintos-' + municipalityCode + '-' + selected.year;
