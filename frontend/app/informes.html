@@ -13,8 +13,6 @@
     <a class="brand" href="/">ANÁLISIS TERRITORIAL</a>
     <a class="item" href="/app/dashboard.html">Resumen</a>
     <a class="item" href="/app/analisis-catastral.html">Fincas rústicas</a>
-    <a class="item" href="/app/expedientes.html">Expedientes</a>
-    <a class="item" href="/app/parcelas.html">Parcelas</a>
     <a class="item" href="/app/valoraciones.html">Tasaciones agrarias</a><a class="item" href="/app/mercado-agrario.html">Mercado agrario</a>
     <a class="item active" href="/app/informes.html">Informes</a>
     <a class="item" href="/">Web pública ↗</a>
@@ -22,7 +20,7 @@
   <main class="app-main" data-reports-page>
     <div class="app-top">
       <div><p class="eyebrow">DOCUMENTACIÓN · HISTORIAL · TRAZABILIDAD</p><h1>Informes</h1>
-        <p class="muted">Centro documental de dossiers agrarios, informes de lotes, hojas económicas y evidencias cartográficas.</p></div>
+        <p class="muted">Genera informes desde cada análisis y descárgalos directamente. No se conserva un expediente ni una copia permanente del PDF.</p></div>
       <div class="app-user"><span class="muted" data-user-email></span><button class="button" type="button" data-logout-button>Cerrar sesión</button></div>
     </div>
     <section class="report-stats" aria-label="Resumen de documentos">
@@ -33,7 +31,7 @@
       <article class="stat"><span>Último documento</span><strong data-report-stat="latest">—</strong><small>Fecha de generación</small></article>
     </section>
     <section class="panel">
-      <div class="list-heading"><div><h2>Biblioteca de informes</h2><p class="muted" data-reports-count>Consultando documentos…</p></div><button class="button" type="button" data-reports-refresh>Actualizar</button></div>
+      <div class="list-heading"><div><h2>Informes generados</h2><p class="muted" data-reports-count>Consultando documentos…</p></div><button class="button" type="button" data-reports-refresh>Actualizar</button></div>
       <div class="report-filters">
         <label>Buscar por referencia, municipio o archivo<input type="search" data-report-search placeholder="Ej. referencia catastral o Almería"></label>
         <label>Tipo de documento<select data-report-type><option value="all">Todos los documentos</option><option value="cadastral">Dossier agrario</option><option value="lot">Informe de lote agrario</option><option value="valuation">Hoja de tasación agraria</option></select></label>
@@ -43,7 +41,7 @@
         <thead><tr><th>Documento</th><th>Referencia / nombre de lote</th><th>Municipio</th><th>Generado</th><th>Tamaño</th><th>Acción</th></tr></thead>
         <tbody data-reports-list><tr><td colspan="6" class="table-empty">Cargando documentos…</td></tr></tbody>
       </table></div>
-      <p class="muted page-footnote">Los PDF se regeneran desde el análisis o la hoja de valoración de origen. No son certificaciones administrativas ni tasaciones homologadas.</p>
+      <p class="muted page-footnote">Los PDF se generan bajo demanda para su descarga. El historial documental anterior se ha vaciado; no son certificaciones administrativas ni tasaciones homologadas.</p>
     </section>
     <section class="panel">
       <div class="list-heading"><div><h2>Documentación de fuentes</h2><p class="muted" data-source-documents-message>Originales oficiales y extractos derivados, con procedencia e integridad diferenciadas.</p></div><button class="button" type="button" data-source-documents-refresh>Actualizar</button></div>
