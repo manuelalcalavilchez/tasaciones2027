@@ -50,21 +50,26 @@ function drawFooter(doc, pageNumber) {
   doc.text(String(pageNumber).padStart(2, '0'), 520, y - 2, { width: 27, align: 'right' });
 }
 
-function drawMapOverlay(doc, map, geometry, box) {
+export function drawMapOverlay(doc, map, geometry, box) {
   const [minX, minY, maxX, maxY] = map.bbox;
   const [x, y, width, height] = box;
   doc.save().lineWidth(2).strokeColor(COLORS.teal).fillColor(COLORS.teal).fillOpacity(0.18);
   const polygons = geometryPolygonRings(geometry);
   for (const polygon of polygons) {
-    const ring = polygon[0] || [];
-    if (!ring.length) continue;
-    ring.forEach((point, index) => {
-      const [mx, my] = projectToMercator(point);
-      const px = x + ((mx - minX) / (maxX - minX)) * width;
-      const py = y + height - ((my - minY) / (maxY - minY)) * height;
-      if (index === 0) doc.moveTo(px, py); else doc.lineTo(px, py);
-    });
-    doc.closePath().fillAndStroke();
+    let hasValidRing = false;
+    for (const ring of Array.isArray(polygon) ? polygon : []) {
+      if (!Array.isArray(ring) || ring.length < 4) continue;
+      if (ring.some(point => !Array.isArray(point) || point.length < 2 || !Number.isFinite(Number(point[0])) || !Number.isFinite(Number(point[1])))) continue;
+      ring.forEach((point, index) => {
+        const [mx, my] = projectToMercator(point);
+        const px = x + ((mx - minX) / (maxX - minX)) * width;
+        const py = y + height - ((my - minY) / (maxY - minY)) * height;
+        if (index === 0) doc.moveTo(px, py); else doc.lineTo(px, py);
+      });
+      doc.closePath();
+      hasValidRing = true;
+    }
+    if (hasValidRing) doc.fillAndStroke('even-odd');
   }
   doc.restore();
 }

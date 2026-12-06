@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { drawMapOverlay } from '../report.js';
 
 const script = await readFile(new URL('../frontend/assets/js/cadastre.js', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../frontend/assets/css/main.css', import.meta.url), 'utf8');
@@ -38,3 +39,27 @@ test('source reports expose license, attribution, coverage and dataset date', ()
   assert.doesNotMatch(script, /Revisión de condiciones:/);
 });
 
+
+test('PDF parcel overlay fills polygon holes using the even-odd winding rule', () => {
+  const calls = [];
+  const doc = {
+    save() { return this; }, lineWidth() { return this; }, strokeColor() { return this; },
+    fillColor() { return this; }, fillOpacity() { return this; },
+    moveTo(x, y) { calls.push(['moveTo', x, y]); return this; },
+    lineTo(x, y) { calls.push(['lineTo', x, y]); return this; },
+    closePath() { calls.push(['closePath']); return this; },
+    fillAndStroke(rule) { calls.push(['fillAndStroke', rule]); return this; },
+    restore() { return this; },
+  };
+  const geometry = {
+    type: 'Polygon',
+    coordinates: [
+      [[0, 0], [2, 0], [2, 2], [0, 2], [0, 0]],
+      [[0.5, 0.5], [1.5, 0.5], [1.5, 1.5], [0.5, 1.5], [0.5, 0.5]],
+    ],
+  };
+  drawMapOverlay(doc, { bbox: [0, 0, 250000, 250000] }, geometry, [0, 0, 100, 100]);
+  assert.equal(calls.filter(call => call[0] === 'moveTo').length, 2);
+  assert.equal(calls.filter(call => call[0] === 'closePath').length, 2);
+  assert.deepEqual(calls.filter(call => call[0] === 'fillAndStroke').map(call => call[1]), ['even-odd']);
+});
