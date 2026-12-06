@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Fincas rústicas | Análisis territorial</title>
-  <link rel="stylesheet" href="/assets/css/main.css?v=agrarian-report-centre-v3">
+  <link rel="stylesheet" href="/assets/css/main.css?v=valuation-intake-polish-v4">
   <link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
 </head>
 <body>
@@ -36,7 +36,9 @@
 
       <section class="panel cadastral-search">
         <form id="cadastral-form">
-          <div class="form-grid tasacion-inputs">
+          <section class="tasacion-data-card" aria-labelledby="tasacion-data-title">
+            <div class="tasacion-data-heading"><div><p class="eyebrow">DATOS PREVIOS DE VALORACIÓN</p><h2 id="tasacion-data-title">Finalidad y documentación del inmueble</h2><p>Completa estos datos para que queden identificados en el análisis y en el PDF.</p></div><span class="tasacion-data-tag">Paso 1 · Datos técnicos</span></div>
+            <div class="form-grid tasacion-inputs">
             <input type="hidden" id="tasacion-tipo" name="tipo_tasacion" value="rural">
             <label for="tasacion-finalidad">Finalidad<select id="tasacion-finalidad" name="finalidad"><option value="hipotecaria">Garantía hipotecaria</option><option value="eco805">Otra finalidad incluida en Orden ECO/805/2003</option><option value="otra">Otra finalidad fuera de Orden ECO/805/2003</option></select></label>
             <label for="tasacion-estado-construccion">Estado de la edificación<select id="tasacion-estado-construccion" name="estadoConstruccion"><option value="desconocido">No determinado</option><option value="terminado">Edificio terminado</option><option value="en_construccion">En construcción / proyecto</option><option value="sin_edificacion">Suelo sin edificación</option></select></label>
@@ -44,7 +46,8 @@
             <label for="tasacion-cee-fecha">Fecha de registro del CEE<input id="tasacion-cee-fecha" type="date"></label>
             <label for="tasacion-cee-calificacion-energia">Calificación de consumo energético<select id="tasacion-cee-calificacion-energia"><option value="">Sin indicar</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option></select></label>
             <label for="tasacion-cee-calificacion-emisiones">Calificación de emisiones de CO₂<select id="tasacion-cee-calificacion-emisiones"><option value="">Sin indicar</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option></select></label>
-          </div>
+            </div>
+          </section>
           <label for="cadastral-reference">Referencia catastral</label>
           <div class="cadastral-search-row">
             <input id="cadastral-reference" name="referenceCatastral" type="text" inputmode="text" maxlength="20" minlength="14" placeholder="Ej. 2749704YJ0624N0001DI" autocomplete="off" required>
