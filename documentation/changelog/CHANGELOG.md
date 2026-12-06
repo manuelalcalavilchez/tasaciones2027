@@ -28,4 +28,16 @@
 - Las capas de planeamiento urbano SIU, ICV y Murcia quedan fuera del visor y del registro activo de fuentes.
 - Se conservan Catastro, SIGPAC, relieve, recursos hídricos, espacios protegidos, vías pecuarias, incendios y erosión como contexto rural.
 
+## Centro documental unificado
+
+- Biblioteca privada de dossiers catastrales y hojas de valoración con búsqueda y filtros.
+- Registro aditivo `generated_reports`, manteniendo lectura de los registros históricos `cadastral_reports`.
+- Descarga regenerada desde el análisis o valoración de origen con comprobación de propiedad y rol.
+- Recuperación de generadores PDF y dependencia `pdfkit` en la imagen de API.
+
+## Enfoque agrario
+
+- El producto se limita a análisis y tasación de fincas rústicas y explotaciones agrarias.
+- Las capas de planeamiento urbano SIU e ICV quedan fuera del visor y del registro activo de fuentes.
+- Se conservan Catastro, SIGPAC, relieve, recursos hídricos, espacios protegidos, vías pecuarias, incendios y erosión como contexto rural.
 - Los análisis y hojas históricas explícitamente marcados como urbanos se conservan en modo de solo consulta y quedan excluidos de nuevas tasaciones, lotes e informes agrarios.

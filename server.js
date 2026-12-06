@@ -6,6 +6,9 @@ import pg from 'pg';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fetchCadastralData, normaliseReference } from './cadastre.js';
+import { buildCadastralPdf, buildLotPdf } from './report.js';
+import { buildValuationPdf } from './valuation-engine/report.js';
+import { safeDownloadName } from './download-name.js';
 import { calculateValuation } from './valuation-engine/calculation.js';
 import { normalizeCropBudgets } from './valuation-engine/agrarian-income.js';
 import { analyzeTerritorialContext } from './territorial.js';
@@ -122,6 +125,12 @@ async function migrate() {
     console.log('Expedientes iniciales importados: ' + records.length);
   }
 }
+
+function isAgrarianAnalysisData(data = {}) {
+  return String(data?.tipo_tasacion || 'rural').trim().toLowerCase() === 'rural';
+}
+
+const OUT_OF_SCOPE_ANALYSIS_MESSAGE = 'Este análisis histórico está fuera del ámbito agrario y se conserva solo para consulta; no se pueden generar nuevos informes agrarios.';
 
 function requireAuth(req, res, next) {
   if (!req.session?.user) return res.status(401).json({ detail: 'Autenticación requerida' });
@@ -390,6 +399,109 @@ app.get('/api/cadastre/analyses', requireAuth, async (_req, res, next) => {
   } catch (error) { next(error); }
 });
 
+// Biblioteca documental. Conserva los registros catastrales históricos y añade
+// el registro unificado para los documentos generados desde esta versión.
+app.get('/api/reports', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const values = isAdmin ? [] : [req.session.user.id];
+    const result = await pool.query(`
+      SELECT r.id, r.report_type AS "reportType", r.entity_id AS "entityId",
+             r.file_name AS "fileName", r.byte_length AS "byteLength",
+             r.generated_at AS "generatedAt", r.generated_by AS "generatedBy",
+             CASE WHEN r.report_type = 'cadastral' THEN a.reference_catastral WHEN r.report_type = 'lot' THEN l.name ELSE a2.reference_catastral END AS "referenceCatastral",
+             CASE WHEN r.report_type = 'cadastral' THEN a.parcel_reference WHEN r.report_type = 'lot' THEN l.name ELSE a2.parcel_reference END AS "parcelReference",
+             CASE WHEN r.report_type = 'cadastral' THEN a.data->'cadastralUnits'->0->>'municipality' WHEN r.report_type = 'valuation' THEN a2.data->'cadastralUnits'->0->>'municipality' WHEN r.report_type = 'lot' THEN (SELECT ca.data->'cadastralUnits'->0->>'municipality' FROM cadastral_analyses ca WHERE ca.id = l.member_analysis_ids->>0 LIMIT 1) ELSE NULL END AS municipality,
+             CASE WHEN r.report_type = 'cadastral' THEN COALESCE(lower(a.data->>'tipo_tasacion') <> 'rural', FALSE)
+                  WHEN r.report_type = 'valuation' THEN COALESCE(lower(a2.data->>'tipo_tasacion') <> 'rural', FALSE)
+                  WHEN r.report_type = 'lot' THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(l.member_analysis_ids) AS member(value) JOIN cadastral_analyses ca ON ca.id = member.value WHERE lower(COALESCE(ca.data->>'tipo_tasacion', 'rural')) <> 'rural')
+                  ELSE FALSE END AS "outOfScope"
+      FROM (
+        SELECT id, 'cadastral'::text AS report_type, analysis_id AS entity_id, generated_by, file_name, byte_length, generated_at
+        FROM cadastral_reports cr
+        WHERE NOT EXISTS (SELECT 1 FROM generated_reports gr WHERE gr.id = cr.id)
+        UNION ALL
+        SELECT id, report_type, entity_id, generated_by, file_name, byte_length, generated_at
+        FROM generated_reports
+      ) r
+      LEFT JOIN cadastral_analyses a ON r.report_type = 'cadastral' AND a.id = r.entity_id
+      LEFT JOIN valuation_cases v ON r.report_type = 'valuation' AND v.id = r.entity_id
+      LEFT JOIN cadastral_analyses a2 ON a2.id = v.analysis_id
+      LEFT JOIN cadastral_lots l ON r.report_type = 'lot' AND l.id = r.entity_id
+      ${isAdmin ? '' : 'WHERE r.generated_by = $1'}
+      ORDER BY r.generated_at DESC
+      LIMIT 250
+    `, values);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const result = await pool.query(
+      isAdmin ? 'SELECT * FROM generated_reports WHERE id = $1' : 'SELECT * FROM generated_reports WHERE id = $1 AND generated_by = $2',
+      isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
+    );
+    if (!result.rowCount) {
+      const legacy = await pool.query(
+        isAdmin ? 'SELECT id, analysis_id AS entity_id, file_name FROM cadastral_reports WHERE id = $1' : 'SELECT id, analysis_id AS entity_id, file_name FROM cadastral_reports WHERE id = $1 AND generated_by = $2',
+        isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
+      );
+      if (!legacy.rowCount) return res.status(404).json({ detail: 'Informe no encontrado o sin permisos.' });
+      const analysis = await pool.query(
+        isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
+        isAdmin ? [legacy.rows[0].entity_id] : [legacy.rows[0].entity_id, req.session.user.id],
+      );
+      if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
+      if (!isAgrarianAnalysisData(analysis.rows[0].data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+      const pdf = await buildCadastralPdf(analysis.rows[0]);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(legacy.rows[0].file_name)}"`);
+      res.setHeader('Content-Length', String(pdf.length));
+      return res.send(pdf);
+    }
+    const report = result.rows[0];
+    if (report.report_type === 'lot') {
+      const lotResult = await pool.query(
+        isAdmin ? 'SELECT * FROM cadastral_lots WHERE id = $1' : 'SELECT * FROM cadastral_lots WHERE id = $1 AND created_by = $2',
+        isAdmin ? [report.entity_id] : [report.entity_id, req.session.user.id],
+      );
+      if (!lotResult.rowCount) return res.status(404).json({ detail: 'El lote agrario asociado ya no está disponible.' });
+      const lot = lotResult.rows[0];
+      const members = await getLotRows(req, lot.member_analysis_ids);
+      if (members.some(member => !isAgrarianAnalysisData(member.data))) return res.status(409).json({ detail: 'Este lote contiene análisis históricos fuera del ámbito agrario; se conserva solo para consulta.' });
+      const pdf = await buildLotPdf(lot, members);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
+      res.setHeader('Content-Length', String(pdf.length));
+      return res.send(pdf);
+    }
+    if (report.report_type === 'cadastral') {
+      const analysis = await pool.query(
+        isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
+        isAdmin ? [report.entity_id] : [report.entity_id, req.session.user.id],
+      );
+      if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
+      if (!isAgrarianAnalysisData(analysis.rows[0].data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+      const pdf = await buildCadastralPdf(analysis.rows[0]);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
+      res.setHeader('Content-Length', String(pdf.length));
+      return res.send(pdf);
+    }
+    const valuation = await getValuationCase(req, report.entity_id);
+    if (!valuation) return res.status(404).json({ detail: 'La hoja de valoración asociada ya no está disponible.' });
+    if (!isAgrarianAnalysisData(valuation.analysis_data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [valuation.id]);
+    const pdf = await buildValuationPdf(valuation, comps.rows);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    return res.send(pdf);
+  } catch (error) { next(error); }
+});
+
 app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
   try {
     const reference = normaliseReference(req.body?.referenceCatastral);
@@ -419,6 +531,35 @@ app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
     const row = result.rows[0];
     res.json({ id: row.id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, createdAt: row.created_at, data: publicAnalysisData(row.data), geometry: row.geometry_geojson, sources: row.source_metadata });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT * FROM cadastral_analyses WHERE id = $1'
+      : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
+    const row = result.rows[0];
+    if (!isAgrarianAnalysisData(row.data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    const pdf = await buildCadastralPdf(row);
+    const fileName = `dossier-catastral-${row.parcel_reference}.pdf`;
+    const reportId = randomUUID();
+    await pool.query(
+      'INSERT INTO cadastral_reports (id, analysis_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5)',
+      [reportId, row.id, req.session.user.id, fileName, pdf.length],
+    );
+    await pool.query(
+      'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
+      [reportId, 'cadastral', row.id, req.session.user.id, fileName, pdf.length],
+    );
+    await audit(req, 'generate_pdf', 'cadastral_analysis', row.id, { reportId, fileName, byteLength: pdf.length });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    res.send(pdf);
   } catch (error) { next(error); }
 });
 
@@ -465,6 +606,7 @@ app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
     if (!['cadastral', 'sigpac'].includes(type)) return res.status(422).json({ detail: 'El tipo de lote debe ser catastral o SIGPAC.' });
     if (!name) return res.status(422).json({ detail: 'Indica un nombre para el lote.' });
     const rows = await getLotRows(req, Array.isArray(req.body?.analysisIds) ? req.body.analysisIds : []);
+    if (rows.some(row => !isAgrarianAnalysisData(row.data))) return res.status(422).json({ detail: 'No se pueden agrupar análisis históricos fuera del ámbito agrario en un nuevo lote.' });
     let geometries = [];
     let lotData = { sourceAnalysisIds: rows.map(row => row.id), sourceReferences: rows.map(row => row.reference_catastral) };
     if (type === 'cadastral') {
@@ -534,6 +676,30 @@ app.get('/api/cadastre/lots/:id', requireAuth, async (req, res, next) => {
     if (members.rowCount !== memberIds.length) data.sourceProvenanceWarning = 'No se pudieron recuperar las fuentes de todos los análisis de origen.';
     else delete data.sourceProvenanceWarning;
     res.json({ id: row.id, type: row.lot_type, name: row.name, memberAnalysisIds: row.member_analysis_ids, areaM2: row.area_m2, geometry: row.geometry_geojson, data, sources: data.sources, territorial: data.territorial || null, createdAt: row.created_at });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/cadastre/lots/:id/report.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin ? 'SELECT * FROM cadastral_lots WHERE id = $1' : 'SELECT * FROM cadastral_lots WHERE id = $1 AND created_by = $2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado o sin permisos.' });
+    const lot = result.rows[0];
+    const members = await getLotRows(req, lot.member_analysis_ids);
+    if (members.some(member => !isAgrarianAnalysisData(member.data))) return res.status(409).json({ detail: 'Este lote contiene análisis históricos fuera del ámbito agrario; se conserva solo para consulta.' });
+    const pdf = await buildLotPdf(lot, members);
+    const fileName = `informe-lote-agrario-${safeDownloadName(lot.name, 'lote').replace(/\.pdf$/i, '')}.pdf`;
+    const reportId = randomUUID();
+    await pool.query(
+      'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
+      [reportId, 'lot', lot.id, req.session.user.id, fileName, pdf.length],
+    );
+    await audit(req, 'generate_pdf', 'cadastral_lot', lot.id, { reportId, fileName, byteLength: pdf.length, memberCount: members.length });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    res.send(pdf);
   } catch (error) { next(error); }
 });
 
@@ -703,6 +869,27 @@ app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
 
 
 
+
+app.get('/api/valuations/:id/report.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const row = await getValuationCase(req, req.params.id);
+    if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
+    if (!isAgrarianAnalysisData(row.analysis_data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [row.id]);
+    const pdf = await buildValuationPdf(row, comps.rows);
+    const fileName = `valoracion-${row.parcel_reference}.pdf`;
+    const reportId = randomUUID();
+    await pool.query(
+      'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
+      [reportId, 'valuation', row.id, req.session.user.id, fileName, pdf.length],
+    );
+    await audit(req, 'generate_pdf', 'valuation_case', row.id, { reportId, fileName, byteLength: pdf.length });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    res.send(pdf);
+  } catch (error) { next(error); }
+});
 
 app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res, next) => {
   try {
