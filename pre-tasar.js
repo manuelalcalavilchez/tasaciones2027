@@ -137,5 +137,3 @@ export function validatePreTasacion(data = {}) {
       : 'No se han detectado bloqueos documentales con los datos declarados. Revisa las advertencias antes de valorar.',
   };
 }
-
-[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
