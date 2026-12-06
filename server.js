@@ -422,7 +422,6 @@ app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
   res.json({ expedientes: result.rows[0].count, parcelas: parcels.rows[0].count, valoraciones: valuations.rows[0].count });
 });
 
-
 // Cadastral intelligence workflow: official non-protected data + INSPIRE geometry.
 app.get('/api/cadastre/lookup/:reference', publicRateLimit(30), requireAuth, async (req, res, next) => {
   try {
@@ -432,7 +431,6 @@ app.get('/api/cadastre/lookup/:reference', publicRateLimit(30), requireAuth, asy
     res.status(error.status || 502).json({ detail: error.message || 'No se pudo consultar Catastro.' });
   }
 });
-
 
 app.post('/api/cadastre/batch', publicRateLimit(3), requireAuth, async (req, res, next) => {
   try {
@@ -603,7 +601,6 @@ app.post('/api/cadastre/analyses/:id/source-documents/sigpac', requireAuth, asyn
     res.status(201).json(document);
   } catch (error) { next(error); }
 });
-
 
 app.post('/api/cadastre/analyses/:id/source-documents/catastro-gml', requireAuth, async (req, res, next) => {
   try {
@@ -969,7 +966,6 @@ app.post('/api/cadastre/lots/:id/territorial', publicRateLimit(5), requireAuth, 
   } catch (error) { next(error); }
 });
 
-
 // Agrarian market evidence. Public read; administrative writes only.
 app.post('/api/market/sources', requireAuth, requireAdmin, async (req, res, next) => {
   try {
@@ -1307,9 +1303,6 @@ app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
   } finally { client.release(); }
 });
 
-
-
-
 app.get('/api/valuations/:id/report.pdf', requireAuth, async (req, res, next) => {
   try {
     const row = await getValuationCase(req, req.params.id);
@@ -1413,4 +1406,3 @@ process.on('SIGTERM', async () => {
   process.exit(0);
 });
 
-[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
