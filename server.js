@@ -558,6 +558,11 @@ async function getOwnedAnalysis(req, analysisId) {
 
 app.put('/api/cadastre/analyses/:id/assumptions', requireAuth, async (req, res, next) => {
   try {
+    const existing = await getOwnedAnalysis(req, req.params.id);
+    if (!existing) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    if (existing.data?.tipo_tasacion && String(existing.data.tipo_tasacion).toLowerCase() !== 'rural') {
+      return res.status(409).json({ detail: 'Este análisis histórico está fuera del ámbito agrario y se conserva solo para consulta.' });
+    }
     const { tipo_tasacion, initialAssumptions } = normalizeTasacionInputs(req.body || {});
     const isAdmin = req.session.user.role === 'admin';
     const query = isAdmin

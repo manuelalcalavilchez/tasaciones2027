@@ -32,7 +32,7 @@ test('analysis save persists type and initial assumptions, then automatically re
 });
 
 test('server validates ownership and enforces the same gate before creating a valuation case', () => {
-  assert.match(server, /app\.put\('\/api\/cadastre\/analyses\/:id\/assumptions'[\s\S]*?jsonb_set\(jsonb_set\(COALESCE\(data/);
+  assert.match(server, /app\.put\('\/api\/cadastre\/analyses\/:id\/assumptions'[\s\S]*?existing\.data\?\.tipo_tasacion[\s\S]*?fuera del ámbito agrario[\s\S]*?jsonb_set\(jsonb_set\(COALESCE\(data/);
   assert.match(server, /app\.get\('\/api\/validations\/pre-tasar'[\s\S]*?getOwnedAnalysis\(req, analysisId\)[\s\S]*?validatePreTasacion/);
   assert.match(server, /app\.post\('\/api\/valuations'[\s\S]*?validatePreTasacion\(analysis\.data \|\| \{\}\)[\s\S]*?if \(!validation\.ok\) return res\.status\(422\)/);
   assert.match(server, /app\.put\('\/api\/valuations\/:id'[\s\S]*?validatePreTasacion\(row\.analysis_data \|\| \{\}\)[\s\S]*?if \(!validation\.ok\) return res\.status\(422\)/);
@@ -45,4 +45,12 @@ test('valuation screen shows the specific CEE/document blockers returned by the 
 
 test('API Docker image copies the new pre-valuation validation module', () => {
   assert.match(apiDockerfile, /source-metadata\.js pre-tasar\.js/);
+});
+
+
+test('legacy urban records are clearly read-only and excluded from agrarian valuation selection', () => {
+  assert.match(cadastreScript, /Histórico fuera del ámbito agrario · solo consulta/);
+  assert.match(cadastreScript, /const outOfScope = Boolean\(row\.tipoTasacion && String\(row\.tipoTasacion\)\.toLowerCase\(\) !== 'rural'\)/);
+  assert.match(valuationScript, /rows\.filter\(r=>!r\.tipoTasacion \|\| String\(r\.tipoTasacion\)\.toLowerCase\(\)==='rural'\)/);
+  assert.match(valuationScript, /editor\.querySelectorAll\('input,textarea,select,button'\).*control\.disabled=outOfScope/);
 });
