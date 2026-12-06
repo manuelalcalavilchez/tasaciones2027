@@ -285,7 +285,11 @@ export function geometryPolygonRings(geometry) {
 export function mapExtent(geometry, width, height) {
   const polygons = geometryPolygonRings(geometry);
   if (!polygons.length) throw new Error('No hay geometría parcelaria para encuadrar el mapa.');
-  const points = polygons.flat(2).map(projectToMercator);
+  const coordinatePairs = polygons.flat(2);
+  if (coordinatePairs.length < 3 || coordinatePairs.some(point => !Array.isArray(point) || point.length < 2 || !Number.isFinite(Number(point[0])) || !Number.isFinite(Number(point[1])))) {
+    throw new Error('La geometría parcelaria contiene coordenadas no válidas para encuadrar el mapa.');
+  }
+  const points = coordinatePairs.map(projectToMercator);
   let [minX, minY, maxX, maxY] = [
     Math.min(...points.map((point) => point[0])), Math.min(...points.map((point) => point[1])),
     Math.max(...points.map((point) => point[0])), Math.max(...points.map((point) => point[1])),

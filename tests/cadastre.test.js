@@ -34,4 +34,6 @@ test('map extent and polygon helpers preserve coordinate pairs for Polygon and M
     assert.equal(bbox.length, 4);
     assert.ok(bbox.every(Number.isFinite));
   }
+  assert.throws(() => mapExtent({ type: 'Polygon', coordinates: [] }, 1100, 760), /coordenadas no válidas/);
+  assert.throws(() => mapExtent({ type: 'Polygon', coordinates: [[[NaN, 36.8], [-2.4, 36.8], [-2.4, 36.9]]] }, 1100, 760), /coordenadas no válidas/);
 });
