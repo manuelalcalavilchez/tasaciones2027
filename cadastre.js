@@ -333,6 +333,14 @@ export async function fetchPnoaMap(geometry, width = 1100, height = 760) {
   return fetchWmsMap({ url: PNOA_WMS, layers: 'OI.OrthoimageCoverage', version: '1.3.0', geometry, width, height, transparent: false });
 }
 
+export async function fetchIgnRasterMap(geometry, width = 1100, height = 760) {
+  return fetchWmsMap({ url: IGN_RASTER_WMS, layers: 'mtn_rasterizado', version: '1.3.0', geometry, width, height, transparent: false });
+}
+
+export async function fetchCadastralMap(geometry, width = 1100, height = 760) {
+  return fetchWmsMap({ url: CATASTRO_WMS, layers: 'Catastro', version: '1.1.1', geometry, width, height, transparent: false });
+}
+
 export async function fetchPlanningMap(geometry, parcelReference, width = 1100, height = 760) {
   const source = getPlanningSourceForProvince(parcelReference);
   const map = await fetchWmsMap({ ...source, geometry, width, height, transparent: true });

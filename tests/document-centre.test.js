@@ -26,6 +26,7 @@ test('document centre exposes a private searchable library and PDF downloads', a
 test('PDF generation endpoints enforce analysis and valuation ownership', async () => {
   const server = await read('server.js');
   assert.match(server, /app\.get\('\/api\/cadastre\/analyses\/:id\/report\.pdf', requireAuth/);
+  assert.match(server, /const isAdmin = req\.session\.user\.role === 'admin' \|\| req\.session\.user\.role === 'guest';[\s\S]{0,180}SELECT \* FROM cadastral_analyses WHERE id = \$1/);
   assert.match(server, /SELECT \* FROM cadastral_analyses WHERE id = \$1 AND created_by = \$2/);
   assert.match(server, /app\.get\('\/api\/valuations\/:id\/report\.pdf', requireAuth/);
   assert.match(server, /const row = await getValuationCase\(req, req\.params\.id\)/);
@@ -67,6 +68,7 @@ test('source document API is authenticated, owner-scoped and exposes official re
   assert.match(server, /app\.post\('\/api\/cadastre\/analyses\/:id\/source-documents\/sigpac', requireAuth/);
   assert.match(server, /app\.get\('\/api\/source-documents\/:id\/download', requireAuth/);
   assert.match(server, /app\.post\('\/api\/cadastre\/analyses\/:id\/source-documents\/sigpac-original', requireAuth/);
+  assert.match(server, /app\.post\('\/api\/cadastre\/analyses\/:id\/source-documents\/catastro-gml', requireAuth/);
   assert.match(server, /restoreMissingDerivedSourceDocument/);
   assert.match(server, /item.downloadAvailable = true/);
   assert.match(server, /attachSourceDocuments\(\{ id: row\.analysis_id, created_by: row\.analysis_created_by/);
@@ -83,6 +85,9 @@ test('document centre exposes source evidence and original publisher links', asy
   assert.match(html, /data-source-documents-list/);
   assert.match(html, /data-source-resources/);
   assert.match(script, /\/api\/source-documents/);
+  assert.match(script, /Descargar GML Catastro/);
+  assert.match(script, /PDF consulta Catastro/);
+  assert.match(script, /PDF SIGPAC/);
   assert.match(script, /Descargar extracto/);
   assert.match(script, /Conservar original FEGA/);
   assert.match(script, /data-save-sigpac-original/);

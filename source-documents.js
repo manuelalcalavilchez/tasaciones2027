@@ -202,6 +202,8 @@ export function resolveSourceDocumentPath(storageDir, storageKey) {
 }
 
 
+const CATASTRO_WFS_ROOT = 'https://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx';
+const CATASTRO_HOST = 'ovc.catastro.meh.es';
 const FEGA_ATOM_ROOT = 'https://www.fega.gob.es/atom/es.fega.sigpac.xml';
 const FEGA_HOST = 'www.fega.gob.es';
 const MAX_OFFICIAL_PACKAGE_BYTES = 180 * 1024 * 1024;
@@ -373,6 +375,43 @@ export async function restoreMissingDerivedSourceDocument({ document, analysis, 
     if (result.rowCount) return result.rows[0];
     await unlink(filePath).catch(() => {});
     return null;
+  } catch (error) {
+    await unlink(filePath).catch(() => {});
+    throw error;
+  }
+}
+
+export async function persistOfficialCadastralGml({ analysis, userId, pool, storageDir = process.env.SOURCE_DOCUMENTS_DIR || '/app/data/source-documents', fetchImpl = fetch, maxBytes = 16777216 } = {}) {
+  const reference = String(analysis?.reference_catastral || analysis?.referenceCatastral || '').toUpperCase().replace(/\s/g, '').slice(0, 14);
+  if (!/^\d{5}[A-Z]\d{8}$/.test(reference)) throw new Error('La referencia catastral no permite identificar una parcela rústica válida de 14 caracteres.');
+  const url = new URL(CATASTRO_WFS_ROOT);
+  for (const [key, value] of Object.entries({ service: 'WFS', version: '2.0.0', request: 'GetFeature', STOREDQUERY_ID: 'GetParcel', refcat: reference, srsName: 'EPSG:4258' })) url.searchParams.set(key, value);
+  const response = await fetchImpl(url, { headers: { Accept: 'application/gml+xml, application/xml, text/xml' }, signal: AbortSignal.timeout(45000) });
+  if (!response.ok) throw new Error('Catastro WFS respondió HTTP ' + response.status + '.');
+  const declaredLength = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) throw new Error('El GML de Catastro supera el límite permitido.');
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!bytes.length || bytes.length > maxBytes) throw new Error('El GML de Catastro está vacío o supera el límite permitido.');
+  const xml = bytes.toString('utf8');
+  if (!/<(?:(?:\w+):)?FeatureCollection\b/i.test(xml) || /ExceptionReport|ExceptionText/i.test(xml) || !/CadastralParcel/i.test(xml)) throw new Error('Catastro no ha devuelto un GML de parcela reconocible para esta referencia.');
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const sourceKey = 'catastro-inspire-gml-' + reference;
+  const selectSql = 'SELECT id, analysis_id AS "analysisId", title, document_kind AS "documentKind", file_name AS "fileName", mime_type AS "mimeType", byte_length AS "byteLength", sha256, accessed_at AS "accessedAt", source_url AS "sourceUrl", official_url AS "officialUrl", license, attribution, created_at AS "createdAt" FROM source_documents WHERE analysis_id = $1 AND source_key = $2 AND sha256 = $3';
+  const existing = await pool.query(selectSql, [String(analysis.id), sourceKey, sha256]);
+  if (existing.rowCount) return existing.rows[0];
+  const id = randomUUID();
+  const storageKey = id + '.gml';
+  const root = path.resolve(storageDir);
+  const filePath = path.resolve(root, storageKey);
+  if (!filePath.startsWith(root + path.sep)) throw new Error('Ruta de almacenamiento documental no válida.');
+  await mkdir(root, { recursive: true });
+  await writeFile(filePath, bytes, { flag: 'wx', mode: 0o640 });
+  try {
+    const result = await pool.query(`INSERT INTO source_documents (id, analysis_id, created_by, source_key, document_kind, title, source_name, source_url, official_url, file_name, mime_type, storage_key, byte_length, sha256, accessed_at, license, attribution) VALUES ($1,$2,$3,$4,'official_original',$5,$6,$7,$8,$9,'application/gml+xml',$10,$11,$12,NOW(),$13,$14) ON CONFLICT (analysis_id, source_key, sha256) DO NOTHING RETURNING id, analysis_id AS "analysisId", title, document_kind AS "documentKind", file_name AS "fileName", mime_type AS "mimeType", byte_length AS "byteLength", sha256, accessed_at AS "accessedAt", source_url AS "sourceUrl", official_url AS "officialUrl", license, attribution, created_at AS "createdAt"`, [id, String(analysis.id), userId, sourceKey, 'GML oficial INSPIRE de parcela catastral', 'Dirección General del Catastro — WFS INSPIRE GetParcel', url.toString(), 'https://www.catastro.hacienda.gob.es/webinspire/index.html', reference + '.gml', storageKey, bytes.length, sha256, 'Licencia DGC INSPIRE v1.0 (julio 2016); consultar condiciones oficiales.', 'Dirección General del Catastro']);
+    if (result.rowCount) return result.rows[0];
+    const duplicate = await pool.query(selectSql, [String(analysis.id), sourceKey, sha256]);
+    await unlink(filePath).catch(() => {});
+    return duplicate.rows[0] || null;
   } catch (error) {
     await unlink(filePath).catch(() => {});
     throw error;

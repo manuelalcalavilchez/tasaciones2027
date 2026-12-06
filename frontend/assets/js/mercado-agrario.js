@@ -1,0 +1,143 @@
+document.addEventListener('DOMContentLoaded', () => {
+  const $ = (selector) => document.querySelector(selector);
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const money = (value, digits=0) => value == null ? '—' : new Intl.NumberFormat('es-ES',{minimumFractionDigits:digits,maximumFractionDigits:digits}).format(Number(value));
+  const euroHa = value => value == null ? '—' : money(value,2) + ' €/ha';
+  const date = value => value ? new Date(value).toLocaleDateString('es-ES') : '—';
+  const sourceUrl = 'https://www.mapa.gob.es/es/estadistica/temas/estadisticas-agrarias/economia/tierra-precios';
+  let stats = [];
+  let listings = [];
+  let sources = [];
+
+  async function api(url) {
+    const response = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || 'No se pudo consultar el servicio de mercado.');
+    return data;
+  }
+  function setStatus(message, error=false) {
+    const node = $('#market-status');
+    node.textContent = message;
+    node.classList.toggle('is-error', error);
+  }
+  function queryString(values) {
+    const params = new URLSearchParams();
+    Object.entries(values).forEach(([key,value]) => { if (value !== '' && value != null) params.set(key,value); });
+    return params.toString();
+  }
+  function populateOptions(rows, select, key, label) {
+    const current = select.value;
+    const values = [...new Map(rows.filter(r => r[key]).map(r => [r[key], r[label] || r[key]])).entries()]
+      .sort((a,b) => String(a[1]).localeCompare(String(b[1]),'es'));
+    select.innerHTML = '<option value="">Todas las agrupaciones</option>' + values.map(([value,name]) => '<option value="' + esc(value) + '">' + esc(name) + '</option>').join('');
+    if (values.some(([value]) => value === current)) select.value = current;
+  }
+  function renderStats(rows) {
+    stats = rows;
+    const body = $('#market-stat-rows');
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="7" class="table-empty">No hay registros para esta combinación. Comprueba el ámbito, año y provincia. No se estiman valores ausentes.</td></tr>';
+      $('#market-stat-count').textContent = '0 registros';
+      $('#market-kpis').innerHTML = '<article><span>Registros disponibles</span><strong>0</strong><small>Para los filtros seleccionados</small></article><article><span>Media simple de grupos</span><strong>—</strong><small>No se calcula sin datos</small></article><article><span>Unidad</span><strong>€/ha</strong><small>Euros por hectárea</small></article>';
+      return;
+    }
+    const prices = rows.filter(r => r.cropGroup !== 'TOTAL').map(r => Number(r.priceEurHa)).filter(v => Number.isFinite(v) && v > 0);
+    const average = prices.length ? prices.reduce((a,b)=>a+b,0)/prices.length : null;
+    $('#market-kpis').innerHTML = '<article><span>Registros disponibles</span><strong>' + rows.length + '</strong><small>Filas devueltas por la fuente</small></article><article><span>Media simple de grupos</span><strong>' + (average == null ? '—' : money(average,0) + ' €/ha') + '</strong><small>Excluye el total ponderado; no es un índice oficial</small></article><article><span>Unidad</span><strong>€/ha</strong><small>Euros por hectárea</small></article>';
+    $('#market-stat-count').textContent = rows.length + ' registros';
+    body.innerHTML = rows.map(r => {
+      const source = sources.find(s => s.code === r.sourceCode);
+      const url = source?.documentUrl || source?.baseUrl || sourceUrl;
+      return '<tr><td><strong>' + esc(r.cropName || 'Sin denominación') + '</strong></td><td>' + esc(r.cropGroup) + '</td><td class="market-price">' + euroHa(r.priceEurHa) + '</td><td>' + (r.indexValue == null ? '—' : money(r.indexValue,2)) + '</td><td>' + (r.variationPct == null ? '—' : money(r.variationPct,2) + ' %') + '</td><td>' + esc(r.datasetYear) + ' / ' + esc(r.baseYear ?? '—') + '</td><td><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(r.sourceName || r.sourceCode || 'Fuente') + ' ↗</a></td></tr>';
+    }).join('');
+  }
+  async function loadStats() {
+    const year = $('#market-year').value;
+    const provinceCode = $('#market-geography').value === 'province' ? $('#market-province').value : '';
+    const geographyLevel = $('#market-geography').value;
+    const cropGroup = $('#market-crop').value;
+    setStatus('Consultando estadísticas oficiales…');
+    try {
+      const rows = await api('/api/market/statistics?' + queryString({year,provinceCode,geographyLevel,cropGroup,limit:500}));
+      renderStats(rows);
+      setStatus(rows.length + ' registros estadísticos');
+    } catch (error) {
+      $('#market-stat-rows').innerHTML = '<tr><td colspan="7" class="table-empty">' + esc(error.message) + '</td></tr>';
+      setStatus(error.message, true);
+    }
+  }
+  function renderListings(rows) {
+    listings = rows;
+    $('#listing-summary').textContent = rows.length ? rows.length + ' anuncios encontrados · ordenados por última observación' : 'No hay anuncios registrados con estos filtros.';
+    const target = $('#market-listings');
+    if (!rows.length) {
+      target.innerHTML = '<div class="market-empty-state"><span>—</span><strong>Sin anuncios disponibles</strong><p>La base está preparada, pero todavía no contiene anuncios importados de fuentes autorizadas. No se realizan búsquedas ni scraping automático de portales.</p></div>';
+      return;
+    }
+    target.innerHTML = rows.map(row => {
+      const perHa = row.askingPriceEurHa == null ? null : Number(row.askingPriceEurHa);
+      const area = row.landAreaHa == null ? 'Superficie no indicada' : money(row.landAreaHa,3) + ' ha';
+      const source = row.sourceName || row.sourceCode || 'Fuente registrada';
+      const link = row.canonicalUrl && /^https:\/\//i.test(row.canonicalUrl) ? '<a href="' + esc(row.canonicalUrl) + '" target="_blank" rel="noopener noreferrer">Ver anuncio original ↗</a>' : '<span class="muted">Sin URL pública</span>';
+      const crop = row.cropDescription || row.cropGroup || 'Cultivo sin especificar';
+      const irrigation = ({irrigated:'Regadío',dryland:'Secano',mixed:'Mixto',unknown:'Riego sin determinar'})[row.irrigationType] || 'Riego sin determinar';
+      return '<article class="market-listing-card"><div class="market-listing-top"><span class="market-tag market-tag-offer">OFERTA · NO CIERRE</span><span class="market-listing-state">' + esc(row.listingStatus || '—') + '</span></div><h3>' + esc(row.title || 'Parcela rústica') + '</h3><p class="market-location">' + esc([row.municipalityName,row.provinceName].filter(Boolean).join(', ') || 'Ubicación no detallada') + '</p><div class="market-listing-price">' + money(row.askingPriceEur,0) + ' €</div><div class="market-listing-details"><span><small>Superficie</small><b>' + esc(area) + '</b></span><span><small>Precio solicitado / ha</small><b>' + euroHa(perHa) + '</b></span><span><small>Aprovechamiento</small><b>' + esc(crop) + '</b></span><span><small>Régimen</small><b>' + esc(irrigation) + '</b></span></div><div class="market-listing-bottom"><span>' + esc(source) + ' · visto ' + date(row.lastSeenAt) + '</span>' + link + '</div></article>';
+    }).join('');
+  }
+  async function loadListings() {
+    const values = {
+      provinceCode: $('#listing-province').value,
+      cropGroup: $('#listing-crop').value,
+      irrigationType: $('#listing-irrigation').value,
+      status: $('#listing-status').value,
+      limit: 100
+    };
+    $('#listing-summary').textContent = 'Buscando en el registro local…';
+    try {
+      const rows = await api('/api/market/listings?' + queryString(values));
+      renderListings(rows);
+    } catch (error) {
+      $('#listing-summary').textContent = error.message;
+      $('#market-listings').innerHTML = '<p class="market-empty">' + esc(error.message) + '</p>';
+    }
+  }
+  async function init() {
+    try {
+      let provinceStats;
+      [sources, stats, listings, provinceStats] = await Promise.all([
+        api('/api/market/sources'),
+        api('/api/market/statistics?year=2024&provinceCode=04&geographyLevel=province&limit=500'),
+        api('/api/market/listings?provinceCode=04&status=active&limit=100'),
+        api('/api/market/statistics?year=2024&geographyLevel=province&limit=500')
+      ]);
+      const provinces = [...new Map(provinceStats.filter(r=>r.provinceCode).map(r=>[r.provinceCode,r.provinceName])).entries()];
+      const provinceOptions = provinces.length ? provinces : [['04','Almería']];
+      for (const id of ['market-province','listing-province']) {
+        const select = $('#' + id);
+        const first = id === 'listing-province' ? '<option value="">Todas</option>' : '';
+        select.innerHTML = first + provinceOptions.map(([code,name])=>'<option value="' + esc(code) + '">' + esc(name) + '</option>').join('');
+        if (provinceOptions.some(([code])=>code==='04')) select.value='04';
+      }
+      populateOptions(provinceStats, $('#market-crop'), 'cropGroup', 'cropName');
+      populateOptions(provinceStats, $('#listing-crop'), 'cropGroup', 'cropName');
+      renderStats(stats);
+      renderListings(listings);
+      setStatus(stats.length + ' registros estadísticos');
+    } catch (error) {
+      setStatus(error.message, true);
+      $('#market-stat-rows').innerHTML = '<tr><td colspan="7" class="table-empty">' + esc(error.message) + '</td></tr>';
+      renderListings([]);
+      $('#listing-summary').textContent = 'No se pudo consultar la API.';
+    }
+  }
+  $('#market-search').addEventListener('click', loadStats);
+  $('#market-year').addEventListener('change', loadStats);
+  $('#market-geography').addEventListener('change', () => {
+    const province = $('#market-province');
+    province.disabled = $('#market-geography').value !== 'province';
+    loadStats();
+  });
+  $('#market-crop').addEventListener('change', loadStats);
+  $('#listing-search').addEventListener('click', loadListings);
+  init();
+});
