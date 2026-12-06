@@ -37,6 +37,3 @@ test('source reports expose license, attribution, coverage and dataset date', ()
   assert.match(script, /licenseUrl/);
   assert.doesNotMatch(script, /Revisión de condiciones:/);
 });
-
-
-[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
