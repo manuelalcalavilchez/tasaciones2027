@@ -21,6 +21,7 @@ import { OFFICIAL_SOURCE_RESOURCES, persistSigpacExtractDocument, persistOfficia
 const { Pool } = pg;
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
+const PUBLIC_ACCESS = process.env.PUBLIC_ACCESS === 'true';
 const SOURCE_DOCUMENTS_DIR = process.env.SOURCE_DOCUMENTS_DIR || '/app/data/source-documents';
 const MIGRATION_ADVISORY_LOCK = 2026120601;
 
@@ -97,6 +98,8 @@ async function migrate() {
 
     const schema = fs.readFileSync('/app/schema.sql', 'utf8');
     await migrationClient.query(schema);
+    const marketSchema = fs.readFileSync('/app/market-data/schema.sql', 'utf8');
+    await migrationClient.query(marketSchema);
 
     const adminPassword = readSecret('INITIAL_ADMIN_PASSWORD_FILE', 'INITIAL_ADMIN_PASSWORD');
     const adminUsername = process.env.INITIAL_ADMIN_USER || 'admin';
@@ -186,8 +189,37 @@ async function attachSourceDocuments(row, userId) {
 const OUT_OF_SCOPE_ANALYSIS_MESSAGE = 'Este análisis histórico está fuera del ámbito agrario y se conserva solo para consulta; no se pueden generar nuevos informes agrarios.';
 
 function requireAuth(req, res, next) {
+  if (PUBLIC_ACCESS) {
+    // Anonymous visitors share the public workspace. NULL user IDs preserve
+    // the option to introduce per-user ownership later without fake accounts.
+    if (!req.session.user) req.session.user = { id: null, username: 'public', role: 'guest' };
+    return next();
+  }
   if (!req.session?.user) return res.status(401).json({ detail: 'Autenticación requerida' });
   next();
+}
+
+function publicRateLimit(maxRequests, windowMs = 60_000) {
+  const buckets = new Map();
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    let bucket = buckets.get(key);
+    if (!bucket || now - bucket.startedAt >= windowMs) {
+      bucket = { startedAt: now, count: 0 };
+      buckets.set(key, bucket);
+    }
+    bucket.count += 1;
+    res.set('RateLimit-Limit', String(maxRequests));
+    res.set('RateLimit-Remaining', String(Math.max(0, maxRequests - bucket.count)));
+    if (bucket.count > maxRequests) {
+      return res.status(429).json({ detail: 'Has alcanzado el límite temporal de consultas. Espera un minuto e inténtalo de nuevo.' });
+    }
+    if (buckets.size > 5000) {
+      for (const [ip, item] of buckets) if (now - item.startedAt >= windowMs) buckets.delete(ip);
+    }
+    next();
+  };
 }
 function requireAdmin(req, res, next) {
   if (req.session?.user?.role !== 'admin') return res.status(403).json({ detail: 'Permisos insuficientes' });
@@ -314,12 +346,12 @@ app.post('/api/auth/change-password', requireAuth, async (req, res) => {
   res.json({ ok: true, message: 'Contraseña actualizada. Inicia sesión de nuevo.' });
 });
 
-app.get('/api/appraisals', requireAuth, async (_req, res) => {
+app.get('/api/appraisals', requireAuth, requireAdmin, async (_req, res) => {
   const result = await pool.query('SELECT data FROM appraisals ORDER BY updated_at DESC, created_at DESC');
   res.json(result.rows.map(row => row.data));
 });
 
-app.post('/api/appraisals', requireAuth, async (req, res) => {
+app.post('/api/appraisals', requireAuth, requireAdmin, async (req, res) => {
   const item = req.body;
   if (!item || typeof item.id !== 'string' || typeof item.expediente !== 'string' || !item.referenceCatastral) {
     return res.status(422).json({ detail: 'Identificador, expediente y referencia catastral son obligatorios' });
@@ -337,7 +369,7 @@ app.post('/api/appraisals', requireAuth, async (req, res) => {
   }
 });
 
-app.patch('/api/appraisals/:id', requireAuth, async (req, res) => {
+app.patch('/api/appraisals/:id', requireAuth, requireAdmin, async (req, res) => {
   const valuation = Number(req.body?.valuation);
   if (!Number.isFinite(valuation) || valuation < 0) return res.status(422).json({ detail: 'Valoración no válida' });
   const result = await pool.query(
@@ -356,7 +388,7 @@ app.delete('/api/appraisals/:id', requireAuth, requireAdmin, async (req, res) =>
   res.json({ ok: true });
 });
 
-app.get('/api/config', requireAuth, async (_req, res) => {
+app.get('/api/config', requireAuth, requireAdmin, async (_req, res) => {
   const result = await pool.query('SELECT data FROM app_config WHERE id = 1');
   res.json(result.rows[0]?.data ?? null);
 });
@@ -380,7 +412,7 @@ app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
 
 
 // Cadastral intelligence workflow: official non-protected data + INSPIRE geometry.
-app.get('/api/cadastre/lookup/:reference', requireAuth, async (req, res, next) => {
+app.get('/api/cadastre/lookup/:reference', publicRateLimit(30), requireAuth, async (req, res, next) => {
   try {
     const data = await fetchCadastralData(req.params.reference);
     res.json(publicAnalysisData(data));
@@ -390,7 +422,7 @@ app.get('/api/cadastre/lookup/:reference', requireAuth, async (req, res, next) =
 });
 
 
-app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
+app.post('/api/cadastre/batch', publicRateLimit(3), requireAuth, async (req, res, next) => {
   try {
     const raw = Array.isArray(req.body?.references) ? req.body.references : String(req.body?.references || '').split(/[\s,;]+/);
     // Repeated references are intentional: each execution is a new historical analysis.
@@ -434,7 +466,7 @@ app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
 
 app.get('/api/cadastre/analyses', requireAuth, async (_req, res, next) => {
   try {
-    const isAdmin = _req.session.user.role === 'admin';
+    const isAdmin = _req.session.user.role === 'admin' || _req.session.user.role === 'guest';
     const query = isAdmin
       ? 'SELECT id, reference_catastral, parcel_reference, created_at, data FROM cadastral_analyses ORDER BY created_at DESC LIMIT 200'
       : 'SELECT id, reference_catastral, parcel_reference, created_at, data FROM cadastral_analyses WHERE created_by = $1 ORDER BY created_at DESC LIMIT 200';
@@ -696,7 +728,7 @@ app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
 
 app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
   try {
-    const isAdmin = req.session.user.role === 'admin';
+    const isAdmin = (req.session.user.role === 'admin' || req.session.user.role === 'guest');
     const query = isAdmin
       ? 'SELECT * FROM cadastral_analyses WHERE id = $1'
       : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
@@ -752,7 +784,7 @@ async function getLotRows(req, ids) {
   const uniqueIds = [...new Set(ids.map(value => String(value)))];
   if (uniqueIds.length < 2) throw new Error('Selecciona al menos dos análisis para crear un lote.');
   if (uniqueIds.length > 100) throw new Error('Un lote admite como máximo 100 análisis de origen.');
-  const isAdmin = req.session.user.role === 'admin';
+  const isAdmin = (req.session.user.role === 'admin' || req.session.user.role === 'guest');
   const query = isAdmin
     ? 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data, created_by FROM cadastral_analyses WHERE id = ANY($1::text[])'
     : 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data, created_by FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
@@ -764,7 +796,7 @@ async function getLotRows(req, ids) {
 
 app.get('/api/cadastre/lots', requireAuth, async (req, res, next) => {
   try {
-    const isAdmin = req.session.user.role === 'admin';
+    const isAdmin = (req.session.user.role === 'admin' || req.session.user.role === 'guest');
     const query = isAdmin
       ? 'SELECT id, lot_type, name, member_analysis_ids, area_m2, data, created_at FROM cadastral_lots ORDER BY created_at DESC LIMIT 100'
       : 'SELECT id, lot_type, name, member_analysis_ids, area_m2, data, created_at FROM cadastral_lots WHERE created_by=$1 ORDER BY created_at DESC LIMIT 100';
@@ -773,7 +805,7 @@ app.get('/api/cadastre/lots', requireAuth, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
+app.post('/api/cadastre/lots', publicRateLimit(5), requireAuth, async (req, res, next) => {
   try {
     const type = String(req.body?.type || '');
     const name = String(req.body?.name || '').trim().slice(0, 120);
@@ -836,7 +868,7 @@ app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
 
 app.get('/api/cadastre/lots/:id', requireAuth, async (req, res, next) => {
   try {
-    const isAdmin = req.session.user.role === 'admin';
+    const isAdmin = (req.session.user.role === 'admin' || req.session.user.role === 'guest');
     const query = isAdmin ? 'SELECT * FROM cadastral_lots WHERE id=$1' : 'SELECT * FROM cadastral_lots WHERE id=$1 AND created_by=$2';
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });
@@ -878,7 +910,7 @@ app.get('/api/cadastre/lots/:id/report.pdf', requireAuth, async (req, res, next)
   } catch (error) { next(error); }
 });
 
-app.post('/api/cadastre/lots/:id/territorial', requireAuth, async (req, res, next) => {
+app.post('/api/cadastre/lots/:id/territorial', publicRateLimit(5), requireAuth, async (req, res, next) => {
   try {
     const isAdmin = req.session.user.role === 'admin';
     const query = isAdmin ? 'SELECT id, geometry_geojson, data, member_analysis_ids FROM cadastral_lots WHERE id=$1' : 'SELECT id, geometry_geojson, data, member_analysis_ids FROM cadastral_lots WHERE id=$1 AND created_by=$2';
@@ -904,12 +936,204 @@ app.post('/api/cadastre/lots/:id/territorial', requireAuth, async (req, res, nex
 });
 
 
+// Agrarian market evidence. Public read; administrative writes only.
+app.post('/api/market/sources', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const code = String(req.body?.code || '').trim().toUpperCase();
+    const name = String(req.body?.name || '').trim().slice(0, 200);
+    const sourceType = String(req.body?.sourceType || '');
+    const accessMode = String(req.body?.accessMode || 'manual');
+    const baseUrl = req.body?.baseUrl ? String(req.body.baseUrl).trim() : null;
+    const termsUrl = req.body?.termsUrl ? String(req.body.termsUrl).trim() : null;
+    const storageAllowed = req.body?.storageAllowed === true;
+    if (!/^[A-Z0-9_]{3,60}$/.test(code) || !name) return res.status(422).json({ detail: 'Código y nombre de fuente obligatorios; el código solo admite letras, números y guion bajo.' });
+    if (!['listing_portal','transaction_source','manual'].includes(sourceType)) return res.status(422).json({ detail: 'Tipo de fuente no permitido.' });
+    if (!['open','licensed','manual'].includes(accessMode)) return res.status(422).json({ detail: 'Modo de acceso no permitido.' });
+    if (sourceType === 'listing_portal' && (!storageAllowed || !termsUrl)) return res.status(422).json({ detail: 'Un portal requiere permiso de almacenamiento confirmado y URL de condiciones.' });
+    if ((baseUrl && !/^https:\/\//i.test(baseUrl)) || (termsUrl && !/^https:\/\//i.test(termsUrl))) return res.status(422).json({ detail: 'Las URL de la fuente y sus condiciones deben usar HTTPS.' });
+    const result = await pool.query(`INSERT INTO market_sources (code,name,source_type,base_url,terms_url,access_mode,storage_allowed,metadata)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
+      ON CONFLICT (code) DO UPDATE SET name=EXCLUDED.name,base_url=EXCLUDED.base_url,terms_url=EXCLUDED.terms_url,
+        access_mode=EXCLUDED.access_mode,storage_allowed=EXCLUDED.storage_allowed,active=TRUE,updated_at=NOW()
+      WHERE market_sources.source_type=EXCLUDED.source_type
+      RETURNING code,name,source_type AS "sourceType",base_url AS "baseUrl",terms_url AS "termsUrl",
+        access_mode AS "accessMode",storage_allowed AS "storageAllowed",active`,
+    [code,name,sourceType,baseUrl,termsUrl,accessMode,storageAllowed,JSON.stringify({registeredBy:'administrator'})]);
+    if (!result.rowCount) return res.status(409).json({ detail: 'El código ya existe con otro tipo de fuente.' });
+    await audit(req,'register','market_source',code,{sourceType,accessMode,storageAllowed});
+    res.status(201).json(result.rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/market/sources', requireAuth, async (_req, res, next) => {
+  try {
+    const result = await pool.query(`SELECT code, name, source_type AS "sourceType", base_url AS "baseUrl",
+      terms_url AS "termsUrl", metadata->>'documentUrl' AS "documentUrl", access_mode AS "accessMode", storage_allowed AS "storageAllowed", active
+      FROM market_sources WHERE active=TRUE ORDER BY source_type, name`);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/market/statistics', requireAuth, async (req, res, next) => {
+  try {
+    const values = [];
+    const clauses = [];
+    for (const [key, column] of [['year','dataset_year'],['provinceCode','province_code'],['cropGroup','crop_group'],['geographyLevel','geography_level']]) {
+      if (!req.query[key]) continue;
+      values.push(key === 'year' ? Number(req.query[key]) : String(req.query[key]).slice(0, 40));
+      clauses.push(column + '=$' + values.length);
+    }
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
+    const result = await pool.query(`SELECT s.code AS "sourceCode", s.name AS "sourceName",
+      m.dataset_year AS "datasetYear", m.base_year AS "baseYear", m.geography_level AS "geographyLevel",
+      m.region_code AS "regionCode", m.region_name AS "regionName", m.province_code AS "provinceCode",
+      m.province_name AS "provinceName", m.crop_group AS "cropGroup", m.crop_name AS "cropName",
+      m.price_eur_ha AS "priceEurHa", m.index_value AS "indexValue", m.variation_pct AS "variationPct",
+      m.imported_at AS "importedAt"
+      FROM market_price_statistics m JOIN market_sources s ON s.id=m.source_id
+      ${clauses.length ? 'WHERE ' + clauses.join(' AND ') : ''}
+      ORDER BY m.dataset_year DESC, m.province_name NULLS FIRST, m.crop_group LIMIT ${limit}`, values);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/market/listings', requireAuth, async (req, res, next) => {
+  try {
+    const values = [];
+    const clauses = ["s.storage_allowed=TRUE"];
+    const filters = [
+      ['provinceCode','l.province_code'], ['municipalityCode','l.municipality_code'],
+      ['cropGroup','l.crop_group'], ['irrigationType','l.irrigation_type'],
+      ['status','l.listing_status'],
+    ];
+    for (const [key, column] of filters) {
+      if (!req.query[key]) continue;
+      values.push(String(req.query[key]).slice(0, 40));
+      clauses.push(column + '=$' + values.length);
+    }
+    for (const [key, column, op] of [
+      ['minAreaHa','l.land_area_ha','>='], ['maxAreaHa','l.land_area_ha','<='],
+      ['minPriceEur','l.asking_price_eur','>='], ['maxPriceEur','l.asking_price_eur','<='],
+    ]) {
+      if (req.query[key] == null || req.query[key] === '') continue;
+      const number = Number(req.query[key]);
+      if (!Number.isFinite(number) || number < 0) return res.status(422).json({ detail: 'Filtro numérico no válido: ' + key });
+      values.push(number); clauses.push(column + op + '$' + values.length);
+    }
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+    const result = await pool.query(`SELECT l.id, s.code AS "sourceCode", s.name AS "sourceName",
+      l.external_id AS "externalId", l.canonical_url AS "canonicalUrl", l.title,
+      l.province_code AS "provinceCode", l.province_name AS "provinceName",
+      l.municipality_code AS "municipalityCode", l.municipality_name AS "municipalityName",
+      l.region_name AS "regionName", l.land_area_ha AS "landAreaHa",
+      l.asking_price_eur AS "askingPriceEur", l.asking_price_eur_ha AS "askingPriceEurHa",
+      l.crop_group AS "cropGroup", l.crop_description AS "cropDescription",
+      l.irrigation_type AS "irrigationType", l.water_rights AS "waterRights",
+      l.buildings_description AS "buildingsDescription", l.listing_status AS "listingStatus",
+      l.published_at AS "publishedAt", l.first_seen_at AS "firstSeenAt",
+      l.last_seen_at AS "lastSeenAt", l.evidence_level AS "evidenceLevel", l.notes
+      FROM market_listings l JOIN market_sources s ON s.id=l.source_id
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY l.last_seen_at DESC LIMIT ${limit}`, values);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/market/listings/:id/history', requireAuth, async (req, res, next) => {
+  try {
+    const result = await pool.query(`SELECT h.observed_at AS "observedAt", h.asking_price_eur AS "askingPriceEur",
+      h.land_area_ha AS "landAreaHa", h.listing_status AS "listingStatus",
+      h.content_fingerprint AS "contentFingerprint", h.snapshot_metadata AS metadata
+      FROM market_listing_snapshots h JOIN market_listings l ON l.id=h.listing_id
+      JOIN market_sources s ON s.id=l.source_id
+      WHERE h.listing_id=$1 AND s.storage_allowed=TRUE ORDER BY h.observed_at DESC LIMIT 500`,[req.params.id]);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/market/statistics/import', requireAuth, requireAdmin, async (req, res, next) => {
+  const client = await pool.connect();
+  const runId = randomUUID();
+  try {
+    const sourceCode = String(req.body?.sourceCode || '');
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : (Array.isArray(req.body?.records) ? req.body.records : []);
+    if (!rows.length || rows.length > 5000) return res.status(422).json({ detail: 'El lote debe contener entre 1 y 5.000 filas.' });
+    const source = await client.query("SELECT id, source_type, storage_allowed FROM market_sources WHERE code=$1 AND active=TRUE", [sourceCode]);
+    if (!source.rowCount || source.rows[0].source_type !== 'official_statistics' || !source.rows[0].storage_allowed) {
+      return res.status(422).json({ detail: 'La fuente no está habilitada para importar estadísticas.' });
+    }
+    const normalized = rows.map(normalizeStatisticsRow);
+    await client.query('BEGIN');
+    await client.query("INSERT INTO market_import_runs (id,source_id,import_type,status,records_seen) VALUES ($1,$2,'statistics','running',$3)", [runId, source.rows[0].id, normalized.length]);
+    let inserted = 0;
+    let updated = 0;
+    for (const row of normalized) {
+      const saved = await client.query(`INSERT INTO market_price_statistics
+        (source_id,dataset_year,base_year,geography_level,region_code,region_name,province_code,province_name,crop_group,crop_name,price_eur_ha,index_value,variation_pct,metadata)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)
+        ON CONFLICT (source_id, dataset_year, geography_level,
+          (COALESCE(province_code, '')), (COALESCE(region_code, '')), crop_group)
+        DO UPDATE SET base_year=EXCLUDED.base_year, region_name=EXCLUDED.region_name,
+          province_name=EXCLUDED.province_name, crop_name=EXCLUDED.crop_name,
+          price_eur_ha=EXCLUDED.price_eur_ha, index_value=EXCLUDED.index_value,
+          variation_pct=EXCLUDED.variation_pct, metadata=EXCLUDED.metadata, imported_at=NOW()
+        RETURNING (xmax = 0) AS inserted`,
+      [source.rows[0].id,row.datasetYear,row.baseYear,row.geographyLevel,row.regionCode,row.regionName,row.provinceCode,row.provinceName,row.cropGroup,row.cropName,row.priceEurHa,row.indexValue,row.variationPct,JSON.stringify(row.metadata)]);
+      if (saved.rows[0].inserted) inserted += 1;
+      else updated += 1;
+    }
+    await client.query("UPDATE market_import_runs SET status='completed',records_inserted=$2,records_updated=$3,finished_at=NOW() WHERE id=$1", [runId, inserted, updated]);
+    await client.query('COMMIT');
+    await audit(req,'import','market_statistics',runId,{sourceCode,recordsSeen:normalized.length,inserted,updated});
+    res.status(201).json({ runId, sourceCode, imported: normalized.length, inserted, updated });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error instanceof Error && /Año estadístico|Nivel geográfico|La agrupación|precio estadístico|fila debe contener/.test(error.message)) return res.status(422).json({ detail: error.message });
+    next(error);
+  } finally { client.release(); }
+});
+
+app.post('/api/market/listings', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const sourceCode = String(req.body?.sourceCode || '');
+    const source = await pool.query("SELECT id, source_type, storage_allowed FROM market_sources WHERE code=$1 AND active=TRUE", [sourceCode]);
+    if (!source.rowCount || !source.rows[0].storage_allowed || !['listing_portal','manual'].includes(source.rows[0].source_type)) {
+      return res.status(422).json({ detail: 'La fuente no está autorizada para almacenar anuncios.' });
+    }
+    const item = normalizeListing(req.body);
+    const id = randomUUID();
+    const existing = await pool.query(`SELECT id FROM market_listings WHERE source_id=$1 AND
+      (($2::text IS NOT NULL AND external_id=$2) OR ($3::text IS NOT NULL AND canonical_url=$3)) LIMIT 1`,
+    [source.rows[0].id,item.externalId,item.canonicalUrl]);
+    const listingId = existing.rows[0]?.id || id;
+    const saved = await pool.query(`INSERT INTO market_listings
+      (id,source_id,external_id,canonical_url,title,province_code,province_name,municipality_code,municipality_name,region_name,
+       land_area_ha,asking_price_eur,crop_group,crop_description,irrigation_type,water_rights,buildings_description,
+       listing_status,published_at,content_fingerprint,evidence_level,notes,metadata,last_seen_at,updated_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'unverified',$21,$22::jsonb,NOW(),NOW())
+      ON CONFLICT (id) DO UPDATE SET title=EXCLUDED.title,land_area_ha=EXCLUDED.land_area_ha,
+       asking_price_eur=EXCLUDED.asking_price_eur,crop_group=EXCLUDED.crop_group,crop_description=EXCLUDED.crop_description,
+       irrigation_type=EXCLUDED.irrigation_type,water_rights=EXCLUDED.water_rights,buildings_description=EXCLUDED.buildings_description,
+       listing_status=EXCLUDED.listing_status,content_fingerprint=EXCLUDED.content_fingerprint,notes=EXCLUDED.notes,
+       metadata=EXCLUDED.metadata,last_seen_at=NOW(),updated_at=NOW()
+      RETURNING id,asking_price_eur,land_area_ha,asking_price_eur_ha,listing_status`,
+    [listingId,source.rows[0].id,item.externalId,item.canonicalUrl,item.title,item.provinceCode,item.provinceName,item.municipalityCode,item.municipalityName,item.regionName,item.landAreaHa,item.askingPriceEur,item.cropGroup,item.cropDescription,item.irrigationType,item.waterRights,item.buildingsDescription,item.listingStatus,item.publishedAt,item.contentFingerprint,item.notes,JSON.stringify(item.metadata)]);
+    await pool.query(`INSERT INTO market_listing_snapshots (listing_id,asking_price_eur,land_area_ha,listing_status,content_fingerprint,snapshot_metadata)
+      VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,[listingId,item.askingPriceEur,item.landAreaHa,item.listingStatus,item.contentFingerprint,JSON.stringify({sourceCode})]);
+    await audit(req,existing.rowCount?'update':'create','market_listing',listingId,{sourceCode,askingPriceEur:item.askingPriceEur,landAreaHa:item.landAreaHa});
+    res.status(existing.rowCount?200:201).json(saved.rows[0]);
+  } catch (error) {
+    if (error instanceof Error && /título|URL del anuncio|superficie debe|precio anunciado|Tipo de riego|Estado del anuncio/.test(error.message)) return res.status(422).json({ detail: error.message });
+    next(error);
+  }
+});
+
 // Transparent valuation workspace linked to one saved cadastral analysis.
 async function getOwnedAnalysis(req, analysisId) {
-  const query = req.session.user.role === 'admin'
+  const query = (req.session.user.role === 'admin' || req.session.user.role === 'guest')
     ? 'SELECT id, data FROM cadastral_analyses WHERE id = $1'
     : 'SELECT id, data FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
-  const result = await pool.query(query, req.session.user.role === 'admin' ? [analysisId] : [analysisId, req.session.user.id]);
+  const result = await pool.query(query, (req.session.user.role === 'admin' || req.session.user.role === 'guest') ? [analysisId] : [analysisId, req.session.user.id]);
   return result.rows[0] || null;
 }
 
@@ -958,7 +1182,7 @@ async function getValuationCase(req, caseId) {
 
 app.get('/api/valuations', requireAuth, async (req, res, next) => {
   try {
-    const values = req.session.user.role === 'admin'
+    const values = (req.session.user.role === 'admin' || req.session.user.role === 'guest')
       ? await pool.query(`SELECT v.id, v.analysis_id, v.status, v.adopted_value_eur, v.adopted_method, v.updated_at, a.reference_catastral, a.data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id ORDER BY v.updated_at DESC LIMIT 100`)
       : await pool.query(`SELECT v.id, v.analysis_id, v.status, v.adopted_value_eur, v.adopted_method, v.updated_at, a.reference_catastral, a.data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE a.created_by=$1 ORDER BY v.updated_at DESC LIMIT 100`, [req.session.user.id]);
     res.json(values.rows.map(row => ({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, tipoTasacion: row.data?.tipo_tasacion || null, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, updatedAt: row.updated_at, municipality: row.data?.cadastralUnits?.[0]?.municipality || null })));
@@ -1070,7 +1294,7 @@ app.get('/api/valuations/:id/report.pdf', requireAuth, async (req, res, next) =>
 
 app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res, next) => {
   try {
-    const isAdmin = req.session.user.role === 'admin';
+    const isAdmin = (req.session.user.role === 'admin' || req.session.user.role === 'guest');
     const query = isAdmin
       ? 'SELECT id, data, geometry_geojson FROM cadastral_analyses WHERE id=$1'
       : 'SELECT id, data, geometry_geojson FROM cadastral_analyses WHERE id=$1 AND created_by=$2';
@@ -1094,7 +1318,7 @@ app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res,
 // SIGPAC: intersect recinto and declared-crop features from the configured OGC API with the saved parcel geometry.
 app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next) => {
   try {
-    const isAdmin = req.session.user.role === 'admin';
+    const isAdmin = (req.session.user.role === 'admin' || req.session.user.role === 'guest');
     const query = isAdmin
       ? 'SELECT id, data, geometry_geojson, created_by FROM cadastral_analyses WHERE id=$1'
       : 'SELECT id, data, geometry_geojson, created_by FROM cadastral_analyses WHERE id=$1 AND created_by=$2';
