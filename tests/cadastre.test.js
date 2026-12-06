@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliseReference, parseParcelGeometry } from '../cadastre.js';
+import { normaliseReference, parseParcelGeometry, geometryPolygonRings, mapExtent } from '../cadastre.js';
 
 test('normalises supported cadastral reference lengths', () => {
   assert.equal(normaliseReference(' 2749704yj0624n '), '2749704YJ0624N');
@@ -20,4 +20,18 @@ test('parses INSPIRE WFS geographic axes into GeoJSON longitude/latitude', () =>
   assert.equal(result.areaM2, 839);
   assert.deepEqual(result.geometry.coordinates[0][0][0], [-0.6, 39.4]);
   assert.deepEqual(result.bbox, [-0.6, 39.3, -0.5, 39.4]);
+});
+
+
+test('map extent and polygon helpers preserve coordinate pairs for Polygon and MultiPolygon', () => {
+  const ring = [[-2.5, 36.8], [-2.4, 36.8], [-2.4, 36.9], [-2.5, 36.8]];
+  const polygon = { type: 'Polygon', coordinates: [ring] };
+  const multiPolygon = { type: 'MultiPolygon', coordinates: [[ring], [ring]] };
+  assert.deepEqual(geometryPolygonRings(polygon), [[ring]]);
+  assert.deepEqual(geometryPolygonRings(multiPolygon), [[ring], [ring]]);
+  for (const geometry of [polygon, multiPolygon]) {
+    const bbox = mapExtent(geometry, 1100, 760);
+    assert.equal(bbox.length, 4);
+    assert.ok(bbox.every(Number.isFinite));
+  }
 });
