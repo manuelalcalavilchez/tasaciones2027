@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Análisis catastral | Análisis territorial</title>
-  <link rel="stylesheet" href="/assets/css/main.css?v=lot-grouping-v2">
+  <link rel="stylesheet" href="/assets/css/main.css?v=rural-urban-pre-tasar-v1">
   <link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
 </head>
 <body>
@@ -34,12 +34,20 @@
 
       <section class="panel cadastral-search">
         <form id="cadastral-form">
+          <div class="form-grid tasacion-inputs">
+            <label for="tasacion-tipo">Tipo de tasación<select id="tasacion-tipo" name="tipo_tasacion"><option value="rural">Rural / agrícola</option><option value="urbano">Urbano / residencial / terciario</option></select></label>
+            <label for="tasacion-finalidad">Finalidad<select id="tasacion-finalidad" name="finalidad"><option value="hipotecaria">Garantía hipotecaria</option><option value="eco805">Otra finalidad incluida en Orden ECO/805/2003</option><option value="otra">Otra finalidad fuera de Orden ECO/805/2003</option></select></label>
+            <label for="tasacion-estado-construccion">Estado de la edificación<select id="tasacion-estado-construccion" name="estadoConstruccion"><option value="desconocido">No determinado</option><option value="terminado">Edificio terminado</option><option value="en_construccion">En construcción / proyecto</option><option value="sin_edificacion">Suelo sin edificación</option></select></label>
+            <label for="tasacion-cee">Estado documental CEE<select id="tasacion-cee" name="estadoCee"><option value="no_aportado">No aportado</option><option value="registrado">Declaro CEE registrado (pendiente de revisión)</option><option value="solicitud">Declaro CEE + solicitud (obra/proyecto)</option><option value="no_aplica">No aplicable</option></select></label>
+            <label for="tasacion-cee-fecha">Fecha de registro del CEE<input id="tasacion-cee-fecha" type="date"></label>
+            <label for="tasacion-cee-calificacion">Calificación energética<select id="tasacion-cee-calificacion"><option value="">Sin indicar</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option></select></label>
+          </div>
           <label for="cadastral-reference">Referencia catastral</label>
           <div class="cadastral-search-row">
             <input id="cadastral-reference" name="referenceCatastral" type="text" inputmode="text" maxlength="20" minlength="14" placeholder="Ej. 2749704YJ0624N0001DI" autocomplete="off" required>
             <button class="button primary" type="submit" id="analyse-button">Analizar parcela</button>
           </div>
-          <p class="muted">Admite referencias de parcela de 14 caracteres e inmuebles de 18 o 20 caracteres. La consulta utiliza servicios oficiales de acceso a datos no protegidos.</p>
+          <p class="muted">Admite referencias de parcela de 14 caracteres e inmuebles de 18 o 20 caracteres. La consulta utiliza servicios oficiales de acceso a datos no protegidos. El CEE se exige cuando corresponde por tipo de bien, estado y finalidad; la declaración del estado documental no sustituye la comprobación del certificado original.</p>
           <p id="analysis-status" class="analysis-status" role="status" aria-live="polite"></p>
         </form>
       </section>
@@ -61,9 +69,11 @@
 
       <section id="analysis-result" class="analysis-result" hidden>
         <div class="result-heading">
-          <div><p class="eyebrow">RESULTADO DE CONSULTA</p><h2 id="result-reference">—</h2><p id="result-location" class="muted"></p></div>
+          <div><p class="eyebrow">RESULTADO DE CONSULTA</p><h2 id="result-reference">—</h2><p id="result-location" class="muted"></p><p id="tasacion-assumptions-summary" class="muted"></p></div>
           <div class="result-actions"><button class="button primary" type="button" id="generate-analysis-report">Generar informe PDF</button></div>
         </div>
+        <div id="pre-tasar-blocked-notice" class="pre-tasar-blocked-notice" role="alert" hidden></div>
+        <div class="form-actions"><button class="button" type="button" id="save-tasacion-assumptions">Guardar datos de tasación y volver a validar</button><span id="pre-tasar-status" class="analysis-status" role="status" aria-live="polite"></span></div>
         <div class="stat-grid cadastral-stats">
           <div class="stat">Superficie de parcela<strong id="result-area">—</strong><span>m² · <span id="result-area-source">Fuente: INSPIRE / Catastro</span></span></div>
           <div class="stat">Bienes asociados<strong id="result-units">—</strong><span>Unidades catastrales</span></div>
@@ -143,6 +153,8 @@
   </div>
   <script src="/assets/vendor/leaflet/leaflet.js"></script>
   <script src="/assets/js/app.js"></script>
-  <script src="/assets/js/cadastre.js?v=affection-maps-v2"></script>
+  <script src="/assets/js/cadastre.js?v=rural-urban-pre-tasar-v1"></script>
 </body>
 </html>
+
+[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
