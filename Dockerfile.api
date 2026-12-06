@@ -10,5 +10,3 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=5 CMD node
 CMD ["node", "server.js"]
 
 COPY --chown=node:node valuation-engine ./valuation-engine
-
-[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
