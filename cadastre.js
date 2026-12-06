@@ -369,5 +369,3 @@ export const CARTOGRAPHIC_SOURCES = {
   ignRaster: { url: IGN_RASTER_WMS, layer: 'mtn_rasterizado', version: '1.3.0' },
   catastro: { url: CATASTRO_WMS, layer: 'Catastro', version: '1.1.1' },
 };
-
-[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
