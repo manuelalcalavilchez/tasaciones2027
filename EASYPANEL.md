@@ -59,7 +59,7 @@ Montar únicamente los tres ficheros de secretos indicados, en solo lectura. El 
 
 ### Flujo híbrido Rural/Urbano y pre-tasación
 
-- El tipo de tasación (`rural` o `urbano`) y las hipótesis iniciales se guardan en `cadastral_analyses.data` (JSONB), sin migración destructiva.
+- El tipo de tasación queda fijado a `rural`; las hipótesis iniciales se guardan en `cadastral_analyses.data` (JSONB), sin migración destructiva.
 - `GET /api/validations/pre-tasar?analysisId=...` valida el análisis autenticado y devuelve advertencias y bloqueos.
 - `PUT /api/cadastre/analyses/:id/assumptions` actualiza únicamente el tipo y las hipótesis dentro del JSONB existente, conservando geometrías, fuentes y resultados previos.
 - `POST /api/valuations` repite la validación en servidor y rechaza con HTTP 422 cuando existe un bloqueo.
