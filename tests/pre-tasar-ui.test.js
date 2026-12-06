@@ -54,3 +54,15 @@ test('legacy urban records are clearly read-only and excluded from agrarian valu
   assert.match(valuationScript, /rows\.filter\(r=>!r\.tipoTasacion \|\| String\(r\.tipoTasacion\)\.toLowerCase\(\)==='rural'\)/);
   assert.match(valuationScript, /editor\.querySelectorAll\('input,textarea,select,button'\).*control\.disabled=outOfScope/);
 });
+
+
+test('invalid agrarian budgets return their validation status instead of an internal server error', () => {
+  const valuationRoute = server.slice(server.indexOf("app.put('/api/valuations/:id'"), server.indexOf("app.post('/api/cadastre/analyses/:id/territorial'"));
+  assert.match(valuationRoute, /normalizeCropBudgets\(body\.cropBudgets, data\.surfaceM2\)/);
+  assert.match(valuationRoute, /if \(Number\.isInteger\(error\.status\) && error\.status >= 400 && error\.status < 500\)[\s\S]*?res\.status\(error\.status\)\.json/);
+});
+
+test('a successful SIGPAC lookup refreshes pre-valuation warnings from the persisted analysis', () => {
+  const sigpacHandler = cadastreScript.slice(cadastreScript.indexOf("document.querySelector('#analyse-sigpac')"), cadastreScript.indexOf("form.addEventListener('submit'"));
+  assert.match(sigpacHandler, /renderSigpac\(data\)[\s\S]*?await loadPreTasacion\(currentAnalysisId, data\.warnings \|\| \[\]\)/);
+});

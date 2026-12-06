@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { safeDownloadName } from '../download-name.js';
-import { buildCadastralPdf, buildLotPdf } from '../report.js';
+import { buildCadastralPdf, buildLotPdf, geometryPolygonRings } from '../report.js';
 import { buildValuationPdf } from '../valuation-engine/report.js';
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -156,4 +156,16 @@ test('document library labels historical out-of-scope records as read-only and h
   assert.match(script, /report\.outOfScope === true/);
   assert.match(script, /Solo consulta · no se regenera como informe agrario/);
   assert.match(script, /const download = outOfScope \? '<span class=/);
+});
+
+
+test('lot map overlay normalizes Polygon and MultiPolygon GeoJSON coordinate nesting', () => {
+  const ring = [[-2.5, 36.8], [-2.4, 36.8], [-2.4, 36.9], [-2.5, 36.8]];
+  const polygon = { type: 'Polygon', coordinates: [ring] };
+  const multiPolygon = { type: 'MultiPolygon', coordinates: [[ring], [ring]] };
+  assert.deepEqual(geometryPolygonRings(polygon), [[ring]]);
+  assert.deepEqual(geometryPolygonRings(multiPolygon), [[ring], [ring]]);
+  for (const polygonRings of geometryPolygonRings(polygon)) {
+    assert.ok(polygonRings[0].every(point => Array.isArray(point) && point.length === 2));
+  }
 });

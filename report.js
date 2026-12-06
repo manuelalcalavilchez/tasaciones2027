@@ -50,11 +50,17 @@ function drawFooter(doc, pageNumber) {
   doc.text(String(pageNumber).padStart(2, '0'), 520, y - 2, { width: 27, align: 'right' });
 }
 
+export function geometryPolygonRings(geometry) {
+  if (geometry?.type === 'Polygon') return [list(geometry.coordinates)];
+  if (geometry?.type === 'MultiPolygon') return list(geometry.coordinates);
+  return [];
+}
+
 function drawMapOverlay(doc, map, geometry, box) {
   const [minX, minY, maxX, maxY] = map.bbox;
   const [x, y, width, height] = box;
   doc.save().lineWidth(2).strokeColor(COLORS.teal).fillColor(COLORS.teal).fillOpacity(0.18);
-  const polygons = geometry.coordinates;
+  const polygons = geometryPolygonRings(geometry);
   for (const polygon of polygons) {
     const ring = polygon[0] || [];
     if (!ring.length) continue;
