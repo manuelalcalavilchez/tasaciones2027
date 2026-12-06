@@ -1,3 +1,5 @@
+[Reading 170 lines from start (total: 170 lines, 0 remaining)]
+
 -- Preserve legacy report metadata and all existing records during startup migrations.
 CREATE TABLE IF NOT EXISTS app_users (
   id BIGSERIAL PRIMARY KEY,
@@ -54,8 +56,11 @@ CREATE TABLE IF NOT EXISTS cadastral_analyses (
   geometry_geojson JSONB,
   source_metadata JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_by BIGINT REFERENCES app_users(id),
+  session_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE cadastral_analyses ADD COLUMN IF NOT EXISTS session_id TEXT;
+CREATE INDEX IF NOT EXISTS cadastral_analyses_session_idx ON cadastral_analyses (session_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS cadastral_analyses_reference_idx ON cadastral_analyses (reference_catastral);
 CREATE INDEX IF NOT EXISTS cadastral_analyses_created_idx ON cadastral_analyses (created_at DESC);
 CREATE INDEX IF NOT EXISTS cadastral_analyses_data_gin ON cadastral_analyses USING GIN (data);
@@ -165,3 +170,5 @@ CREATE TABLE IF NOT EXISTS source_documents (
 );
 CREATE INDEX IF NOT EXISTS source_documents_analysis_idx ON source_documents (analysis_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS source_documents_owner_idx ON source_documents (created_by, created_at DESC);
+
+[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
