@@ -122,7 +122,6 @@ function sourceRecord(collection, status, accessedAt, warning = null) {
     attribution: 'Fondo Español de Garantía Agraria (FEGA)',
     coverage: 'Cobertura nacional; escala de referencia 1:5.000.',
     datasetDate: 'La colección OGC API declara extensión temporal desde 2011-11-11 sin fecha final y no publica un campo updated; campaña vigente según el servicio.',
-    licenseReviewedAt: '2026-12-06',
     accessedAt,
     status,
     warning,
@@ -200,3 +199,5 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
 }
 
 export const sigpacInternals = { sigpacKey, normalizeRecinto, normalizeCrop };
+
+[executed on device: easyoanel (d1712518-f8ff-4227-b73a-6617caae72f6)]
