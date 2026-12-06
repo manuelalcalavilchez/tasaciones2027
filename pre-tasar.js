@@ -16,17 +16,20 @@ export function normalizeTasacionInputs(body = {}) {
   const estadoConstruccion = String(source.estadoConstruccion || 'desconocido').trim().toLowerCase();
   const estadoCee = String(source.estadoCee || 'no_aportado').trim().toLowerCase();
   const ceeFechaRegistro = String(source.ceeFechaRegistro || '').trim();
-  const ceeCalificacion = String(source.ceeCalificacion || '').trim().toUpperCase();
+  const legacyRating = String(source.ceeCalificacion || '').trim().toUpperCase();
+  const ceeCalificacionEnergia = String(source.ceeCalificacionEnergia || legacyRating).trim().toUpperCase();
+  const ceeCalificacionEmisiones = String(source.ceeCalificacionEmisiones || legacyRating).trim().toUpperCase();
   if (!VALID_PURPOSES.has(finalidad) || !VALID_CONSTRUCTION_STATES.has(estadoConstruccion) || !VALID_CEE_STATES.has(estadoCee)
     || (ceeFechaRegistro && (!Number.isFinite(Date.parse(ceeFechaRegistro + 'T00:00:00Z')) || new Date(ceeFechaRegistro + 'T00:00:00Z').toISOString().slice(0, 10) !== ceeFechaRegistro))
-    || (ceeCalificacion && !/^[A-G]$/.test(ceeCalificacion))) {
+    || (ceeCalificacionEnergia && !/^[A-G]$/.test(ceeCalificacionEnergia))
+    || (ceeCalificacionEmisiones && !/^[A-G]$/.test(ceeCalificacionEmisiones))) {
     const error = new Error('Los datos iniciales de la tasación contienen una opción no válida.');
     error.status = 422;
     throw error;
   }
   return {
     tipo_tasacion: tipo,
-    initialAssumptions: { finalidad, estadoConstruccion, estadoCee, ceeFechaRegistro, ceeCalificacion },
+    initialAssumptions: { finalidad, estadoConstruccion, estadoCee, ceeFechaRegistro, ceeCalificacionEnergia, ceeCalificacionEmisiones },
   };
 }
 
@@ -41,7 +44,9 @@ export function validatePreTasacion(data = {}) {
     ? assumptions.estadoConstruccion : 'desconocido';
   const estadoCee = VALID_CEE_STATES.has(assumptions.estadoCee) ? assumptions.estadoCee : 'no_aportado';
   const ceeFechaRegistro = String(assumptions.ceeFechaRegistro || '');
-  const ceeCalificacion = String(assumptions.ceeCalificacion || '').toUpperCase();
+  const legacyRating = String(assumptions.ceeCalificacion || '').toUpperCase();
+  const ceeCalificacionEnergia = String(assumptions.ceeCalificacionEnergia || legacyRating).toUpperCase();
+  const ceeCalificacionEmisiones = String(assumptions.ceeCalificacionEmisiones || legacyRating).toUpperCase();
   const warnings = [];
   const blocked = [];
   const constructions = Array.isArray(data.constructions) ? data.constructions : [];
@@ -78,15 +83,16 @@ export function validatePreTasacion(data = {}) {
   let ceeValidUntil = null;
   let ceeDateError = null;
   if (ceeRequired && estadoCee === 'registrado') {
-    if (!ceeFechaRegistro || !/^[A-G]$/.test(ceeCalificacion)) {
-      ceeDateError = 'Para comprobar la vigencia del CEE indica la fecha de registro y la calificación energética (A–G).';
+    if (!ceeFechaRegistro || !/^[A-G]$/.test(ceeCalificacionEnergia) || !/^[A-G]$/.test(ceeCalificacionEmisiones)) {
+      ceeDateError = 'Para comprobar la vigencia del CEE indica la fecha de registro y las calificaciones de consumo y emisiones (A–G).';
     } else {
       const registeredDate = new Date(ceeFechaRegistro + 'T00:00:00Z');
       const registeredDay = Number.isFinite(registeredDate.getTime()) ? registeredDate.toISOString().slice(0, 10) : '';
       if (!registeredDay || registeredDay !== ceeFechaRegistro || registeredDay > new Date().toISOString().slice(0, 10)) {
         ceeDateError = 'La fecha de registro del CEE no es válida o está en el futuro.';
       } else {
-        const fiveYearG = ceeCalificacion === 'G' && registeredDay >= '2021-06-03';
+        // RD 390/2021 art. 13 and MITECO FAQ: G in either indicator (consumption or emissions) is five-year only from 2021-06-03.
+        const fiveYearG = (ceeCalificacionEnergia === 'G' || ceeCalificacionEmisiones === 'G') && registeredDay >= '2021-06-03';
         const expiryDate = new Date(registeredDate);
         expiryDate.setUTCFullYear(expiryDate.getUTCFullYear() + (fiveYearG ? 5 : 10));
         ceeValidUntil = expiryDate.toISOString().slice(0, 10);
@@ -119,7 +125,8 @@ export function validatePreTasacion(data = {}) {
       required: ceeRequired,
       status: estadoCee,
       registeredAt: ceeFechaRegistro || null,
-      rating: ceeCalificacion || null,
+      ratingEnergy: ceeCalificacionEnergia || null,
+      ratingEmissions: ceeCalificacionEmisiones || null,
       validUntil: ceeValidUntil,
       verification: estadoCee === 'registrado' || estadoCee === 'solicitud'
         ? 'Estado declarado por el usuario; la plataforma todavía no verifica el documento ni su asiento registral.'
