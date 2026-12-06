@@ -63,3 +63,13 @@ La fecha `accessedAt` representa el instante de consulta, no necesariamente la f
 - [FEGA](https://www.fega.gob.es/)
 - [SIGPAC OGC API Features](https://sigpac-hubcloud.es/ogcapi)
 
+
+
+## Incendios forestales y erosión — capas de visualización
+
+| Fuente | Servicio / capa | Estado | Límites |
+|---|---|---|---|
+| MITECO / IEPNB | WMS `frec_incend_1996_2005` y `frec_incend_2006_2015` | GetCapabilities y GetMap PNG probados; añadidos al visor | Son frecuencias históricas por periodos cerrados, no un índice actual de peligro ni una predicción de incendio. |
+| MITECO / INES | WMS `ErosionLaminarNiveles`, `ErosionEolica`, `ErosionPotencialNiveles`, `MovimientosMasa`, `carcavas` | GetCapabilities y GetMap PNG probados; añadidos al visor | Capas de visualización. No se declaran intersecciones parcelarias ni valores de riesgo hasta disponer de una consulta vectorial o raster procesable verificada. |
+
+Fuentes oficiales: [Catálogo WMS Biodiversidad y Bosques del MITECO](https://www.miteco.gob.es/es/cartografia-y-sig/ide/directorio_datos_servicios/biodiversidad/wms_bdn.html).
