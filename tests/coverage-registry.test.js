@@ -1,6 +1,6 @@
-'use strict';
-const assert=require('node:assert/strict');
-const c=require('./coverage-registry.js');
+// Test de cobertura territorial (ESM; importa la copia backend .cjs)
+import assert from 'node:assert/strict';
+import c from '../coverage-registry.cjs';
 // Registro completo 17 CCAA + Ceuta + Melilla, sin duplicados
 assert.equal(c.TERRITORIES.length,19);
 assert.equal(new Set(c.TERRITORIES.map(t=>t.id)).size,19);
