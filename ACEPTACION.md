@@ -381,7 +381,7 @@ cálculo independiente en `tests/integracion-t17-t20.test.js`.
 | T10 | superado | tests/finalidad-sesion.test.js, test T10 integracion, D23 |
 | T11 | superado | tests/valoracion-bloque-de.test.js T11 y D16 oferta no venta |
 | T12 | superado | tests T12 calculo a mano, D17, D18, D21 sin adopcion automatica |
-| T13 | superado en PDF y UI implementada; captura navegador pendiente de autorización para ejecutar el harness local | tablaComparacion unica fuente PDF; renderTestigos en navegador desde calculations.comparacion.filas, test T13, D27 y correcciones-revision-chatgpt |
+| T13 | superado en PDF y navegador: capturas escritorio 1600x1200 y móvil 390x1700 con fixture PRUEBA (tabla-testigos-navegador.png / -movil.png), F excluido con motivo, media 4,80 €/m² y total 96.000 € iguales al PDF, scroll horizontal interno en móvil sin desbordar la página | tablaComparacion unica fuente PDF; renderTestigos en navegador desde calculations.comparacion.filas, test T13, D27 y correcciones-revision-chatgpt |
 | T14 | superado | tests T14, D19 y fixture 4800 entre 0,05 igual 96000 |
 | T15 | superado | tests T15, D20 y fixture 24500 mas 70000 igual 94500 |
 | T16 | superado | tests T16, D21, D22 revision sin tocar importe |

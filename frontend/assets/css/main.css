@@ -284,3 +284,7 @@ footer small { margin-left:12px; color:#97a199; }
   .source-map { min-height:340px; height:55vh; }
   .source-row-actions { flex-direction:column; align-items:stretch; }
 }
+
+/* T13: la tabla de testigos no debe ensanchar la página; el scroll
+   horizontal vive dentro de .table-scroll, también en móvil. */
+.app-shell > *, .app-main, #valuation-editor, .panel { min-width: 0; }
