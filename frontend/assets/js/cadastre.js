@@ -84,8 +84,48 @@ document.addEventListener('DOMContentLoaded', () => {
   function createMap(geometry, reference, area, place, province, options = {}) {
     currentGeometry = geometry || null;
     currentReference = reference || null;
+    currentArea = area;
+    currentPlace = place;
+    const memberGeometries = Array.isArray(options.memberGeometries)
+      ? options.memberGeometries.filter(member => member?.geometry)
+      : [];
+    // Exportación KML/GeoJSON y visor 3D del lote: parcelas INSPIRE
+    // individuales. currentGeometry sigue siendo la unión para análisis
+    // territorial/mapa opcional, pero nunca debe sustituir a las parcelas
+    // en el KML ni en Relieve 3D.
+    currentMemberGeometries = memberGeometries;
+    const isLotView = memberGeometries.length > 1;
+    const parcelFeatures = isLotView
+      ? memberGeometries.map(member => ({
+          type: 'Feature',
+          geometry: member.geometry,
+          properties: {
+            reference: member.parcelReference || member.referenceCatastral,
+            referenceCatastral: member.referenceCatastral,
+            parcelReference: member.parcelReference || String(member.referenceCatastral || '').slice(0, 14),
+            label: shortParcelLabel(member.parcelReference || member.referenceCatastral),
+            areaM2: member.areaM2,
+          },
+        }))
+      : (geometry ? [{
+          type: 'Feature',
+          geometry,
+          properties: {
+            reference,
+            referenceCatastral: reference,
+            parcelReference: String(reference || '').slice(0, 14),
+            label: shortParcelLabel(reference),
+            areaM2: area,
+          },
+        }] : []);
     document.dispatchEvent(new CustomEvent('tasaciones:geometry', {
-      detail: { geometry: currentGeometry, reference: currentReference },
+      detail: {
+        geometry: currentGeometry,
+        reference: currentReference,
+        areaM2: area,
+        memberGeometries,
+        parcelFeatures,
+      },
     }));
     const parcelMap = document.querySelector('#parcel-map');
     const mapEmpty = document.querySelector('#map-empty');
@@ -147,30 +187,6 @@ document.addEventListener('DOMContentLoaded', () => {
       'Cultivo declarado SIGPAC · FEGA': L.tileLayer.wms('https://sigpac-hubcloud.es/wms', { layers: 'AU.Sigpac:cultivo_declarado', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© FEGA · SIGPAC · <a href="https://creativecommons.org/licenses/by/4.0/deed.es" target="_blank" rel="noopener">CC BY 4.0</a>' }),
       'Cartografía catastral': L.tileLayer.wms('https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx', { layers: 'Catastro', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.9, attribution: '© Dirección General del Catastro · <a href="https://www.sedecatastro.gob.es/Accesos/SECAccDescargaDatos.aspx" target="_blank" rel="noopener">condiciones de uso</a>' }),
     };
-    const memberGeometries = Array.isArray(options.memberGeometries)
-      ? options.memberGeometries.filter(member => member?.geometry)
-      : [];
-    // Exportación KML/GeoJSON del lote: parcelas INSPIRE individuales.
-    // currentGeometry sigue siendo la unión para análisis territorial/mapa
-    // opcional, pero nunca debe sustituir a las parcelas en el KML.
-    currentMemberGeometries = memberGeometries;
-    const isLotView = memberGeometries.length > 1;
-    const parcelFeatures = isLotView
-      ? memberGeometries.map(member => ({
-          type: 'Feature',
-          geometry: member.geometry,
-          properties: {
-            reference: member.parcelReference || member.referenceCatastral,
-            referenceCatastral: member.referenceCatastral,
-            label: shortParcelLabel(member.parcelReference || member.referenceCatastral),
-            areaM2: member.areaM2,
-          },
-        }))
-      : [{
-          type: 'Feature',
-          geometry,
-          properties: { reference, referenceCatastral: reference, label: shortParcelLabel(reference), areaM2: area },
-        }];
     const parcelCollection = { type: 'FeatureCollection', features: parcelFeatures };
     if (isLotView) {
       // La unión puede disolver lindes internas y, en lotes SIGPAC antiguos,

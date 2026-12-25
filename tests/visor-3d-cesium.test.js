@@ -24,6 +24,7 @@ const analisis = await read('../frontend/app/analisis-catastral.html');
 const dashboard = await read('../frontend/app/dashboard.html');
 const appJs = await read('../frontend/assets/js/app.js');
 const relieveJs = await read('../frontend/assets/js/relieve3d.js');
+const cadastreJs = await read('../frontend/assets/js/cadastre.js');
 const nginx = await read('../infrastructure/nginx.conf');
 const dockerApi = await read('../Dockerfile.api');
 
@@ -125,4 +126,87 @@ test('gate dossier-only sigue presente junto al visor 3D', () => {
   assert.match(server, /const DOSSIER_ONLY =/);
   assert.match(server, /app\.post\('\/api\/valuations', requireAuth, dossierOnlyBlock/);
   assert.ok(!analisis.includes('informe_valoracion'));
+});
+
+
+test('Relieve 3D de lote usa las seis parcelas INSPIRE del KML, no la unión SIGPAC', () => {
+  const refs = [
+    ['30030A044000470000WD', 17713], ['30030A044000480000WX', 9470],
+    ['30030A044000660000WG', 10914], ['30030A045000070000WY', 102237],
+    ['30030A045000080000WG', 6720], ['30030A045001620000WZ', 24519],
+  ];
+  const memberGeometries = refs.map(([referenceCatastral, areaM2], i) => ({
+    referenceCatastral,
+    parcelReference: referenceCatastral.slice(0, 14),
+    areaM2,
+    geometry: {
+      type: 'MultiPolygon',
+      coordinates: [[[[-0.87 + i * 0.002, 37.87], [-0.869 + i * 0.002, 37.87],
+        [-0.869 + i * 0.002, 37.871], [-0.87 + i * 0.002, 37.871]]]],
+    },
+  }));
+  // Unión deliberadamente distinta y mucho mayor: no debe aparecer en 3D.
+  const union = { type: 'Polygon', coordinates: [[[-1, 37], [-0.8, 37], [-0.8, 38], [-1, 37]]] };
+  const collection = relieve.normalizeParcelFeatures({
+    geometry: union, reference: 'Lote Murcia', memberGeometries,
+  });
+  assert.equal(collection.type, 'FeatureCollection');
+  assert.equal(collection.features.length, 6);
+  assert.deepEqual(
+    collection.features.map((f) => f.properties.referenceCatastral),
+    refs.map(([ref]) => ref),
+  );
+  assert.deepEqual(collection.features.map((f) => f.properties.areaM2), refs.map(([, area]) => area));
+  assert.ok(collection.features.every((f) => f.geometry.type === 'MultiPolygon'));
+  const rings = relieve.parcelRings(collection);
+  assert.equal(rings.length, 6, 'un contorno exterior cerrado por parcela');
+  assert.ok(rings.every((ring) => !ring.hole));
+  assert.ok(rings.every((ring) => JSON.stringify(ring.coordinates[0]) === JSON.stringify(ring.coordinates.at(-1))));
+  assert.deepEqual(rings.map((ring) => ring.reference), refs.map(([ref]) => ref));
+  assert.equal(relieve.PARCEL_STYLE.stroke, '#dc2626');
+  assert.equal(relieve.PARCEL_STYLE.clampToGround, true);
+  assert.equal(relieve.PARCEL_STYLE.classification, 'BOTH');
+  assert.ok(relieve.PARCEL_STYLE.outlineWidth >= 4);
+  const bounds = relieve.featureCollectionBounds(collection);
+  assert.equal(bounds.west, -0.87);
+  assert.ok(bounds.east < -0.85, 'encuadre de las parcelas, no de la unión');
+});
+
+test('Relieve 3D parcela individual y huecos: fallback compatible y contorno por anillo', () => {
+  const single = relieve.normalizeParcelFeatures({
+    geometry: { type: 'Polygon', coordinates: [[[-0.87, 37.87], [-0.869, 37.87], [-0.869, 37.871], [-0.87, 37.871]]] },
+    reference: '30030A044000470000WD', areaM2: 17713,
+  });
+  assert.equal(single.features.length, 1);
+  assert.equal(single.features[0].properties.label, '47');
+  assert.equal(relieve.parcelRings(single).length, 1);
+
+  const withHole = relieve.normalizeParcelFeatures({ parcelFeatures: [{
+    type: 'Feature',
+    properties: { referenceCatastral: '30030A044000470000WD', areaM2: 17713 },
+    geometry: { type: 'Polygon', coordinates: [
+      [[-0.87, 37.87], [-0.868, 37.87], [-0.868, 37.872], [-0.87, 37.872], [-0.87, 37.87]],
+      [[-0.8695, 37.8705], [-0.8685, 37.8705], [-0.8685, 37.8715], [-0.8695, 37.8715]],
+    ] },
+  }] });
+  const rings = relieve.parcelRings(withHole);
+  assert.equal(rings.length, 2);
+  assert.deepEqual(rings.map((ring) => ring.hole), [false, true]);
+  assert.ok(rings.every((ring) => JSON.stringify(ring.coordinates[0]) === JSON.stringify(ring.coordinates.at(-1))));
+});
+
+test('contrato 2D→3D y dibujo Cesium: memberGeometries, polilíneas ground rojas BOTH, sin teal', () => {
+  assert.match(cadastreJs, /dispatchEvent\(new CustomEvent\('tasaciones:geometry', \{[\s\S]*memberGeometries,[\s\S]*parcelFeatures,/);
+  assert.match(relieveJs, /currentParcelCollection = normalizeParcelFeatures\(event\.detail/);
+  assert.match(relieveJs, /GeoJsonDataSource\.load\(collection, \{[\s\S]*clampToGround: true/);
+  assert.match(relieveJs, /entity\.polygon\.classificationType = classification/);
+  assert.match(relieveJs, /parcelRings\(collection\)\.forEach/);
+  assert.match(relieveJs, /polyline: polyline/);
+  assert.match(relieveJs, /clampToGround: true,\s*zIndex: 10/);
+  assert.match(relieveJs, /ClassificationType\.BOTH/);
+  assert.match(relieveJs, /#dc2626/);
+  assert.doesNotMatch(relieveJs, /#0f766e|#14b8a6/);
+  assert.match(analisis, /cadastre\.js\?v=mapa-rojo-lote-kml-3d-v3/);
+  assert.match(analisis, /relieve3d\.js\?v=parcelas-rojas-3d-v3/);
+  assert.match(relieveJs, /fullscreenchange[\s\S]*viewer\.resize\(\)/);
 });

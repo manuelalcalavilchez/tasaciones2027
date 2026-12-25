@@ -135,6 +135,6 @@ test('la descarga de lote usa memberGeometries individuales y nunca currentGeome
   assert.match(cadastreScript, /features: currentMemberGeometries\.map/);
   assert.doesNotMatch(cadastreScript, /geometryToKml\(currentGeometry/);
   assert.doesNotMatch(cadastreScript, /function geometryToKml/);
-  assert.match(html, /kml-export\.js\?v=kml-parcelas-v1[\s\S]*cadastre\.js\?v=mapa-rojo-lote-kml-v2/);
+  assert.match(html, /kml-export\.js\?v=kml-parcelas-v1[\s\S]*cadastre\.js\?v=mapa-rojo-lote-kml-3d-v3/);
   assert.match(html, /una parcela catastral INSPIRE cerrada por Placemark/);
 });

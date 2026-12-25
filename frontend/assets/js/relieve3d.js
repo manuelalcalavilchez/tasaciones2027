@@ -46,14 +46,156 @@
     return bounds;
   }
 
+
+  var PARCEL_STYLE = {
+    stroke: '#dc2626',
+    fill: '#dc2626',
+    fillAlpha: 0.14,
+    outlineWidth: 5,
+    clampToGround: true,
+    classification: 'BOTH',
+  };
+
+  function isPolygonGeometry(geometry) {
+    return Boolean(geometry && (geometry.type === 'Polygon' || geometry.type === 'MultiPolygon'));
+  }
+
+  function shortParcelLabel(reference) {
+    var match = String(reference || '').match(/A(\d{3})(\d{5})/);
+    if (!match) return String(reference || '').slice(-5);
+    return String(Number(match[2]));
+  }
+
+  function parcelFeature(geometry, properties) {
+    if (!isPolygonGeometry(geometry)) return null;
+    var props = properties || {};
+    var reference = props.referenceCatastral || props.reference || props.parcelReference || '';
+    return {
+      type: 'Feature',
+      geometry: geometry,
+      properties: {
+        reference: props.reference || reference,
+        referenceCatastral: props.referenceCatastral || reference,
+        parcelReference: props.parcelReference || String(reference || '').slice(0, 14),
+        label: props.label || shortParcelLabel(reference),
+        areaM2: props.areaM2 == null ? null : props.areaM2,
+        source: 'Catastro INSPIRE WFS GetParcel',
+      },
+    };
+  }
+
+  // Contrato del evento tasaciones:geometry. En lote manda
+  // memberGeometries/parcelFeatures (las mismas parcelas INSPIRE del KML);
+  // geometry es solo la unión de análisis/encuadre y queda como fallback
+  // compatible para emisores antiguos de parcela individual.
+  function normalizeParcelFeatures(detail) {
+    var input = detail || {};
+    var features = [];
+    if (Array.isArray(input.parcelFeatures) && input.parcelFeatures.length) {
+      input.parcelFeatures.forEach(function (feature) {
+        var normalized = parcelFeature(feature && feature.geometry, feature && feature.properties);
+        if (normalized) features.push(normalized);
+      });
+    }
+    if (!features.length && Array.isArray(input.memberGeometries) && input.memberGeometries.length) {
+      input.memberGeometries.forEach(function (member) {
+        var normalized = parcelFeature(member && member.geometry, member || {});
+        if (normalized) features.push(normalized);
+      });
+    }
+    if (!features.length && input.geometry) {
+      var single = parcelFeature(input.geometry, {
+        reference: input.reference,
+        referenceCatastral: input.reference,
+        areaM2: input.areaM2,
+      });
+      if (single) features.push(single);
+    }
+    return { type: 'FeatureCollection', features: features };
+  }
+
+  function closedRing(ring) {
+    var points = (Array.isArray(ring) ? ring : [])
+      .filter(function (point) {
+        return Array.isArray(point) && point.length >= 2 &&
+          Number.isFinite(Number(point[0])) && Number.isFinite(Number(point[1])) &&
+          Number(point[0]) >= -180 && Number(point[0]) <= 180 &&
+          Number(point[1]) >= -90 && Number(point[1]) <= 90;
+      })
+      .map(function (point) { return [Number(point[0]), Number(point[1])]; });
+    if (points.length < 3) return [];
+    var first = points[0];
+    var last = points[points.length - 1];
+    if (first[0] !== last[0] || first[1] !== last[1]) points.push([first[0], first[1]]);
+    return points.length >= 4 ? points : [];
+  }
+
+  // Un contorno por anillo: exterior y huecos, sin concatenar parcelas.
+  function parcelRings(collection) {
+    var rings = [];
+    ((collection && collection.features) || []).forEach(function (feature, featureIndex) {
+      var geometry = feature && feature.geometry;
+      if (!isPolygonGeometry(geometry)) return;
+      var polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
+      (polygons || []).forEach(function (polygon, polygonIndex) {
+        (polygon || []).forEach(function (ring, ringIndex) {
+          var closed = closedRing(ring);
+          if (!closed.length) return;
+          rings.push({
+            featureIndex: featureIndex,
+            polygonIndex: polygonIndex,
+            ringIndex: ringIndex,
+            hole: ringIndex > 0,
+            reference: feature.properties && (feature.properties.referenceCatastral || feature.properties.reference),
+            label: feature.properties && feature.properties.label,
+            areaM2: feature.properties && feature.properties.areaM2,
+            coordinates: closed,
+            style: PARCEL_STYLE,
+          });
+        });
+      });
+    });
+    return rings;
+  }
+
+  function featureCollectionBounds(collection) {
+    var bounds = null;
+    ((collection && collection.features) || []).forEach(function (feature) {
+      var item = geometryBounds(feature && feature.geometry);
+      if (!item) return;
+      if (!bounds) bounds = { west: item.west, south: item.south, east: item.east, north: item.north };
+      else {
+        bounds.west = Math.min(bounds.west, item.west);
+        bounds.south = Math.min(bounds.south, item.south);
+        bounds.east = Math.max(bounds.east, item.east);
+        bounds.north = Math.max(bounds.north, item.north);
+      }
+    });
+    if (bounds) {
+      bounds.centerLon = (bounds.west + bounds.east) / 2;
+      bounds.centerLat = (bounds.south + bounds.north) / 2;
+    }
+    return bounds;
+  }
+
+  function ringCenter(ring) {
+    var points = ring && ring.coordinates ? ring.coordinates.slice(0, -1) : [];
+    if (!points.length) return null;
+    var lon = 0;
+    var lat = 0;
+    points.forEach(function (point) { lon += point[0]; lat += point[1]; });
+    return [lon / points.length, lat / points.length];
+  }
+
   // Exportación mínima para tests en Node sin convertirlo en módulo.
   if (typeof globalThis !== 'undefined') {
-    globalThis.TasacionesRelieve3D = { flattenCoordinates: flattenCoordinates, geometryBounds: geometryBounds, FALLBACK_MESSAGE: FALLBACK_MESSAGE };
+    globalThis.TasacionesRelieve3D = { flattenCoordinates: flattenCoordinates, geometryBounds: geometryBounds, normalizeParcelFeatures: normalizeParcelFeatures, parcelRings: parcelRings, featureCollectionBounds: featureCollectionBounds, PARCEL_STYLE: PARCEL_STYLE, FALLBACK_MESSAGE: FALLBACK_MESSAGE };
   }
   if (typeof document === 'undefined') return;
 
   var currentGeometry = null;
   var currentReference = null;
+  var currentParcelCollection = { type: 'FeatureCollection', features: [] };
   var viewer = null;
   var viewerGeometryKey = null;
   var cesiumLoading = null;
@@ -89,8 +231,9 @@
   function setMode(mode) {
     var e = els();
     var is3d = mode === '3d';
-    if (e.map2d) e.map2d.hidden = is3d || !currentGeometry;
-    if (e.empty) e.empty.hidden = Boolean(currentGeometry) || is3d;
+    var hasGeometry = Boolean(currentParcelCollection.features.length || currentGeometry);
+    if (e.map2d) e.map2d.hidden = is3d || !hasGeometry;
+    if (e.empty) e.empty.hidden = hasGeometry || is3d;
     if (e.section) e.section.hidden = !is3d;
     if (e.show2d) { e.show2d.classList.toggle('primary', !is3d); e.show2d.setAttribute('aria-pressed', String(!is3d)); }
     if (e.show3d) { e.show3d.classList.toggle('primary', is3d); e.show3d.setAttribute('aria-pressed', String(is3d)); }
@@ -146,32 +289,93 @@
     if (e.container) e.container.innerHTML = '';
   }
 
-  function addParcel(Cesium, targetViewer) {
-    var feature = {
-      type: 'Feature',
-      geometry: currentGeometry,
-      properties: { referenceCatastral: currentReference || '' },
-    };
-    return Cesium.GeoJsonDataSource.load(feature, {
+  function addParcels(Cesium, targetViewer) {
+    var collection = currentParcelCollection;
+    var red = Cesium.Color.fromCssColorString(PARCEL_STYLE.stroke);
+    return Cesium.GeoJsonDataSource.load(collection, {
       clampToGround: true,
-      stroke: Cesium.Color.fromCssColorString('#0f766e'),
-      fill: Cesium.Color.fromCssColorString('#14b8a6').withAlpha(0.22),
-      strokeWidth: 4,
+      stroke: red,
+      fill: red.withAlpha(PARCEL_STYLE.fillAlpha),
+      strokeWidth: PARCEL_STYLE.outlineWidth,
     }).then(function (dataSource) {
-      dataSource.entities.values.forEach(function (entity) {
+      dataSource.name = 'tasaciones-parcelas-inspire';
+      var classification = Cesium.ClassificationType && Cesium.ClassificationType.BOTH;
+
+      // Relleno clasificado sobre terreno y 3D Tiles. El contorno de
+      // polygon.outline clamped se pierde en Cesium/WebGL, así que el
+      // borde visible va como polilíneas ground separadas por anillo.
+      dataSource.entities.values.forEach(function (entity, index) {
+        var feature = collection.features[index];
+        var propRef = entity.properties && entity.properties.referenceCatastral;
+        var reference = (propRef && propRef.getValue ? propRef.getValue() : propRef) ||
+          (feature && feature.properties &&
+            (feature.properties.referenceCatastral || feature.properties.reference));
+        if (reference) entity.name = reference;
         if (entity.polygon) {
-          entity.polygon.material = Cesium.Color.fromCssColorString('#14b8a6').withAlpha(0.22);
-          entity.polygon.outline = true;
-          entity.polygon.outlineColor = Cesium.Color.fromCssColorString('#0f766e');
-          entity.polygon.outlineWidth = 3;
+          entity.polygon.material = red.withAlpha(PARCEL_STYLE.fillAlpha);
+          entity.polygon.outline = false;
           if (Cesium.HeightReference) entity.polygon.heightReference = Cesium.HeightReference.CLAMP_TO_GROUND;
+          if (classification !== undefined) entity.polygon.classificationType = classification;
+          entity.polygon.zIndex = 5;
         }
         if (entity.polyline) {
-          entity.polyline.material = Cesium.Color.fromCssColorString('#0f766e');
-          entity.polyline.width = 4;
+          entity.polyline.material = red;
+          entity.polyline.width = PARCEL_STYLE.outlineWidth;
           entity.polyline.clampToGround = true;
+          if (classification !== undefined) entity.polyline.classificationType = classification;
+          entity.polyline.zIndex = 10;
         }
       });
+
+      parcelRings(collection).forEach(function (ring) {
+        var flat = [];
+        ring.coordinates.forEach(function (point) { flat.push(point[0], point[1]); });
+        var polyline = {
+          positions: Cesium.Cartesian3.fromDegreesArray(flat),
+          width: PARCEL_STYLE.outlineWidth,
+          material: red,
+          clampToGround: true,
+          zIndex: 10,
+        };
+        if (classification !== undefined) polyline.classificationType = classification;
+        dataSource.entities.add({
+          id: 'parcela-contorno-' + ring.featureIndex + '-' + ring.polygonIndex + '-' + ring.ringIndex,
+          name: (ring.reference || 'Parcela catastral') + (ring.hole ? ' · hueco' : ' · contorno'),
+          polyline: polyline,
+        });
+
+        // Etiqueta corta solo en el anillo exterior principal de cada
+        // parcela; con distancia se reduce para no saturar el lote.
+        if (!ring.hole && ring.polygonIndex === 0 && ring.label && Cesium.Cartesian3.fromDegrees) {
+          var center = ringCenter(ring);
+          if (center) {
+            var label = {
+              text: String(ring.label),
+              font: '600 13px sans-serif',
+              fillColor: Cesium.Color.WHITE,
+              showBackground: true,
+              backgroundColor: red.withAlpha(0.88),
+              backgroundPadding: Cesium.Cartesian2 ? new Cesium.Cartesian2(5, 3) : undefined,
+              pixelOffset: Cesium.Cartesian2 ? new Cesium.Cartesian2(0, -8) : undefined,
+              scaleByDistance: Cesium.NearFarScalar ? new Cesium.NearFarScalar(600, 1, 9000, 0.55) : undefined,
+            };
+            if (Cesium.HeightReference) label.heightReference = Cesium.HeightReference.CLAMP_TO_GROUND;
+            dataSource.entities.add({
+              id: 'parcela-etiqueta-' + ring.featureIndex,
+              name: (ring.reference || 'Parcela catastral') + ' · etiqueta',
+              position: Cesium.Cartesian3.fromDegrees(center[0], center[1]),
+              label: label,
+            });
+          }
+        }
+      });
+
+      // Sin duplicados si se recarga sobre el mismo viewer en el futuro.
+      if (targetViewer.dataSources.getByName) {
+        targetViewer.dataSources.getByName(dataSource.name).forEach(function (oldSource) {
+          targetViewer.dataSources.remove(oldSource, true);
+        });
+      }
       return targetViewer.dataSources.add(dataSource);
     });
   }
@@ -234,13 +438,14 @@
 
   async function start3d() {
     var e = els();
-    if (!currentGeometry || !geometryBounds(currentGeometry)) {
+    var parcelBounds = featureCollectionBounds(currentParcelCollection) || geometryBounds(currentGeometry);
+    if (!parcelBounds || !currentParcelCollection.features.length) {
       showNotice('Esta parcela no tiene geometría disponible, así que no se puede situar el relieve 3D. El mapa 2D sigue disponible cuando haya cartografía.');
       setStatus('Sin geometría de parcela para el visor 3D.');
       setMode('2d');
       return;
     }
-    var geometryKey = JSON.stringify(currentGeometry);
+    var geometryKey = JSON.stringify(currentParcelCollection);
     setMode('3d');
     showNotice('');
     if (viewer && viewerGeometryKey === geometryKey) {
@@ -262,7 +467,7 @@
       var Cesium = await loadCesium(config.baseUrl);
       Cesium.Ion.defaultAccessToken = config.token;
       destroyViewer();
-      var bounds = geometryBounds(currentGeometry);
+      var bounds = parcelBounds;
       var modeLabel = '';
       try {
         viewer = createViewer(Cesium, {
@@ -282,13 +487,13 @@
         modeLabel = 'Cesium World Terrain vía Cesium ion';
         showNotice('Google Photorealistic 3D Tiles no está disponible para este token o cuenta; se muestra Cesium World Terrain. Revisa en Cesium ion que el activo Google esté añadido y seleccionado en el token.');
       }
-      await addParcel(Cesium, viewer);
+      await addParcels(Cesium, viewer);
       flyToParcel(Cesium, viewer, bounds);
       viewerGeometryKey = geometryKey;
       if (e.attribution) {
-        e.attribution.textContent = modeLabel + ' · Contorno de parcela: Catastro INSPIRE · En 2D: ortofoto PNOA y relieve MDT/LiDAR © IGN/CNIG (CC BY 4.0). Atribuciones de Cesium/Google visibles en el visor.';
+        e.attribution.textContent = modeLabel + ' · Contornos rojos: ' + currentParcelCollection.features.length + ' parcela(s) Catastro INSPIRE (las mismas del KML) · En 2D: ortofoto PNOA y relieve MDT/LiDAR © IGN/CNIG (CC BY 4.0). Atribuciones de Cesium/Google visibles en el visor.';
       }
-      setStatus('Relieve 3D activo (' + modeLabel + '). Arrastra para girar, rueda o pellizca para acercar; «Mapa 2D» vuelve a la ortofoto.');
+      setStatus('Relieve 3D activo (' + modeLabel + '): ' + currentParcelCollection.features.length + ' parcela(s) en rojo. Arrastra para girar, rueda o pellizca para acercar; «Mapa 2D» vuelve a la ortofoto.');
     } catch (error) {
       destroyViewer();
       fallback(FALLBACK_MESSAGE + ' ' + (error && error.message ? error.message : ''));
@@ -314,10 +519,12 @@
     document.addEventListener('tasaciones:geometry', function (event) {
       currentGeometry = event.detail?.geometry || null;
       currentReference = event.detail?.reference || null;
-      if (viewer && viewerGeometryKey !== JSON.stringify(currentGeometry)) destroyViewer();
+      currentParcelCollection = normalizeParcelFeatures(event.detail || {});
+      if (viewer && viewerGeometryKey !== JSON.stringify(currentParcelCollection)) destroyViewer();
       setMode('2d');
-      showNotice(currentGeometry ? '' : 'Esta parcela no tiene geometría disponible para situar el mapa ni el relieve 3D.');
-      setStatus(currentGeometry ? 'Mapa 2D activo. Pulsa «Relieve 3D» para cargar CesiumJS bajo demanda.' : 'Sin geometría de parcela disponible.');
+      var hasParcels = currentParcelCollection.features.length > 0;
+      showNotice(hasParcels ? '' : 'Esta parcela no tiene geometría disponible para situar el mapa ni el relieve 3D.');
+      setStatus(hasParcels ? 'Mapa 2D activo. Pulsa «Relieve 3D» para ver ' + currentParcelCollection.features.length + ' parcela(s) en rojo sobre el relieve.' : 'Sin geometría de parcela disponible.');
     });
   });
 })();

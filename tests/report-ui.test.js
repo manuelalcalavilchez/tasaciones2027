@@ -83,12 +83,12 @@ test('mapa 2D: parcelas cerradas en rojo con halo, leyenda y lote por parcelas i
   assert.match(styles, /\.parcel-map-legend/);
   assert.match(styles, /\.parcel-map-label/);
   assert.match(html, /kml-export\.js\?v=kml-parcelas-v1/);
-  assert.match(html, /cadastre\.js\?v=mapa-rojo-lote-kml-v2/);
+  assert.match(html, /cadastre\.js\?v=mapa-rojo-lote-kml-3d-v3/);
 });
 
 test('pantalla completa 3D ocupa todo el alto y redimensiona Cesium', async () => {
   const relieveJs = await readFile(new URL('../frontend/assets/js/relieve3d.js', import.meta.url), 'utf8');
   assert.match(styles, /#cesium-container:fullscreen \{ width:100%; height:100%; min-height:0;/);
   assert.match(relieveJs, /fullscreenchange[\s\S]*viewer\.resize\(\)/);
-  assert.match(html, /relieve3d\.js\?v=fullscreen-3d-v2/);
+  assert.match(html, /relieve3d\.js\?v=parcelas-rojas-3d-v3/);
 });
