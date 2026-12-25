@@ -376,11 +376,11 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<section class="affection-maps"><h3>Cartografía de afecciones detectadas</h3><p class="muted">Las zonas coloreadas representan la intersección con el recinto analizado. Cada figura conserva la categoría y el elemento de origen.</p>${aggregate}<div class="affection-map-grid">${byCategory}</div></section>`;
   }
 
-  function renderTerritorial(territorial) {
+  function coverageHtml(reference) { try { const cov = window.TasacionesCoverage; if (!cov || !reference) return ''; const report = cov.buildCoverageReport(reference, {}); return report && report.ok ? cov.renderCoverageHtml(report) : ''; } catch (error) { return ''; } } function renderTerritorial(territorial, reference = currentReference) {
     const host=document.querySelector('#territorial-summary');
     const status=document.querySelector('#territorial-status');
     const button=document.querySelector('#analyse-territory');
-    if(!territorial){host.hidden=true;status.textContent='Todavía no se ha calculado el contexto territorial.';button.disabled=!currentGeometry;return;}
+    if(!territorial){host.hidden=true;status.textContent='Todavía no se ha calculado el contexto territorial.'; host.innerHTML = coverageHtml(reference); host.hidden = !host.innerHTML;button.disabled=!currentGeometry;return;}
     const terrain=territorial.terrain||{};
     const protectedAreas=territorial.protectedAreas||{};
     const elevations=terrain.elevationM||{};
@@ -395,7 +395,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const affectionMaps = renderAffectionMaps(currentGeometry, protectedRows);
     host.innerHTML=`<div class="territorial-stats">${terrainCards.map(([label,value])=>`<article><span>${esc(label)}</span><strong>${esc(value)}</strong></article>`).join('')}</div><div class="territorial-protection"><h3>Afecciones ambientales, hidráulicas y pecuarias</h3><p class="muted">${esc(protectionMessage)}</p>${affectionMaps}${protectedRows.length?`<div class="table-scroll"><table class="data-table"><thead><tr><th>Tipo de afección</th><th>Elemento / espacio</th><th>Superficie de solape</th><th>% del recinto</th><th>Ámbito / año</th></tr></thead><tbody>${protectedRows.map(x=>`<tr><td>${esc(x.category)}</td><td><strong>${esc(x.name||'—')}</strong><br><small>${esc(x.reference||'')}</small></td><td>${x.intersectionMeasure==='linear'?'Cruce lineal':x.intersectionAreaM2==null?'No calculable · repetir análisis':`${number(x.intersectionAreaM2)} m² (${number(x.intersectionAreaM2/10000)} ha)`}</td><td>${x.intersectionPercent==null?'—':`${number(x.intersectionPercent)} %`}</td><td>${esc([x.scope,x.designationYear].filter(Boolean).join(' · ')||'—')}</td></tr>`).join('')}</tbody></table></div><p class="muted">Las superficies se calculan sobre la geometría vectorial de intersección. Los porcentajes por elemento pueden solaparse entre sí y no deben sumarse como superficie única.</p>`:''}<div class="territorial-sources">${(protectedAreas.layers||[]).map(x=>renderSourceLine({...x.source,status:x.status,warning:x.warning||`${x.candidateCount} entidades candidatas`},true)).join('')}${renderSourceLine({...terrain.source,status:terrain.status,warning:[terrain.warning,terrain.source?.metadataWarning].filter(Boolean).join(' · ')},true)}</div></div>`;
     host.hidden=false;
-    status.textContent=territorial.queriedAt?`Consulta realizada: ${new Date(territorial.queriedAt).toLocaleString('es-ES')}`:'Contexto territorial guardado.';
+    host.innerHTML += coverageHtml(reference); status.textContent=territorial.queriedAt?`Consulta realizada: ${new Date(territorial.queriedAt).toLocaleString('es-ES')}`:'Contexto territorial guardado.';
     button.disabled=!currentGeometry;
   }
 
@@ -903,13 +903,13 @@ document.addEventListener('DOMContentLoaded', () => {
     lotSourceHost.innerHTML = (lot.data?.sources || lot.sources || []).map(source => renderSourceLine(source)).join('') || '<p class="muted">No se han podido recuperar fuentes registradas para los análisis de origen.</p>';
     document.querySelector('#lot-territorial-status').textContent = lot.territorial?.queriedAt ? `Análisis territorial guardado: ${new Date(lot.territorial.queriedAt).toLocaleString('es-ES')}` : 'El lote está listo para analizarse como una única unidad.';
     if (lot.territorial) {
-      renderTerritorial(lot.territorial);
+      renderTerritorial(lot.territorial, (lot.data?.sourceReferences || [])[0] || currentReference);
       const sourceSummary = document.querySelector('#territorial-summary');
       const lotSummary = document.querySelector('#lot-territorial-summary');
       lotSummary.innerHTML = sourceSummary.innerHTML;
       lotSummary.hidden = false;
     } else {
-      document.querySelector('#lot-territorial-summary').hidden = true;
+      const lotCoverageHost = document.querySelector('#lot-territorial-summary'); lotCoverageHost.innerHTML = coverageHtml((lot.data?.sourceReferences || [])[0] || currentReference); lotCoverageHost.hidden = !lotCoverageHost.innerHTML; }
     }
     result.hidden = false;
     document.querySelector('#result-reference').textContent = lot.name;
