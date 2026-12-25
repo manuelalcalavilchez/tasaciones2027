@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Fincas rústicas | Análisis territorial</title>
+  <link rel="stylesheet" href="/assets/css/main.css?v=agrarian-report-centre-v3">
+  <link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/">ANÁLISIS TERRITORIAL</a>
+      <a class="item" href="/app/dashboard.html">Resumen</a>
+      <a class="item active" href="/app/analisis-catastral.html">Fincas rústicas</a>
+      <a class="item" href="/app/expedientes.html">Expedientes</a>
+      <a class="item" href="/app/parcelas.html">Parcelas</a>
+      <a class="item" href="/app/valoraciones.html">Tasaciones agrarias</a>
+      <a class="item" href="/app/informes.html">Informes</a>
+      <a class="item" href="/pages/fuentes-datos.html">Fuentes y metodología ↗</a>
+      <a class="item" href="/">Web pública ↗</a>
+    </aside>
+    <main class="app-main">
+      <div class="app-top">
+        <div>
+          <p class="eyebrow">IDENTIFICACIÓN · DATOS OFICIALES · CARTOGRAFÍA</p>
+          <h1>Análisis de finca rústica</h1>
+          <p class="muted">Introduce una referencia para recuperar los datos no protegidos, la geometría parcelaria y preparar un informe técnico agrario.</p>
+        </div>
+        <div class="app-user">
+          <span class="muted" data-user-email></span>
+          <button class="button" type="button" data-logout-button>Cerrar sesión</button>
+        </div>
+      </div>
+
+      <section class="panel cadastral-search">
+        <form id="cadastral-form">
+          <div class="form-grid tasacion-inputs">
+            <input type="hidden" id="tasacion-tipo" name="tipo_tasacion" value="rural">
+            <label for="tasacion-finalidad">Finalidad<select id="tasacion-finalidad" name="finalidad"><option value="hipotecaria">Garantía hipotecaria</option><option value="eco805">Otra finalidad incluida en Orden ECO/805/2003</option><option value="otra">Otra finalidad fuera de Orden ECO/805/2003</option></select></label>
+            <label for="tasacion-estado-construccion">Estado de la edificación<select id="tasacion-estado-construccion" name="estadoConstruccion"><option value="desconocido">No determinado</option><option value="terminado">Edificio terminado</option><option value="en_construccion">En construcción / proyecto</option><option value="sin_edificacion">Suelo sin edificación</option></select></label>
+            <label for="tasacion-cee">Estado documental CEE<select id="tasacion-cee" name="estadoCee"><option value="no_aportado">No aportado</option><option value="registrado">Declaro CEE registrado (pendiente de revisión)</option><option value="solicitud">Declaro CEE + solicitud (obra/proyecto)</option><option value="no_aplica">No aplicable</option></select></label>
+            <label for="tasacion-cee-fecha">Fecha de registro del CEE<input id="tasacion-cee-fecha" type="date"></label>
+            <label for="tasacion-cee-calificacion-energia">Calificación de consumo energético<select id="tasacion-cee-calificacion-energia"><option value="">Sin indicar</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option></select></label>
+            <label for="tasacion-cee-calificacion-emisiones">Calificación de emisiones de CO₂<select id="tasacion-cee-calificacion-emisiones"><option value="">Sin indicar</option><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option></select></label>
+          </div>
+          <label for="cadastral-reference">Referencia catastral</label>
+          <div class="cadastral-search-row">
+            <input id="cadastral-reference" name="referenceCatastral" type="text" inputmode="text" maxlength="20" minlength="14" placeholder="Ej. 2749704YJ0624N0001DI" autocomplete="off" required>
+            <button class="button primary" type="submit" id="analyse-button">Analizar parcela</button>
+          </div>
+          <p class="muted">Admite referencias de parcela de 14 caracteres e inmuebles de 18 o 20 caracteres. La consulta utiliza servicios oficiales de acceso a datos no protegidos. El CEE se exige cuando corresponde por tipo de bien, estado y finalidad; la declaración del estado documental no sustituye la comprobación del certificado original.</p>
+          <p id="analysis-status" class="analysis-status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="panel batch-import-panel">
+        <form id="batch-form">
+          <h2>Importación por lotes</h2>
+          <p class="muted">Pega hasta 20 referencias catastrales, separadas por líneas, espacios, comas o punto y coma. Cada consulta queda guardada como análisis individual; además puedes crear automáticamente un lote conjunto con todas las referencias procesadas correctamente.</p>
+          <label for="batch-file">Cargar archivo CSV o TXT</label><input id="batch-file" type="file" accept=".csv,.txt,text/csv,text/plain"><label for="batch-references">Referencias catastrales</label>
+          <textarea id="batch-references" rows="4" maxlength="1000" placeholder="2749704YJ0624N0001DI&#10;Otra referencia catastral…"></textarea>
+          <div class="form-grid">
+            <label for="batch-mode">Cómo guardar el resultado<select id="batch-mode"><option value="individual">Solo análisis individuales</option><option value="cadastral">Análisis individuales + un lote catastral unificado</option><option value="sigpac">Análisis individuales + un lote SIGPAC unificado</option></select></label>
+            <label id="batch-lot-name-wrap" for="batch-lot-name" hidden>Nombre del lote conjunto<input id="batch-lot-name" type="text" maxlength="120" placeholder="Ej. Finca completa - Polígono 12"></label>
+          </div>
+          <div class="form-actions"><button class="button primary" id="batch-button" type="submit">Procesar referencias</button><span id="batch-status" class="muted" role="status" aria-live="polite"></span></div>
+          <div id="batch-results" class="table-scroll" hidden></div>
+        </form>
+      </section>
+
+      <section id="analysis-result" class="analysis-result" hidden>
+        <div class="result-heading">
+          <div><p class="eyebrow">RESULTADO DE CONSULTA</p><h2 id="result-reference">—</h2><p id="result-location" class="muted"></p><p id="tasacion-assumptions-summary" class="muted"></p></div>
+          <div class="result-actions"><button class="button primary" type="button" id="generate-analysis-report">Generar informe PDF</button></div>
+        </div>
+        <div id="pre-tasar-blocked-notice" class="pre-tasar-blocked-notice" role="alert" hidden></div>
+        <div class="form-actions"><button class="button" type="button" id="save-tasacion-assumptions">Guardar datos de tasación y volver a validar</button><span id="pre-tasar-status" class="analysis-status" role="status" aria-live="polite"></span></div>
+        <div class="stat-grid cadastral-stats">
+          <div class="stat">Superficie de parcela<strong id="result-area">—</strong><span>m² · <span id="result-area-source">Fuente: INSPIRE / Catastro</span></span></div>
+          <div class="stat">Bienes asociados<strong id="result-units">—</strong><span>Unidades catastrales</span></div>
+          <div class="stat">Construcciones<strong id="result-buildings">—</strong><span>Unidades constructivas</span></div>
+          <div class="stat">Subparcelas<strong id="result-subparcels">—</strong><span>Cultivos y aprovechamientos</span></div>
+        </div>
+        <section class="panel territorial-panel" id="territorial-panel">
+          <div class="list-heading"><div><p class="eyebrow">RELIEVE · MEDIO NATURAL · AFECCIONES</p><h2>Contexto territorial avanzado</h2><p class="muted">Calcula elevación, pendiente y orientación con el MDT del IGN; cruza afecciones vectoriales y representa sus zonas de solape sobre la ortofoto PNOA.</p></div><button class="button primary" type="button" id="analyse-territory">Analizar relieve y afecciones</button></div>
+          <p id="territorial-status" class="analysis-status" role="status" aria-live="polite"></p>
+          <div id="territorial-summary" hidden></div>
+          <div class="list-heading" style="margin-top:1.5rem"><div><p class="eyebrow">AGRICULTURA · RECINTOS · APROVECHAMIENTOS</p><h3>Información SIGPAC</h3><p class="muted">Cruce espacial con recintos y cultivos declarados publicados por el FEGA.</p></div><button class="button" type="button" id="analyse-sigpac">Consultar SIGPAC</button></div>
+          <p id="sigpac-status" class="analysis-status" role="status" aria-live="polite"></p>
+          <div id="sigpac-summary" hidden></div>
+        </section>
+        <section id="map-panel" class="panel map-panel" hidden>
+          <div class="map-heading">
+            <div><p class="eyebrow">CARTOGRAFÍA MULTICAPA</p><h2>Contexto territorial</h2><p class="muted">Ortofotografía, Catastro, SIGPAC, relieve, recursos hídricos, espacios protegidos, vías pecuarias, incendios y erosión como contexto territorial.</p></div>
+            <div class="map-actions">
+              <label for="pnoa-historical">Vuelo histórico</label>
+              <select id="pnoa-historical">
+                <option value="">PNOA actual</option>
+                <option value="PNOA2024">PNOA 2024</option><option value="PNOA2023">PNOA 2023</option><option value="PNOA2022">PNOA 2022</option><option value="PNOA2021">PNOA 2021</option><option value="PNOA2020">PNOA 2020</option><option value="PNOA2019">PNOA 2019</option><option value="PNOA2018">PNOA 2018</option><option value="PNOA2017">PNOA 2017</option><option value="PNOA2016">PNOA 2016</option><option value="PNOA2015">PNOA 2015</option><option value="PNOA2014">PNOA 2014</option><option value="PNOA2013">PNOA 2013</option><option value="PNOA2012">PNOA 2012</option><option value="PNOA2011">PNOA 2011</option><option value="PNOA2010">PNOA 2010</option><option value="PNOA2009">PNOA 2009</option><option value="PNOA2008">PNOA 2008</option><option value="PNOA2007">PNOA 2007</option><option value="PNOA2006">PNOA 2006</option><option value="PNOA2005">PNOA 2005</option><option value="PNOA2004">PNOA 2004</option>
+                <option value="SIGPAC">SIGPAC histórico</option><option value="OLISTAT">Vuelo OLISTAT 1997–1998</option><option value="Nacional_1981-1986">Vuelo Nacional 1981–1986</option><option value="Interministerial_1973-1986">Vuelo Interministerial 1973–1986</option><option value="AMS_1956-1957">Vuelo americano 1956–1957</option>
+              </select>
+              <div class="map-export"><button class="button small-button" type="button" id="export-geojson">GeoJSON</button><button class="button small-button" type="button" id="export-kml">KML</button></div>
+              <small class="muted">El KML puede incluir geometría catastral original; su redistribución está sujeta a las condiciones de la DGC.</small>
+            </div>
+          </div>
+          <div id="parcel-map" role="application" aria-label="Mapa interactivo de la parcela catastral"></div>
+          <p id="map-coordinates" class="map-attribution">Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. El WMS PNOA puede mostrar Copernicus Sentinel-2 a escalas pequeñas; la fecha/año por tesela no se expone en esta vista. <a href="/pages/fuentes-datos.html#cartografia">Procedencia, licencias y vigencia ↗</a></p>
+        </section>
+        <div class="analysis-columns">
+          <section class="panel"><h2>Identificación y finca</h2><p class="muted">Los datos descriptivos proceden de la consulta oficial no protegida de Catastro.</p><dl id="property-details" class="detail-list"></dl></section>
+          <section class="panel"><div class="list-heading"><div><h2>Fuentes consultadas</h2><p class="muted">Origen y estado de los servicios utilizados en esta consulta.</p></div><a href="/pages/fuentes-datos.html">Ver metodología completa ↗</a></div><div id="source-list" class="source-list"></div></section>
+        </div>
+        <section class="panel"><h2>Unidades constructivas</h2><div class="table-scroll"><table class="data-table"><thead><tr><th>Uso</th><th>Tipología</th><th>Superficie</th></tr></thead><tbody id="construction-rows"></tbody></table></div></section>
+        <section class="panel"><h2>Subparcelas y cultivos</h2><div class="table-scroll"><table class="data-table"><thead><tr><th>Código</th><th>Clase / cultivo</th><th>Intensidad</th><th>Superficie</th></tr></thead><tbody id="subparcel-rows"></tbody></table></div></section>
+        <p id="analysis-warnings" class="notice" hidden></p>
+      </section>
+
+      <section class="panel previous-analyses">
+        <h2>Análisis recientes</h2>
+        <p class="muted">Historial de consultas realizadas desde tu cuenta.</p>
+        <div class="table-scroll"><table class="data-table"><thead><tr><th>Seleccionar</th><th>Referencia / análisis</th><th>Municipio</th><th>Superficie</th><th>Fecha y hora</th><th></th></tr></thead><tbody id="recent-analyses"><tr><td colspan="6">Cargando…</td></tr></tbody></table></div>
+      </section>
+
+      <section class="panel lot-builder">
+        <p class="eyebrow">AGRUPACIÓN DE FINCAS Y RECINTOS</p>
+        <h2>Crear un lote conjunto</h2>
+        <p class="muted">Selecciona dos o más análisis del historial. Puedes agrupar parcelas catastrales o reunir los recintos SIGPAC detectados en esas parcelas. Los análisis repetidos se conservan como ejecuciones independientes; las geometrías coincidentes se disuelven para no duplicar superficie.</p>
+        <div class="form-grid">
+          <label for="lot-name">Nombre del lote<input id="lot-name" type="text" maxlength="120" placeholder="Ej. Finca Los Olivos" required></label>
+          <label for="lot-type">Unidad que se agrupa<select id="lot-type"><option value="cadastral">Parcelas catastrales</option><option value="sigpac">Recintos SIGPAC</option></select></label>
+        </div>
+        <p id="lot-selection-count" class="muted">0 análisis seleccionados</p>
+        <div class="form-actions"><button class="button primary" type="button" id="create-lot-button" disabled>Crear lote y unir geometrías</button><span id="lot-status" class="analysis-status" role="status" aria-live="polite"></span></div>
+      </section>
+
+      <section class="panel saved-lots">
+        <h2>Lotes creados</h2>
+        <p class="muted">Cada lote conserva sus elementos de origen y su geometría conjunta.</p>
+        <div class="table-scroll"><table class="data-table"><thead><tr><th>Nombre</th><th>Tipo</th><th>Elementos</th><th>Superficie conjunta</th><th>Fecha</th><th></th></tr></thead><tbody id="saved-lots"><tr><td colspan="6">Cargando…</td></tr></tbody></table></div>
+      </section>
+
+      <section class="panel" id="lot-result" hidden>
+        <div class="list-heading lot-result-heading"><div><p class="eyebrow">UNIDAD AGRUPADA</p><h2 id="lot-result-name"></h2><p id="lot-result-description" class="muted"></p></div><div class="result-actions"><button class="button" type="button" id="analyse-lot-territory">Analizar lote completo</button><button class="button primary" type="button" id="generate-lot-report">Generar informe PDF del lote</button></div></div>
+        <div class="stat-grid"><div class="stat">Superficie geométrica unificada<strong id="lot-result-area">—</strong><span>m² · sin solapamientos duplicados</span></div><div class="stat">Elementos de origen<strong id="lot-result-members">—</strong><span>Parcelas o análisis seleccionados</span></div><div class="stat">Geometría<strong id="lot-result-geometry">—</strong><span>Polígono o multipolígono</span></div></div>
+        <div id="lot-members-summary"></div>
+        <p id="lot-territorial-status" class="analysis-status" role="status" aria-live="polite"></p>
+        <div id="lot-territorial-summary" hidden></div>
+        <section id="lot-sources-panel" class="panel source-list-panel">
+          <h3>Fuentes, licencias y trazabilidad</h3>
+          <div id="lot-source-list" class="source-list"><p class="muted">Las fuentes se recuperarán de los análisis que componen el lote.</p></div>
+        </section>
+      </section>
+    </main>
+  </div>
+  <script src="/assets/vendor/leaflet/leaflet.js"></script>
+  <script src="/assets/js/app.js"></script>
+  <script src="/assets/js/cadastre.js?v=agrarian-report-centre-v3"></script>
+</body>
+</html>

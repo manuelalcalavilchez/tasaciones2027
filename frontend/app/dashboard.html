@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Panel | Análisis territorial</title>
+  <link rel="stylesheet" href="/assets/css/main.css?v=agrarian-report-centre-v3">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/">ANÁLISIS TERRITORIAL</a>
+      <a class="item active" href="/app/dashboard.html">Resumen</a>
+      <a class="item" href="/app/analisis-catastral.html">Fincas rústicas</a>
+      <a class="item" href="/app/expedientes.html">Expedientes</a>
+      <a class="item" href="/app/parcelas.html">Parcelas</a>
+      <a class="item" href="/app/valoraciones.html">Tasaciones agrarias</a>
+      <a class="item" href="/app/informes.html">Informes</a>
+      <a class="item" href="/pages/fuentes-datos.html">Fuentes y metodología ↗</a>
+      <a class="item" href="/">Web pública ↗</a>
+    </aside>
+    <main class="app-main" data-dashboard-summary>
+      <div class="app-top">
+        <div>
+          <p class="eyebrow">ESPACIO DE TRABAJO</p>
+          <h1>Resumen</h1>
+          <p class="muted">Vista general de la actividad de la plataforma.</p>
+        </div>
+        <div class="app-user">
+          <span class="muted" data-user-email></span>
+          <button class="button" type="button" data-logout-button>Cerrar sesión</button>
+          <span class="muted" data-api-status>Comprobando API…</span>
+        </div>
+      </div>
+      <div class="stat-grid">
+        <div class="stat">Expedientes<strong data-stat="expedientes">—</strong><span>Casos registrados</span></div>
+        <div class="stat">Parcelas<strong data-stat="parcelas">—</strong><span>Unidades territoriales</span></div>
+        <div class="stat">Tasaciones agrarias<strong data-stat="valoraciones">—</strong><span>Análisis económicos</span></div>
+      </div>
+      <section class="panel dashboard-feature">
+        <div><p class="eyebrow">PRIMER FLUJO OPERATIVO</p><h2>Empieza por una referencia catastral</h2><p class="muted">Obtén la descripción catastral no protegida, la geometría parcelaria y consulta el contexto territorial y agrícola con sus fuentes identificadas.</p></div>
+        <a class="button primary" href="/app/analisis-catastral.html">Nuevo análisis agrario</a>
+      </section>
+      <section class="panel" data-admin-users hidden>
+        <h2>Administración de usuarios</h2>
+        <p class="muted">Crea cuentas de acceso para el equipo. Las contraseñas deben tener al menos 14 caracteres.</p>
+        <form class="password-form" data-admin-user-form>
+          <label for="new-user-email">Correo electrónico</label>
+          <input id="new-user-email" name="email" type="email" autocomplete="off" maxlength="254" required>
+          <label for="new-user-password">Contraseña inicial</label>
+          <input id="new-user-password" name="password" type="password" minlength="14" autocomplete="new-password" required>
+          <label for="new-user-role">Rol</label>
+          <select id="new-user-role" name="role" required>
+            <option value="tasador">Tasador</option>
+            <option value="consulta">Solo consulta</option>
+            <option value="admin">Administrador</option>
+          </select>
+          <button class="button primary" type="submit">Crear usuario</button>
+          <p class="muted" data-admin-user-message role="status" aria-live="polite"></p>
+        </form>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead><tr><th>Correo</th><th>Rol</th><th>Estado</th><th>Alta</th></tr></thead>
+            <tbody data-admin-users-list><tr><td colspan="4">Cargando usuarios…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Cambiar contraseña</h2>
+        <p class="muted">Utiliza tu contraseña actual y elige una nueva de al menos 14 caracteres. Al guardarla, se cerrarán todas las sesiones y tendrás que volver a entrar.</p>
+        <form class="password-form" data-change-password-form>
+          <label for="current-password">Contraseña actual</label>
+          <input id="current-password" name="current_password" type="password" autocomplete="current-password" required>
+          <label for="new-password">Nueva contraseña</label>
+          <input id="new-password" name="new_password" type="password" autocomplete="new-password" minlength="14" required>
+          <label for="confirm-password">Repite la nueva contraseña</label>
+          <input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="14" required>
+          <button class="button primary" type="submit">Actualizar contraseña</button>
+          <p class="muted" data-password-message role="status" aria-live="polite"></p>
+        </form>
+      </section>
+    </main>
+  </div>
+  <script src="/assets/js/app.js"></script>
+</body>
+</html>

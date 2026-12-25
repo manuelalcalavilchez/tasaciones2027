@@ -1,0 +1,1141 @@
+import express from 'express';
+import session from 'express-session';
+import connectPgSimple from 'connect-pg-simple';
+import bcrypt from 'bcryptjs';
+import pg from 'pg';
+import fs from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { fetchCadastralData, normaliseReference } from './cadastre.js';
+import { buildCadastralPdf, buildLotPdf } from './report.js';
+import { buildValuationPdf } from './valuation-engine/report.js';
+import { safeDownloadName } from './download-name.js';
+import { calculateValuation } from './valuation-engine/calculation.js';
+import { normalizeCropBudgets } from './valuation-engine/agrarian-income.js';
+import { analyzeTerritorialContext } from './territorial.js';
+import { fetchSigpacAnalysis } from './sigpac.js';
+import { mergePolygonGeometries } from './lots.js';
+import { collectLotSourceRecords, publicAnalysisData } from './source-metadata.js';
+import { normalizeTasacionInputs, validatePreTasacion } from './pre-tasar.js';
+import { OFFICIAL_SOURCE_RESOURCES, persistSigpacExtractDocument, persistOfficialSigpacMunicipalityOriginal, restoreMissingDerivedSourceDocument, resolveSourceDocumentPath } from './source-documents.js';
+
+const { Pool } = pg;
+const app = express();
+const PORT = Number(process.env.PORT || 3001);
+const SOURCE_DOCUMENTS_DIR = process.env.SOURCE_DOCUMENTS_DIR || '/app/data/source-documents';
+const MIGRATION_ADVISORY_LOCK = 2026120601;
+
+function readSecret(fileEnv, fallbackEnv) {
+  const file = process.env[fileEnv];
+  if (file && fs.existsSync(file)) return fs.readFileSync(file, 'utf8').trim();
+  return process.env[fallbackEnv] || '';
+}
+
+const dbPassword = readSecret('DATABASE_PASSWORD_FILE', 'DATABASE_PASSWORD');
+if (!dbPassword) throw new Error('Falta la contraseña de PostgreSQL');
+
+const pool = new Pool({
+  host: process.env.DATABASE_HOST || 'bbdd-db',
+  port: Number(process.env.DATABASE_PORT || 5432),
+  database: process.env.DATABASE_NAME || 'tasaciones2027',
+  user: process.env.DATABASE_USER || 'tasaciones_app',
+  password: dbPassword,
+  max: 10,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000,
+});
+
+app.set('trust proxy', 1);
+// Authenticated API responses must never be cached: a 304 has no JSON body
+// and fetch() treats it as !response.ok, which hides admin controls.
+app.set('etag', false);
+app.use(express.json({ limit: '2mb' }));
+app.use('/api', (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  next();
+});
+
+const PgSession = connectPgSimple(session);
+app.use(session({
+  store: new PgSession({
+    pool,
+    tableName: 'user_sessions',
+    createTableIfMissing: true,
+    pruneSessionInterval: 15 * 60,
+  }),
+  name: 'tasaciones.sid',
+  secret: readSecret('SESSION_SECRET_FILE', 'SESSION_SECRET'),
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    secure: 'auto',
+    sameSite: 'strict',
+    maxAge: 12 * 60 * 60 * 1000,
+  },
+}));
+
+async function audit(req, action, entityType, entityId = null, details = {}) {
+  await pool.query(
+    'INSERT INTO app_audit_events (user_id, action, entity_type, entity_id, details) VALUES ($1, $2, $3, $4, $5::jsonb)',
+    [req.session?.user?.id ?? null, action, entityType, entityId, JSON.stringify(details)],
+  );
+}
+
+async function migrate() {
+  await fs.promises.mkdir(SOURCE_DOCUMENTS_DIR, { recursive: true });
+  await fs.promises.access(SOURCE_DOCUMENTS_DIR, fs.constants.W_OK);
+
+  // A start-first Swarm deployment can briefly run two API tasks. Serialize the
+  // idempotent DDL/seed phase so concurrent instances cannot deadlock in pg_type.
+  const migrationClient = await pool.connect();
+  let lockAcquired = false;
+  try {
+    await migrationClient.query('SELECT pg_advisory_lock($1::bigint)', [MIGRATION_ADVISORY_LOCK]);
+    lockAcquired = true;
+
+    const schema = fs.readFileSync('/app/schema.sql', 'utf8');
+    await migrationClient.query(schema);
+
+    const adminPassword = readSecret('INITIAL_ADMIN_PASSWORD_FILE', 'INITIAL_ADMIN_PASSWORD');
+    const adminUsername = process.env.INITIAL_ADMIN_USER || 'admin';
+    const existingUser = await migrationClient.query('SELECT id FROM app_users WHERE username = $1', [adminUsername]);
+    if (existingUser.rowCount === 0) {
+      if (!adminPassword || adminPassword.length < 14) {
+        throw new Error('Para crear el primer administrador, INITIAL_ADMIN_PASSWORD debe tener al menos 14 caracteres');
+      }
+      const hash = await bcrypt.hash(adminPassword, 12);
+      await migrationClient.query(
+        'INSERT INTO app_users (username, password_hash, role) VALUES ($1, $2, $3)',
+        [adminUsername, hash, 'admin'],
+      );
+      console.log('Administrador inicial creado.');
+    } else {
+      console.log('Administrador existente verificado; no se modifica ninguna cuenta.');
+    }
+
+    const config = {
+      appName: 'Análisis territorial',
+      subTitle: 'ANÁLISIS TERRITORIAL Y VALORACIÓN',
+      defaultMunicipality: 'Almería',
+      defaultTaxRate: 21,
+      texts: [],
+    };
+    await migrationClient.query(
+      'INSERT INTO app_config (id, data) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING',
+      [JSON.stringify(config)],
+    );
+
+    const count = await migrationClient.query('SELECT COUNT(*)::int AS count FROM appraisals');
+    if (count.rows[0].count === 0 && fs.existsSync('/app/seed-appraisals.json')) {
+      const records = JSON.parse(fs.readFileSync('/app/seed-appraisals.json', 'utf8'));
+      for (const item of records) {
+        await migrationClient.query(
+          'INSERT INTO appraisals (id, expediente, data) VALUES ($1, $2, $3::jsonb) ON CONFLICT (id) DO NOTHING',
+          [item.id, item.expediente, JSON.stringify(item)],
+        );
+      }
+      console.log('Expedientes iniciales importados: ' + records.length);
+    }
+  } finally {
+    if (lockAcquired) {
+      try {
+        await migrationClient.query('SELECT pg_advisory_unlock($1::bigint)', [MIGRATION_ADVISORY_LOCK]);
+      } catch (error) {
+        migrationClient.release(true);
+        throw error;
+      }
+    }
+    migrationClient.release();
+  }
+}
+
+function isAgrarianAnalysisData(data = {}) {
+  return String(data?.tipo_tasacion || 'rural').trim().toLowerCase() === 'rural';
+}
+
+async function registerSigpacExtract(row, userId) {
+  if (!row?.data?.sigpac?.recintos?.length) return null;
+  return persistSigpacExtractDocument({ analysis: row, userId: row.created_by || userId, pool, storageDir: SOURCE_DOCUMENTS_DIR });
+}
+
+async function attachSourceDocuments(row, userId) {
+  let warning = null;
+  try { await registerSigpacExtract(row, userId); }
+  catch (error) { warning = 'No se pudo conservar el extracto SIGPAC en el almacenamiento documental: ' + error.message; }
+  const result = await pool.query(
+    `SELECT id, title, document_kind AS "documentKind", file_name AS "fileName",
+            source_name AS "sourceName", source_url AS "sourceUrl", official_url AS "officialUrl",
+            byte_length AS "byteLength", sha256, campaign, dataset_date AS "datasetDate",
+            accessed_at AS "accessedAt", license, attribution
+     FROM source_documents WHERE analysis_id = $1 ORDER BY created_at DESC`,
+    [row.id],
+  );
+  return {
+    ...row,
+    data: {
+      ...(row.data || {}),
+      sourceDocuments: result.rows,
+      sourceDocumentWarnings: warning ? [warning] : [],
+      ...(warning ? { sourceDocumentWarning: warning } : {}),
+    },
+  };
+}
+
+const OUT_OF_SCOPE_ANALYSIS_MESSAGE = 'Este análisis histórico está fuera del ámbito agrario y se conserva solo para consulta; no se pueden generar nuevos informes agrarios.';
+
+function requireAuth(req, res, next) {
+  if (!req.session?.user) return res.status(401).json({ detail: 'Autenticación requerida' });
+  next();
+}
+function requireAdmin(req, res, next) {
+  if (req.session?.user?.role !== 'admin') return res.status(403).json({ detail: 'Permisos insuficientes' });
+  next();
+}
+
+function normalizedUsername(body) {
+  const identity = String(body?.email || body?.username || '').trim().toLowerCase();
+  if (!identity) return '';
+  // Keep the complete email address as the login identity.
+  return identity;
+}
+
+app.get('/api/health', async (_req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ status: 'ok', service: 'tasaciones-api', database: 'connected' });
+  } catch {
+    res.status(503).json({ status: 'error', database: 'disconnected' });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  const username = normalizedUsername(req.body);
+  const password = String(req.body?.password || '');
+  if (!username || !password) return res.status(400).json({ detail: 'Correo y contraseña obligatorios' });
+
+  const ip = req.ip || 'unknown';
+  const recent = await pool.query(
+    "SELECT COUNT(*)::int AS attempts FROM auth_login_attempts WHERE email = $1 AND ip_address = $2 AND attempted_at > NOW() - INTERVAL '15 minutes'",
+    [username, ip],
+  ).catch(() => ({ rows: [{ attempts: 0 }] }));
+  if (recent.rows[0].attempts >= 5) return res.status(429).json({ detail: 'Demasiados intentos. Espera 15 minutos.' });
+
+  const result = await pool.query(
+    'SELECT id, username, password_hash, role FROM app_users WHERE username = $1 AND active = TRUE',
+    [username],
+  );
+  const user = result.rows[0];
+  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+    await pool.query(
+      'INSERT INTO auth_login_attempts (email, ip_address) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [username, ip],
+    ).catch(() => {});
+    return res.status(401).json({ detail: 'Correo o contraseña incorrectos' });
+  }
+
+  req.session.user = { id: user.id, username: user.username, role: user.role };
+  await new Promise((resolve, reject) => req.session.save(err => err ? reject(err) : resolve()));
+  await audit(req, 'login', 'session', String(user.id));
+  res.json({ ok: true, email: user.username.includes('@') ? user.username : user.username + '@tecnologiaalcala.com' });
+});
+
+app.get('/api/auth/verify', requireAuth, (_req, res) => res.status(204).end());
+
+app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res, next) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, username AS email, role, active, created_at AS "createdAt" FROM app_users ORDER BY created_at DESC, id DESC',
+    );
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/users', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const email = normalizedUsername(req.body);
+    const password = String(req.body?.password || '');
+    const role = String(req.body?.role || 'tasador');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(422).json({ detail: 'Introduce un correo electrónico válido.' });
+    }
+    if (password.length < 14) {
+      return res.status(422).json({ detail: 'La contraseña debe tener al menos 14 caracteres.' });
+    }
+    if (!['admin', 'tasador', 'consulta'].includes(role)) {
+      return res.status(422).json({ detail: 'El rol seleccionado no es válido.' });
+    }
+    const hash = await bcrypt.hash(password, 12);
+    let result;
+    try {
+      result = await pool.query(
+        'INSERT INTO app_users (username, password_hash, role) VALUES ($1, $2, $3) RETURNING id, username AS email, role, active, created_at AS "createdAt"',
+        [email, hash, role],
+      );
+    } catch (error) {
+      if (error.code === '23505') return res.status(409).json({ detail: 'Ya existe una cuenta con ese correo electrónico.' });
+      throw error;
+    }
+    await audit(req, 'create', 'user', String(result.rows[0].id), { email, role });
+    res.status(201).json(result.rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  const user = req.session.user;
+  res.json({
+    id: user.id,
+    email: user.username.includes('@') ? user.username : user.username + '@tecnologiaalcala.com',
+    role: user.role,
+  });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  req.session.destroy(() => {
+    res.clearCookie('tasaciones.sid', { httpOnly: true, secure: 'auto', sameSite: 'strict', path: '/' });
+    res.json({ ok: true });
+  });
+});
+
+app.post('/api/auth/change-password', requireAuth, async (req, res) => {
+  const currentPassword = String(req.body?.current_password || req.body?.currentPassword || '');
+  const newPassword = String(req.body?.new_password || req.body?.newPassword || '');
+  if (newPassword.length < 14) return res.status(400).json({ detail: 'La nueva contraseña debe tener al menos 14 caracteres' });
+
+  const result = await pool.query('SELECT password_hash FROM app_users WHERE id = $1', [req.session.user.id]);
+  if (!result.rowCount || !(await bcrypt.compare(currentPassword, result.rows[0].password_hash))) {
+    return res.status(400).json({ detail: 'La contraseña actual no es correcta' });
+  }
+  const hash = await bcrypt.hash(newPassword, 12);
+  await pool.query('UPDATE app_users SET password_hash = $1 WHERE id = $2', [hash, req.session.user.id]);
+  await audit(req, 'change_password', 'user', String(req.session.user.id));
+  req.session.destroy(() => {});
+  res.json({ ok: true, message: 'Contraseña actualizada. Inicia sesión de nuevo.' });
+});
+
+app.get('/api/appraisals', requireAuth, async (_req, res) => {
+  const result = await pool.query('SELECT data FROM appraisals ORDER BY updated_at DESC, created_at DESC');
+  res.json(result.rows.map(row => row.data));
+});
+
+app.post('/api/appraisals', requireAuth, async (req, res) => {
+  const item = req.body;
+  if (!item || typeof item.id !== 'string' || typeof item.expediente !== 'string' || !item.referenceCatastral) {
+    return res.status(422).json({ detail: 'Identificador, expediente y referencia catastral son obligatorios' });
+  }
+  try {
+    await pool.query(
+      'INSERT INTO appraisals (id, expediente, data) VALUES ($1, $2, $3::jsonb)',
+      [item.id, item.expediente, JSON.stringify(item)],
+    );
+    await audit(req, 'create', 'appraisal', item.id, { expediente: item.expediente });
+    res.status(201).json(item);
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ detail: 'El identificador o expediente ya existe' });
+    throw error;
+  }
+});
+
+app.patch('/api/appraisals/:id', requireAuth, async (req, res) => {
+  const valuation = Number(req.body?.valuation);
+  if (!Number.isFinite(valuation) || valuation < 0) return res.status(422).json({ detail: 'Valoración no válida' });
+  const result = await pool.query(
+    "UPDATE appraisals SET data = jsonb_set(data, '{valuation}', to_jsonb($2::numeric), TRUE), updated_at = NOW() WHERE id = $1 RETURNING data",
+    [req.params.id, valuation],
+  );
+  if (!result.rowCount) return res.status(404).json({ detail: 'Expediente no encontrado' });
+  await audit(req, 'update_valuation', 'appraisal', req.params.id, { valuation });
+  res.json(result.rows[0].data);
+});
+
+app.delete('/api/appraisals/:id', requireAuth, requireAdmin, async (req, res) => {
+  const result = await pool.query('DELETE FROM appraisals WHERE id = $1 RETURNING expediente', [req.params.id]);
+  if (!result.rowCount) return res.status(404).json({ detail: 'Expediente no encontrado' });
+  await audit(req, 'delete', 'appraisal', req.params.id, { expediente: result.rows[0].expediente });
+  res.json({ ok: true });
+});
+
+app.get('/api/config', requireAuth, async (_req, res) => {
+  const result = await pool.query('SELECT data FROM app_config WHERE id = 1');
+  res.json(result.rows[0]?.data ?? null);
+});
+
+app.put('/api/config', requireAuth, requireAdmin, async (req, res) => {
+  const result = await pool.query(
+    "INSERT INTO app_config (id, data) VALUES (1, $1::jsonb) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW() RETURNING data",
+    [JSON.stringify(req.body || {})],
+  );
+  await audit(req, 'update', 'config', '1');
+  res.json(result.rows[0].data);
+});
+
+app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
+  const result = await pool.query('SELECT COUNT(*)::int AS count FROM appraisals');
+  const analyses = await pool.query('SELECT COUNT(*)::int AS count FROM cadastral_analyses');
+  const valuations = await pool.query('SELECT COUNT(*)::int AS count FROM valuation_cases');
+  const parcels = await pool.query('SELECT COUNT(DISTINCT parcel_reference)::int AS count FROM cadastral_analyses');
+  res.json({ expedientes: result.rows[0].count, parcelas: parcels.rows[0].count, valoraciones: valuations.rows[0].count });
+});
+
+
+// Cadastral intelligence workflow: official non-protected data + INSPIRE geometry.
+app.get('/api/cadastre/lookup/:reference', requireAuth, async (req, res, next) => {
+  try {
+    const data = await fetchCadastralData(req.params.reference);
+    res.json(publicAnalysisData(data));
+  } catch (error) {
+    res.status(error.status || 502).json({ detail: error.message || 'No se pudo consultar Catastro.' });
+  }
+});
+
+
+app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
+  try {
+    const raw = Array.isArray(req.body?.references) ? req.body.references : String(req.body?.references || '').split(/[\s,;]+/);
+    // Repeated references are intentional: each execution is a new historical analysis.
+    const references = raw.map(value => String(value).trim().toUpperCase()).filter(Boolean);
+    if (!references.length) return res.status(422).json({ detail: 'Introduce al menos una referencia catastral.' });
+    if (references.length > 20) return res.status(422).json({ detail: 'El lote admite un máximo de 20 referencias por ejecución.' });
+    const repeatedInputs = references.length - new Set(references).size;
+    const results = new Array(references.length);
+    let cursor = 0;
+    async function worker() {
+      while (true) {
+        const index = cursor++;
+        if (index >= references.length) return;
+        const reference = references[index];
+        try {
+          const normalized = normaliseReference(reference);
+          const cadastralData = await fetchCadastralData(normalized);
+          const tipo_tasacion = 'rural';
+          const hasBuildings = (cadastralData.constructions || []).length > 0
+            || (cadastralData.cadastralUnits || []).some(unit => Number(unit.yearBuilt) > 0);
+          const data = {
+            ...cadastralData,
+            tipo_tasacion,
+            initialAssumptions: {
+              finalidad: 'hipotecaria',
+              estadoConstruccion: hasBuildings ? 'desconocido' : 'sin_edificacion',
+              estadoCee: 'no_aportado',
+            },
+          };
+          const id = randomUUID();
+          await pool.query('INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7)', [id, normalized, data.parcelReference, JSON.stringify(data), JSON.stringify(data.geometry || null), JSON.stringify(data.sources), req.session.user.id]);
+          await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: normalized, batch: true, tipo_tasacion });
+          results[index] = { reference: normalized, status: 'created', analysisId: id, parcelReference: data.parcelReference, municipality: data.cadastralUnits?.[0]?.municipality || null, tipoTasacion: tipo_tasacion };
+        } catch (error) { results[index] = { reference, status: 'error', detail: error.message || 'Consulta fallida' }; }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(2, references.length) }, worker));
+    res.status(200).json({ total: references.length, created: results.filter(item => item.status === 'created').length, repeatedInputs, errors: results.filter(item => item.status === 'error').length, results });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/cadastre/analyses', requireAuth, async (_req, res, next) => {
+  try {
+    const isAdmin = _req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT id, reference_catastral, parcel_reference, created_at, data FROM cadastral_analyses ORDER BY created_at DESC LIMIT 200'
+      : 'SELECT id, reference_catastral, parcel_reference, created_at, data FROM cadastral_analyses WHERE created_by = $1 ORDER BY created_at DESC LIMIT 200';
+    const result = await pool.query(query, isAdmin ? [] : [_req.session.user.id]);
+    res.json(result.rows.map(row => ({
+      id: row.id,
+      referenceCatastral: row.reference_catastral,
+      parcelReference: row.parcel_reference,
+      createdAt: row.created_at,
+      municipality: row.data?.cadastralUnits?.[0]?.municipality || null,
+      province: row.data?.cadastralUnits?.[0]?.province || null,
+      areaM2: row.data?.parcel?.areaM2 || row.data?.property?.landSurfaceM2 || null,
+      tipoTasacion: row.data?.tipo_tasacion || null,
+    })));
+  } catch (error) { next(error); }
+});
+
+// Biblioteca documental. Conserva los registros catastrales históricos y añade
+// el registro unificado para los documentos generados desde esta versión.
+app.get('/api/reports', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const values = isAdmin ? [] : [req.session.user.id];
+    const result = await pool.query(`
+      SELECT r.id, r.report_type AS "reportType", r.entity_id AS "entityId",
+             r.file_name AS "fileName", r.byte_length AS "byteLength",
+             r.generated_at AS "generatedAt", r.generated_by AS "generatedBy",
+             CASE WHEN r.report_type = 'cadastral' THEN a.reference_catastral WHEN r.report_type = 'lot' THEN l.name ELSE a2.reference_catastral END AS "referenceCatastral",
+             CASE WHEN r.report_type = 'cadastral' THEN a.parcel_reference WHEN r.report_type = 'lot' THEN l.name ELSE a2.parcel_reference END AS "parcelReference",
+             CASE WHEN r.report_type = 'cadastral' THEN a.data->'cadastralUnits'->0->>'municipality' WHEN r.report_type = 'valuation' THEN a2.data->'cadastralUnits'->0->>'municipality' WHEN r.report_type = 'lot' THEN (SELECT ca.data->'cadastralUnits'->0->>'municipality' FROM cadastral_analyses ca WHERE ca.id = l.member_analysis_ids->>0 LIMIT 1) ELSE NULL END AS municipality,
+             CASE WHEN r.report_type = 'cadastral' THEN COALESCE(lower(a.data->>'tipo_tasacion') <> 'rural', FALSE)
+                  WHEN r.report_type = 'valuation' THEN COALESCE(lower(a2.data->>'tipo_tasacion') <> 'rural', FALSE)
+                  WHEN r.report_type = 'lot' THEN EXISTS (SELECT 1 FROM jsonb_array_elements_text(l.member_analysis_ids) AS member(value) JOIN cadastral_analyses ca ON ca.id = member.value WHERE lower(COALESCE(ca.data->>'tipo_tasacion', 'rural')) <> 'rural')
+                  ELSE FALSE END AS "outOfScope"
+      FROM (
+        SELECT id, 'cadastral'::text AS report_type, analysis_id AS entity_id, generated_by, file_name, byte_length, generated_at
+        FROM cadastral_reports cr
+        WHERE NOT EXISTS (SELECT 1 FROM generated_reports gr WHERE gr.id = cr.id)
+        UNION ALL
+        SELECT id, report_type, entity_id, generated_by, file_name, byte_length, generated_at
+        FROM generated_reports
+      ) r
+      LEFT JOIN cadastral_analyses a ON r.report_type = 'cadastral' AND a.id = r.entity_id
+      LEFT JOIN valuation_cases v ON r.report_type = 'valuation' AND v.id = r.entity_id
+      LEFT JOIN cadastral_analyses a2 ON a2.id = v.analysis_id
+      LEFT JOIN cadastral_lots l ON r.report_type = 'lot' AND l.id = r.entity_id
+      ${isAdmin ? '' : 'WHERE r.generated_by = $1'}
+      ORDER BY r.generated_at DESC
+      LIMIT 250
+    `, values);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+// Fuentes oficiales y documentos de evidencia asociados a los análisis agrarios.
+app.get('/api/source-documents/resources', requireAuth, (_req, res) => {
+  res.json(OFFICIAL_SOURCE_RESOURCES);
+});
+
+app.get('/api/source-documents', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const result = await pool.query(`
+      SELECT sd.id, sd.analysis_id AS "analysisId", sd.document_kind AS "documentKind",
+             sd.title, sd.source_name AS "sourceName", sd.source_url AS "sourceUrl",
+             sd.official_url AS "officialUrl", sd.file_name AS "fileName",
+             sd.mime_type AS "mimeType", sd.byte_length AS "byteLength", sd.sha256,
+             sd.campaign, sd.dataset_date AS "datasetDate", sd.accessed_at AS "accessedAt",
+             sd.license, sd.attribution, sd.created_at AS "createdAt",
+             ca.reference_catastral AS "referenceCatastral",
+             ca.parcel_reference AS "parcelReference",
+             ca.data->'cadastralUnits'->0->>'municipality' AS municipality
+      FROM source_documents sd
+      JOIN cadastral_analyses ca ON ca.id = sd.analysis_id
+      ${isAdmin ? '' : 'WHERE sd.created_by = $1 AND ca.created_by = $1'}
+      ORDER BY sd.created_at DESC
+      LIMIT 500
+    `, isAdmin ? [] : [req.session.user.id]);
+    for (const item of result.rows) {
+      const storedResult = await pool.query('SELECT * FROM source_documents WHERE id = $1', [item.id]);
+      const stored = storedResult.rows[0];
+      const storedPath = stored ? resolveSourceDocumentPath(SOURCE_DOCUMENTS_DIR, stored.storage_key) : null;
+      if (storedPath && fs.existsSync(storedPath) && !fs.lstatSync(storedPath).isSymbolicLink()) {
+        item.downloadAvailable = true;
+        continue;
+      }
+      if (stored?.document_kind === 'derived_extract') {
+        const analysisResult = await pool.query(
+          isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
+          isAdmin ? [stored.analysis_id] : [stored.analysis_id, req.session.user.id],
+        );
+        if (analysisResult.rowCount) {
+          const restored = await restoreMissingDerivedSourceDocument({ document: stored, analysis: analysisResult.rows[0], pool, storageDir: SOURCE_DOCUMENTS_DIR });
+          if (restored) Object.assign(item, restored);
+        }
+      }
+      const refreshed = await pool.query('SELECT storage_key FROM source_documents WHERE id = $1', [item.id]);
+      const refreshedPath = refreshed.rowCount ? resolveSourceDocumentPath(SOURCE_DOCUMENTS_DIR, refreshed.rows[0].storage_key) : null;
+      item.downloadAvailable = Boolean(refreshedPath && fs.existsSync(refreshedPath) && !fs.lstatSync(refreshedPath).isSymbolicLink());
+    }
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/cadastre/analyses/:id/source-documents/sigpac', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const result = await pool.query(
+      isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
+      isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
+    );
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado o sin permisos.' });
+    const row = result.rows[0];
+    if (!isAgrarianAnalysisData(row.data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    if (!row.data?.sigpac?.recintos?.length) return res.status(409).json({ detail: 'No hay recintos SIGPAC guardados. Ejecuta primero el análisis SIGPAC.' });
+    const document = await registerSigpacExtract(row, req.session.user.id);
+    if (!document) return res.status(422).json({ detail: 'No se ha podido generar un extracto SIGPAC con geometría descargable.' });
+    await audit(req, 'create_source_document', 'cadastral_analysis', row.id, { documentId: document.id, sha256: document.sha256, documentKind: document.documentKind });
+    res.status(201).json(document);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/cadastre/analyses/:id/source-documents/sigpac-original', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const result = await pool.query(
+      isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
+      isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
+    );
+    if (!result.rowCount) return res.status(404).json({ detail: 'Analisis no encontrado o sin permisos.' });
+    const row = result.rows[0];
+    if (!isAgrarianAnalysisData(row.data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    const document = await persistOfficialSigpacMunicipalityOriginal({
+      analysis: row, userId: req.session.user.id, pool, storageDir: SOURCE_DOCUMENTS_DIR,
+      campaign: req.body?.campaign || null,
+    });
+    await audit(req, 'preserve_official_source_document', 'cadastral_analysis', row.id, {
+      documentId: document.id, sha256: document.sha256, campaign: document.campaign, fileName: document.fileName,
+    });
+    res.status(201).json(document);
+  } catch (error) {
+    const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 600 ? error.status : 502;
+    res.status(status).json({ detail: error.message || 'No se pudo conservar el original SIGPAC.' });
+  }
+});
+
+app.get('/api/source-documents/:id/download', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const result = await pool.query(
+      isAdmin ? 'SELECT * FROM source_documents WHERE id = $1' : 'SELECT * FROM source_documents WHERE id = $1 AND created_by = $2',
+      isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
+    );
+    if (!result.rowCount) return res.status(404).json({ detail: 'Documento no encontrado o sin permisos.' });
+    const document = result.rows[0];
+    const filePath = resolveSourceDocumentPath(SOURCE_DOCUMENTS_DIR, document.storage_key);
+    if (!filePath || !fs.existsSync(filePath) || fs.lstatSync(filePath).isSymbolicLink()) return res.status(410).json({ detail: 'El archivo no está disponible en el almacenamiento persistente.' });
+    const bytes = await fs.promises.readFile(filePath);
+    const actualHash = createHash('sha256').update(bytes).digest('hex');
+    if (actualHash !== document.sha256 || bytes.length !== Number(document.byte_length)) return res.status(409).json({ detail: 'El archivo no supera la verificación de integridad SHA-256; no se descargará.' });
+    const fileName = String(document.file_name || 'documento.geojson').replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 120);
+    res.setHeader('Content-Type', document.mime_type || 'application/geo+json');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', String(bytes.length));
+    res.setHeader('X-Content-SHA256', document.sha256);
+    return res.send(bytes);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const result = await pool.query(
+      isAdmin ? 'SELECT * FROM generated_reports WHERE id = $1' : 'SELECT * FROM generated_reports WHERE id = $1 AND generated_by = $2',
+      isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
+    );
+    if (!result.rowCount) {
+      const legacy = await pool.query(
+        isAdmin ? 'SELECT id, analysis_id AS entity_id, file_name FROM cadastral_reports WHERE id = $1' : 'SELECT id, analysis_id AS entity_id, file_name FROM cadastral_reports WHERE id = $1 AND generated_by = $2',
+        isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
+      );
+      if (!legacy.rowCount) return res.status(404).json({ detail: 'Informe no encontrado o sin permisos.' });
+      const analysis = await pool.query(
+        isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
+        isAdmin ? [legacy.rows[0].entity_id] : [legacy.rows[0].entity_id, req.session.user.id],
+      );
+      if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
+      if (!isAgrarianAnalysisData(analysis.rows[0].data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+      const documentedAnalysis = await attachSourceDocuments(analysis.rows[0], req.session.user.id);
+      const pdf = await buildCadastralPdf(documentedAnalysis);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(legacy.rows[0].file_name)}"`);
+      res.setHeader('Content-Length', String(pdf.length));
+      return res.send(pdf);
+    }
+    const report = result.rows[0];
+    if (report.report_type === 'lot') {
+      const lotResult = await pool.query(
+        isAdmin ? 'SELECT * FROM cadastral_lots WHERE id = $1' : 'SELECT * FROM cadastral_lots WHERE id = $1 AND created_by = $2',
+        isAdmin ? [report.entity_id] : [report.entity_id, req.session.user.id],
+      );
+      if (!lotResult.rowCount) return res.status(404).json({ detail: 'El lote agrario asociado ya no está disponible.' });
+      const lot = lotResult.rows[0];
+      const members = await getLotRows(req, lot.member_analysis_ids);
+      if (members.some(member => !isAgrarianAnalysisData(member.data))) return res.status(409).json({ detail: 'Este lote contiene análisis históricos fuera del ámbito agrario; se conserva solo para consulta.' });
+      const documentedMembers = await Promise.all(members.map(member => attachSourceDocuments(member, req.session.user.id)));
+      const pdf = await buildLotPdf(lot, documentedMembers);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
+      res.setHeader('Content-Length', String(pdf.length));
+      return res.send(pdf);
+    }
+    if (report.report_type === 'cadastral') {
+      const analysis = await pool.query(
+        isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
+        isAdmin ? [report.entity_id] : [report.entity_id, req.session.user.id],
+      );
+      if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
+      if (!isAgrarianAnalysisData(analysis.rows[0].data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+      const documentedAnalysis = await attachSourceDocuments(analysis.rows[0], req.session.user.id);
+      const pdf = await buildCadastralPdf(documentedAnalysis);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
+      res.setHeader('Content-Length', String(pdf.length));
+      return res.send(pdf);
+    }
+    const valuation = await getValuationCase(req, report.entity_id);
+    if (!valuation) return res.status(404).json({ detail: 'La hoja de valoración asociada ya no está disponible.' });
+    if (!isAgrarianAnalysisData(valuation.analysis_data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    const documentedAnalysis = await attachSourceDocuments({ id: valuation.analysis_id, created_by: valuation.analysis_created_by, reference_catastral: valuation.reference_catastral, parcel_reference: valuation.parcel_reference, data: valuation.analysis_data }, req.session.user.id);
+    const documentedValuation = { ...valuation, analysis_data: documentedAnalysis.data };
+    const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [valuation.id]);
+    const pdf = await buildValuationPdf(documentedValuation, comps.rows);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    return res.send(pdf);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
+  try {
+    const reference = normaliseReference(req.body?.referenceCatastral);
+    const { tipo_tasacion, initialAssumptions } = normalizeTasacionInputs(req.body || {});
+    const cadastralData = await fetchCadastralData(reference);
+    const data = { ...cadastralData, tipo_tasacion, initialAssumptions };
+    const id = randomUUID();
+    const geometry = data.geometry || null;
+    await pool.query(
+      'INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7)',
+      [id, reference, data.parcelReference, JSON.stringify(data), JSON.stringify(geometry), JSON.stringify(data.sources), req.session.user.id],
+    );
+    await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: reference, tipo_tasacion, finalidad: initialAssumptions.finalidad });
+    res.status(201).json({ id, referenceCatastral: reference, parcelReference: data.parcelReference, createdAt: new Date().toISOString(), data: publicAnalysisData(data) });
+  } catch (error) {
+    res.status(error.status || 502).json({ detail: error.message || 'No se pudo crear el análisis catastral.' });
+  }
+});
+
+app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT * FROM cadastral_analyses WHERE id = $1'
+      : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
+    const row = result.rows[0];
+    res.json({ id: row.id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, createdAt: row.created_at, data: publicAnalysisData(row.data), geometry: row.geometry_geojson, sources: row.source_metadata });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT * FROM cadastral_analyses WHERE id = $1'
+      : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
+    const row = result.rows[0];
+    if (!isAgrarianAnalysisData(row.data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    const documentedAnalysis = await attachSourceDocuments(row, req.session.user.id);
+    const pdf = await buildCadastralPdf(documentedAnalysis);
+    const fileName = `dossier-catastral-${row.parcel_reference}.pdf`;
+    const reportId = randomUUID();
+    await pool.query(
+      'INSERT INTO cadastral_reports (id, analysis_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5)',
+      [reportId, row.id, req.session.user.id, fileName, pdf.length],
+    );
+    await pool.query(
+      'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
+      [reportId, 'cadastral', row.id, req.session.user.id, fileName, pdf.length],
+    );
+    await audit(req, 'generate_pdf', 'cadastral_analysis', row.id, { reportId, fileName, byteLength: pdf.length });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    res.send(pdf);
+  } catch (error) { next(error); }
+});
+
+function isOutOfScopeAnalysis(data = {}) {
+  const type = String(data?.tipo_tasacion || '').trim().toLowerCase();
+  return Boolean(type && type !== 'rural');
+}
+
+function outOfScopeAnalysisError() {
+  const error = new Error('Este analisis historico esta fuera del ambito agrario y se conserva solo para consulta.');
+  error.status = 409;
+  return error;
+}
+
+async function getLotRows(req, ids) {
+  const uniqueIds = [...new Set(ids.map(value => String(value)))];
+  if (uniqueIds.length < 2) throw new Error('Selecciona al menos dos análisis para crear un lote.');
+  if (uniqueIds.length > 100) throw new Error('Un lote admite como máximo 100 análisis de origen.');
+  const isAdmin = req.session.user.role === 'admin';
+  const query = isAdmin
+    ? 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data, created_by FROM cadastral_analyses WHERE id = ANY($1::text[])'
+    : 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data, created_by FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
+  const result = await pool.query(query, isAdmin ? [uniqueIds] : [uniqueIds, req.session.user.id]);
+  if (result.rowCount !== uniqueIds.length) throw new Error('Algún análisis seleccionado no existe o no tienes permiso para utilizarlo.');
+  if (result.rows.some(row => isOutOfScopeAnalysis(row.data))) throw outOfScopeAnalysisError();
+  return result.rows;
+}
+
+app.get('/api/cadastre/lots', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT id, lot_type, name, member_analysis_ids, area_m2, data, created_at FROM cadastral_lots ORDER BY created_at DESC LIMIT 100'
+      : 'SELECT id, lot_type, name, member_analysis_ids, area_m2, data, created_at FROM cadastral_lots WHERE created_by=$1 ORDER BY created_at DESC LIMIT 100';
+    const result = await pool.query(query, isAdmin ? [] : [req.session.user.id]);
+    res.json(result.rows.map(row => ({ id: row.id, type: row.lot_type, name: row.name, memberAnalysisIds: row.member_analysis_ids, memberCount: row.member_analysis_ids.length, areaM2: row.area_m2, data: row.data, createdAt: row.created_at })));
+  } catch (error) { next(error); }
+});
+
+app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
+  try {
+    const type = String(req.body?.type || '');
+    const name = String(req.body?.name || '').trim().slice(0, 120);
+    if (!['cadastral', 'sigpac'].includes(type)) return res.status(422).json({ detail: 'El tipo de lote debe ser catastral o SIGPAC.' });
+    if (!name) return res.status(422).json({ detail: 'Indica un nombre para el lote.' });
+    const rows = await getLotRows(req, Array.isArray(req.body?.analysisIds) ? req.body.analysisIds : []);
+    if (rows.some(row => !isAgrarianAnalysisData(row.data))) return res.status(422).json({ detail: 'No se pueden agrupar análisis históricos fuera del ámbito agrario en un nuevo lote.' });
+    let geometries = [];
+    let lotData = { sourceAnalysisIds: rows.map(row => row.id), sourceReferences: rows.map(row => row.reference_catastral) };
+    if (type === 'cadastral') {
+      const missingGeometry = rows.filter(row => !(row.geometry_geojson || row.data?.geometry));
+      if (missingGeometry.length) throw new Error(`${missingGeometry.length} análisis seleccionados no tienen geometría catastral y no pueden incluirse en el lote.`);
+      geometries = rows.map(row => row.geometry_geojson || row.data?.geometry);
+      lotData.unit = 'parcelas catastrales';
+    } else {
+      const recintosByReference = new Map();
+      const sigpacByParcel = new Map();
+      const sigpacSources = [];
+      const sigpacWarnings = [];
+      for (const row of rows) {
+        let sigpac = row.data?.sigpac;
+        if (!sigpac?.recintos?.some(item => item.geometry)) {
+          const geometry = row.geometry_geojson || row.data?.geometry;
+          if (!geometry) { sigpacWarnings.push(`No se pudo consultar SIGPAC para ${row.reference_catastral}: falta la geometría catastral de origen.`); continue; }
+          const parcelKey = row.parcel_reference || row.reference_catastral;
+          if (sigpacByParcel.has(parcelKey)) sigpac = sigpacByParcel.get(parcelKey);
+          else { sigpac = await fetchSigpacAnalysis(geometry); sigpacByParcel.set(parcelKey, sigpac); }
+          await pool.query("UPDATE cadastral_analyses SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{sigpac}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(sigpac)]);
+        }
+        const parcelKey = row.parcel_reference || row.reference_catastral;
+        if (!sigpacByParcel.has(parcelKey)) sigpacByParcel.set(parcelKey, sigpac);
+        sigpacSources.push(...(sigpac?.sources || []));
+        sigpacWarnings.push(...(sigpac?.warnings || []));
+        for (const item of sigpac?.recintos || []) {
+          if (!item.geometry) continue;
+          const key = item.sigpacReference || String(item.id || JSON.stringify(item.geometry));
+          if (!recintosByReference.has(key)) recintosByReference.set(key, item);
+        }
+      }
+      const recintos = [...recintosByReference.values()];
+      geometries = recintos.map(item => item.geometry);
+      lotData = { ...lotData, unit: 'recintos SIGPAC', recintos: recintos.map(({ geometry, ...item }) => item), recintosCount: recintos.length, sources: sigpacSources, warnings: [...new Set(sigpacWarnings)] };
+    }
+    lotData.sources = collectLotSourceRecords(rows, lotData);
+    const merged = mergePolygonGeometries(geometries);
+    const id = randomUUID();
+    const result = await pool.query(
+      'INSERT INTO cadastral_lots (id, lot_type, name, member_analysis_ids, geometry_geojson, area_m2, data, created_by) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7::jsonb,$8) RETURNING created_at',
+      [id, type, name, JSON.stringify(rows.map(row => row.id)), JSON.stringify(merged.geometry), merged.areaM2, JSON.stringify(lotData), req.session.user.id],
+    );
+    await audit(req, 'create', 'cadastral_lot', id, { type, name, memberCount: rows.length, areaM2: merged.areaM2 });
+    res.status(201).json({ id, type, name, memberCount: rows.length, areaM2: merged.areaM2, geometry: merged.geometry, data: lotData, createdAt: result.rows[0].created_at });
+  } catch (error) {
+    const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500
+      ? error.status
+      : (/Selecciona al menos|como m\u00e1ximo|no existe o no tienes permiso|no tienen geometr\u00eda|No hay geometr\u00edas|No se pudo unir/.test(error.message) ? 422 : 502);
+    res.status(status).json({ detail: error.message || 'No se pudo crear el lote.' });
+  }
+});
+
+app.get('/api/cadastre/lots/:id', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin ? 'SELECT * FROM cadastral_lots WHERE id=$1' : 'SELECT * FROM cadastral_lots WHERE id=$1 AND created_by=$2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });
+    const row = result.rows[0];
+    const memberQuery = isAdmin
+      ? 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[])'
+      : 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
+    const memberIds = row.member_analysis_ids || row.data?.sourceAnalysisIds || [];
+    const members = await pool.query(memberQuery, isAdmin ? [memberIds] : [memberIds, req.session.user.id]);
+    const data = { ...(row.data || {}), sources: collectLotSourceRecords(members.rows, row.data || {}) };
+    if (members.rowCount !== memberIds.length) data.sourceProvenanceWarning = 'No se pudieron recuperar las fuentes de todos los análisis de origen.';
+    else delete data.sourceProvenanceWarning;
+    res.json({ id: row.id, type: row.lot_type, name: row.name, memberAnalysisIds: row.member_analysis_ids, areaM2: row.area_m2, geometry: row.geometry_geojson, data, sources: data.sources, territorial: data.territorial || null, createdAt: row.created_at });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/cadastre/lots/:id/report.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin ? 'SELECT * FROM cadastral_lots WHERE id = $1' : 'SELECT * FROM cadastral_lots WHERE id = $1 AND created_by = $2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado o sin permisos.' });
+    const lot = result.rows[0];
+    const members = await getLotRows(req, lot.member_analysis_ids);
+    if (members.some(member => !isAgrarianAnalysisData(member.data))) return res.status(409).json({ detail: 'Este lote contiene análisis históricos fuera del ámbito agrario; se conserva solo para consulta.' });
+    const documentedMembers = await Promise.all(members.map(member => attachSourceDocuments(member, req.session.user.id)));
+    const pdf = await buildLotPdf(lot, documentedMembers);
+    const fileName = `informe-lote-agrario-${safeDownloadName(lot.name, 'lote').replace(/\.pdf$/i, '')}.pdf`;
+    const reportId = randomUUID();
+    await pool.query(
+      'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
+      [reportId, 'lot', lot.id, req.session.user.id, fileName, pdf.length],
+    );
+    await audit(req, 'generate_pdf', 'cadastral_lot', lot.id, { reportId, fileName, byteLength: pdf.length, memberCount: members.length });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    res.send(pdf);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/cadastre/lots/:id/territorial', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin ? 'SELECT id, geometry_geojson, data, member_analysis_ids FROM cadastral_lots WHERE id=$1' : 'SELECT id, geometry_geojson, data, member_analysis_ids FROM cadastral_lots WHERE id=$1 AND created_by=$2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });
+    const row = result.rows[0];
+    const memberIds = row.member_analysis_ids || row.data?.sourceAnalysisIds || [];
+    const memberQuery = isAdmin
+      ? 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[])'
+      : 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
+    const members = await pool.query(memberQuery, isAdmin ? [memberIds] : [memberIds, req.session.user.id]);
+    if (members.rowCount !== memberIds.length) return res.status(409).json({ detail: 'No se puede analizar un lote cuyos analisis de origen ya no estan disponibles.' });
+    if (members.rows.some(member => isOutOfScopeAnalysis(member.data))) return res.status(409).json({ detail: outOfScopeAnalysisError().message });
+    const territorial = await analyzeTerritorialContext(row.geometry_geojson);
+    const updatedData = { ...(row.data || {}), territorial };
+    updatedData.sources = collectLotSourceRecords(members.rows, updatedData);
+    if (members.rowCount !== memberIds.length) updatedData.sourceProvenanceWarning = 'No se pudieron recuperar las fuentes de todos los análisis de origen.';
+    else delete updatedData.sourceProvenanceWarning;
+    await pool.query('UPDATE cadastral_lots SET data=$2::jsonb WHERE id=$1', [row.id, JSON.stringify(updatedData)]);
+    await audit(req, 'analyze_territorial_context', 'cadastral_lot', row.id, { terrainStatus: territorial.terrain?.status, protectedIntersectionCount: territorial.protectedAreas?.intersections?.length || 0 });
+    res.json({ ...territorial, sources: updatedData.sources, sourceProvenanceWarning: updatedData.sourceProvenanceWarning || null });
+  } catch (error) { next(error); }
+});
+
+
+// Transparent valuation workspace linked to one saved cadastral analysis.
+async function getOwnedAnalysis(req, analysisId) {
+  const query = req.session.user.role === 'admin'
+    ? 'SELECT id, data FROM cadastral_analyses WHERE id = $1'
+    : 'SELECT id, data FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
+  const result = await pool.query(query, req.session.user.role === 'admin' ? [analysisId] : [analysisId, req.session.user.id]);
+  return result.rows[0] || null;
+}
+
+app.put('/api/cadastre/analyses/:id/assumptions', requireAuth, async (req, res, next) => {
+  try {
+    const existing = await getOwnedAnalysis(req, req.params.id);
+    if (!existing) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    if (existing.data?.tipo_tasacion && String(existing.data.tipo_tasacion).toLowerCase() !== 'rural') {
+      return res.status(409).json({ detail: 'Este análisis histórico está fuera del ámbito agrario y se conserva solo para consulta.' });
+    }
+    const { tipo_tasacion, initialAssumptions } = normalizeTasacionInputs(req.body || {});
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? "UPDATE cadastral_analyses SET data=jsonb_set(jsonb_set(COALESCE(data,'{}'::jsonb),'{tipo_tasacion}',to_jsonb($2::text),TRUE),'{initialAssumptions}',$3::jsonb,TRUE) WHERE id=$1 RETURNING data"
+      : "UPDATE cadastral_analyses SET data=jsonb_set(jsonb_set(COALESCE(data,'{}'::jsonb),'{tipo_tasacion}',to_jsonb($2::text),TRUE),'{initialAssumptions}',$3::jsonb,TRUE) WHERE id=$1 AND created_by=$4 RETURNING data";
+    const values = isAdmin
+      ? [req.params.id, tipo_tasacion, JSON.stringify(initialAssumptions)]
+      : [req.params.id, tipo_tasacion, JSON.stringify(initialAssumptions), req.session.user.id];
+    const result = await pool.query(query, values);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    const data = result.rows[0].data;
+    await audit(req, 'update_valuation_assumptions', 'cadastral_analysis', req.params.id, { tipo_tasacion, finalidad: initialAssumptions.finalidad });
+    res.json({ id: req.params.id, data: publicAnalysisData(data), validation: validatePreTasacion(data) });
+  } catch (error) {
+    res.status(error.status || 500).json({ detail: error.message || 'No se pudieron guardar las hipótesis de tasación.' });
+  }
+});
+
+app.get('/api/validations/pre-tasar', requireAuth, async (req, res, next) => {
+  try {
+    const analysisId = String(req.query.analysisId || '');
+    if (!analysisId) return res.status(422).json({ detail: 'Indica el identificador del análisis.' });
+    const analysis = await getOwnedAnalysis(req, analysisId);
+    if (!analysis) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    res.json(validatePreTasacion(analysis.data || {}));
+  } catch (error) { next(error); }
+});
+
+async function getValuationCase(req, caseId) {
+  const query = req.session.user.role === 'admin'
+    ? `SELECT v.*, a.reference_catastral, a.parcel_reference, a.data AS analysis_data, a.created_by AS analysis_created_by FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE v.id=$1`
+    : `SELECT v.*, a.reference_catastral, a.parcel_reference, a.data AS analysis_data, a.created_by AS analysis_created_by FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE v.id=$1 AND a.created_by=$2`;
+  const result = await pool.query(query, req.session.user.role === 'admin' ? [caseId] : [caseId, req.session.user.id]);
+  return result.rows[0] || null;
+}
+
+app.get('/api/valuations', requireAuth, async (req, res, next) => {
+  try {
+    const values = req.session.user.role === 'admin'
+      ? await pool.query(`SELECT v.id, v.analysis_id, v.status, v.adopted_value_eur, v.adopted_method, v.updated_at, a.reference_catastral, a.data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id ORDER BY v.updated_at DESC LIMIT 100`)
+      : await pool.query(`SELECT v.id, v.analysis_id, v.status, v.adopted_value_eur, v.adopted_method, v.updated_at, a.reference_catastral, a.data FROM valuation_cases v JOIN cadastral_analyses a ON a.id=v.analysis_id WHERE a.created_by=$1 ORDER BY v.updated_at DESC LIMIT 100`, [req.session.user.id]);
+    res.json(values.rows.map(row => ({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, tipoTasacion: row.data?.tipo_tasacion || null, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, updatedAt: row.updated_at, municipality: row.data?.cadastralUnits?.[0]?.municipality || null })));
+  } catch (error) { next(error); }
+});
+
+app.post('/api/valuations', requireAuth, async (req, res, next) => {
+  try {
+    const analysisId = String(req.body?.analysisId || '');
+    const analysis = await getOwnedAnalysis(req, analysisId);
+    if (!analysis) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    const validation = validatePreTasacion(analysis.data || {});
+    if (!validation.ok) return res.status(422).json({ detail: validation.message, validation });
+    const existing = await pool.query('SELECT id FROM valuation_cases WHERE analysis_id=$1', [analysisId]);
+    if (existing.rowCount) return res.status(409).json({ detail: 'Este análisis ya tiene una hoja de valoración.', id: existing.rows[0].id });
+    const id = randomUUID();
+    const surfaceM2 = Number(analysis.data?.parcel?.areaM2 ?? analysis.data?.property?.landSurfaceM2 ?? 0) || null;
+    await pool.query('INSERT INTO valuation_cases (id, analysis_id, created_by, data) VALUES ($1,$2,$3,$4::jsonb)', [id, analysisId, req.session.user.id, JSON.stringify({ surfaceM2, currency: 'EUR', assumptions: '' })]);
+    await audit(req, 'create', 'valuation_case', id, { analysisId });
+    res.status(201).json({ id, analysisId, surfaceM2, status: 'draft' });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/valuations/:id', requireAuth, async (req, res, next) => {
+  try {
+    const row = await getValuationCase(req, req.params.id);
+    if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
+    const comps = await pool.query('SELECT id, source, source_url AS "sourceUrl", reference, municipality, transaction_date AS "transactionDate", surface_m2 AS "surfaceM2", price_eur AS "priceEur", adjustment_pct AS "adjustmentPct", verified, notes FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [row.id]);
+    res.json({ id: row.id, analysisId: row.analysis_id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, status: row.status, adoptedValueEur: row.adopted_value_eur, adoptedMethod: row.adopted_method, data: row.data, analysisData: publicAnalysisData(row.analysis_data), calculations: row.calculations, comparables: comps.rows });
+  } catch (error) { next(error); }
+});
+
+app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    const row = await getValuationCase(req, req.params.id);
+    if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
+    const validation = validatePreTasacion(row.analysis_data || {});
+    if (!validation.ok) return res.status(422).json({ detail: validation.message, validation });
+    const body = req.body || {};
+    const allowedNumeric = ['surfaceM2', 'annualRentEur', 'capitalizationRatePct', 'replacementCostEur', 'improvementsCostEur', 'depreciationPct'];
+    const data = { ...(row.data || {}) };
+    for (const key of allowedNumeric) {
+      if (body[key] === '' || body[key] == null) { delete data[key]; continue; }
+      const value = Number(body[key]);
+      if (!Number.isFinite(value) || value < 0 || (key === 'depreciationPct' && value > 100) || (key === 'capitalizationRatePct' && value > 100)) return res.status(422).json({ detail: `El campo ${key} no contiene un valor válido.` });
+      data[key] = value;
+    }
+    data.assumptions = String(body.assumptions || '').slice(0, 10000);
+    data.cultivationNotes = String(body.cultivationNotes || '').slice(0, 10000);
+    data.improvementsDescription = String(body.improvementsDescription || '').slice(0, 10000);
+    data.reservesNotes = String(body.reservesNotes || '').slice(0, 10000);
+    data.cropBudgets = body.cropBudgets === undefined ? (data.cropBudgets || []) : normalizeCropBudgets(body.cropBudgets, data.surfaceM2);
+    const comparables = Array.isArray(body.comparables) ? body.comparables : [];
+    if (comparables.length > 100) return res.status(422).json({ detail: 'Máximo 100 comparables por hoja.' });
+    for (const item of comparables) {
+      if (!String(item.source || '').trim() || (item.transactionDate && !/^\d{4}-\d{2}-\d{2}$/.test(String(item.transactionDate))) || !Number.isFinite(Number(item.surfaceM2)) || Number(item.surfaceM2) <= 0 || !Number.isFinite(Number(item.priceEur)) || Number(item.priceEur) <= 0) return res.status(422).json({ detail: 'Cada comparable requiere fuente, superficie y precio positivos.' });
+      const adj = Number(item.adjustmentPct ?? 0);
+      if (!Number.isFinite(adj) || adj < -100 || adj > 500) return res.status(422).json({ detail: 'El ajuste del comparable debe estar entre -100 % y 500 %.' });
+    }
+    const calculations = calculateValuation({ ...data, comparables });
+    const adoptedValue = body.adoptedValueEur === '' || body.adoptedValueEur == null ? null : Number(body.adoptedValueEur);
+    if (adoptedValue !== null && (!Number.isFinite(adoptedValue) || adoptedValue <= 0)) return res.status(422).json({ detail: 'El valor adoptado debe ser un importe positivo o quedar vacío.' });
+    const adoptedMethod = adoptedValue === null ? null : String(body.adoptedMethod || '').slice(0, 80) || 'Conciliación profesional';
+    const status = ['draft', 'review'].includes(body.status) ? body.status : 'draft';
+    await client.query('BEGIN');
+    await client.query('UPDATE valuation_cases SET data=$2::jsonb, calculations=$3::jsonb, adopted_value_eur=$4, adopted_method=$5, status=$6, updated_at=NOW() WHERE id=$1', [row.id, JSON.stringify(data), JSON.stringify(calculations), adoptedValue, adoptedMethod, status]);
+    await client.query('DELETE FROM valuation_comparables WHERE valuation_id=$1', [row.id]);
+    for (const item of comparables) {
+      await client.query(`INSERT INTO valuation_comparables (id, valuation_id, source, source_url, reference, municipality, transaction_date, surface_m2, price_eur, adjustment_pct, verified, notes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [randomUUID(), row.id, String(item.source).trim().slice(0,300), item.sourceUrl ? String(item.sourceUrl).slice(0,2000) : null, item.reference ? String(item.reference).slice(0,100) : null, item.municipality ? String(item.municipality).slice(0,160) : null, item.transactionDate || null, Number(item.surfaceM2), Number(item.priceEur), Number(item.adjustmentPct || 0), item.verified === true, item.notes ? String(item.notes).slice(0,2000) : null]);
+    }
+    await client.query('COMMIT');
+    await audit(req, 'update', 'valuation_case', row.id, { status, comparableCount: comparables.length, adoptedValueEur: adoptedValue });
+    res.json({ id: row.id, status, data, calculations, adoptedValueEur: adoptedValue, adoptedMethod });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (Number.isInteger(error.status) && error.status >= 400 && error.status < 500) {
+      return res.status(error.status).json({ detail: error.message });
+    }
+    next(error);
+  } finally { client.release(); }
+});
+
+
+
+
+app.get('/api/valuations/:id/report.pdf', requireAuth, async (req, res, next) => {
+  try {
+    const row = await getValuationCase(req, req.params.id);
+    if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
+    if (!isAgrarianAnalysisData(row.analysis_data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    const documentedAnalysis = await attachSourceDocuments({ id: row.analysis_id, created_by: row.analysis_created_by, reference_catastral: row.reference_catastral, parcel_reference: row.parcel_reference, data: row.analysis_data }, req.session.user.id);
+    const documentedValuation = { ...row, analysis_data: documentedAnalysis.data };
+    const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [row.id]);
+    const pdf = await buildValuationPdf(documentedValuation, comps.rows);
+    const fileName = `valoracion-${row.parcel_reference}.pdf`;
+    const reportId = randomUUID();
+    await pool.query(
+      'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
+      [reportId, 'valuation', row.id, req.session.user.id, fileName, pdf.length],
+    );
+    await audit(req, 'generate_pdf', 'valuation_case', row.id, { reportId, fileName, byteLength: pdf.length });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
+    res.setHeader('Content-Length', String(pdf.length));
+    res.send(pdf);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT id, data, geometry_geojson FROM cadastral_analyses WHERE id=$1'
+      : 'SELECT id, data, geometry_geojson FROM cadastral_analyses WHERE id=$1 AND created_by=$2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado.' });
+    const row = result.rows[0];
+    if (isOutOfScopeAnalysis(row.data)) return res.status(409).json({ detail: outOfScopeAnalysisError().message });
+    const geometry = row.geometry_geojson || row.data?.geometry;
+    if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para estudiar el relieve y las afecciones.' });
+    const territorial = await analyzeTerritorialContext(geometry);
+    await pool.query("UPDATE cadastral_analyses SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{territorial}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(territorial)]);
+    await audit(req, 'analyze_territorial_context', 'cadastral_analysis', row.id, {
+      terrainStatus: territorial.terrain?.status,
+      protectedAreasStatus: territorial.protectedAreas?.status,
+      protectedIntersectionCount: territorial.protectedAreas?.intersections?.length || 0,
+    });
+    res.json(territorial);
+  } catch (error) { next(error); }
+});
+
+// SIGPAC: intersect recinto and declared-crop features from the configured OGC API with the saved parcel geometry.
+app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.session.user.role === 'admin';
+    const query = isAdmin
+      ? 'SELECT id, data, geometry_geojson, created_by FROM cadastral_analyses WHERE id=$1'
+      : 'SELECT id, data, geometry_geojson, created_by FROM cadastral_analyses WHERE id=$1 AND created_by=$2';
+    const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
+    if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado.' });
+    const row = result.rows[0];
+    if (isOutOfScopeAnalysis(row.data)) return res.status(409).json({ detail: outOfScopeAnalysisError().message });
+    const geometry = row.geometry_geojson || row.data?.geometry;
+    if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para consultar SIGPAC.' });
+    const sigpac = await fetchSigpacAnalysis(geometry);
+    await pool.query("UPDATE cadastral_analyses SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{sigpac}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(sigpac)]);
+    const updatedRow = { ...row, data: { ...(row.data || {}), sigpac } };
+    let sourceDocument = null;
+    let sourceDocumentWarning = null;
+    try { sourceDocument = await registerSigpacExtract(updatedRow, req.session.user.id); }
+    catch (error) { sourceDocumentWarning = 'Los datos SIGPAC se han guardado, pero no se pudo conservar el extracto descargable: ' + error.message; }
+    await audit(req, 'analyze_sigpac', 'cadastral_analysis', row.id, {
+      status: sigpac.status,
+      recintosCount: sigpac.recintosCount,
+      cropDeclarationsCount: sigpac.cropDeclarationsCount,
+      sourceDocumentId: sourceDocument?.id || null,
+      sourceDocumentWarning,
+    });
+    res.json({ ...sigpac, sourceDocument, sourceDocumentWarning });
+  } catch (error) { next(error); }
+});
+
+app.use('/api', (_req, res) => res.status(404).json({ detail: 'Endpoint no encontrado' }));
+app.use((error, _req, res, _next) => {
+  console.error('API error:', error);
+  res.status(500).json({ detail: 'Error interno del servidor' });
+});
+
+migrate().then(() => {
+  app.listen(PORT, '0.0.0.0', () => console.log('Tasaciones API escuchando en ' + PORT));
+}).catch(error => {
+  console.error('No se pudo iniciar Tasaciones:', error);
+  process.exit(1);
+});
+
+process.on('SIGTERM', async () => {
+  await pool.end();
+  process.exit(0);
+});
