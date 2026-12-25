@@ -170,7 +170,7 @@ details.optional-data>summary{cursor:pointer;font-weight:600;padding:.5rem 0}
 <script src="/assets/vendor/leaflet/leaflet.js"></script>
 <script src="/assets/js/finalidad-sesion.js"></script><script src="/assets/js/app.js"></script>
 <script src="/assets/js/kml-export.js?v=kml-parcelas-v1"></script>
-<script src="/assets/js/coverage-registry.js?v=cobertura-espana-v1"></script><script>window.addEventListener('error',function(e){var s=document.getElementById('unified-status');if(s)s.textContent='Error JS: '+e.message+' en '+(e.filename||'')+':'+e.lineno;});</script><script src="/assets/js/coverage-registry.js?v=cobertura-espana-v1"></script><script src="/assets/js/cadastre.js?v=proceso-unico-v2"></script>
+<script src="/assets/js/coverage-registry.js?v=cobertura-espana-v1"></script><script src="https://cdn.jsdelivr.net/npm/acorn@8.14.0/dist/acorn.min.js"></script><script>fetch('/assets/js/cadastre.js?v=proceso-unico-v2').then(function(r){return r.text();}).then(function(t){var s=document.getElementById('unified-status');try{acorn.parse(t,{ecmaVersion:2022});s.textContent='Acorn OK';}catch(e){s.textContent='Acorn: '+e.message;}});</script><script src="/assets/js/coverage-registry.js?v=cobertura-espana-v1"></script><script src="/assets/js/cadastre.js?v=proceso-unico-v2"></script>
 <script src="/assets/js/relieve3d.js?v=parcelas-rojas-3d-v3"></script>
 </body>
 </html>
