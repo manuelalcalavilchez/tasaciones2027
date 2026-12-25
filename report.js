@@ -15,7 +15,7 @@ import {
   resumenAfecciones,
 } from './territorial.js';
 import { evaluarPlantilla, estadoDocumento } from './plantillas-informe.js';
-import { bloqueFirma } from './informe-archivo.js';
+import { bloqueFirma } from './informe-archivo.js'; import coverage from './coverage-registry.cjs';
 
 // Bloque A (T01-T04). Reglas de maquetación:
 // - El pie se estampa al final bajando temporalmente el margen inferior de
@@ -72,7 +72,7 @@ function subTitle(doc, title, needed = 124) {
   doc.x = MARGIN;
 }
 
-function paragraph(doc, text, { size = 9, color = COLORS.ink, bold = false, gap = 0.45, lineGap = 3 } = {}) {
+function coverageSection(doc, reference) { try { if (!reference) return; const report = coverage.buildCoverageReport(reference, {}); if (!report || !report.ok) return; sectionTitle(doc, 'Cobertura territorial'); paragraph(doc, report.headline + '. ' + report.disclaimer); bullets(doc, report.checks.map((check) => check.label + ': ' + check.outcomeLabel + ' - Fuente: ' + (check.source?.name || 'Sin fuente catalogada') + (check.source?.url ? ' (' + check.source.url + ')' : '') + ' - Estado del conector: ' + check.status + (check.limitations ? '. ' + check.limitations : ''))); } catch { /* La cobertura nunca debe romper el dossier. */ } } function paragraph(doc, text, { size = 9, color = COLORS.ink, bold = false, gap = 0.45, lineGap = 3 } = {}) {
   doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size);
   const altoBloque = doc.heightOfString(String(text), { width: CONTENT_WIDTH, lineGap });
   if (altoBloque > CONTENT_BOTTOM - doc.y && altoBloque < CONTENT_BOTTOM - MARGIN) {
@@ -1428,7 +1428,7 @@ export async function buildCadastralPdf(analysis, options = {}) {
     subTitle(doc, 'Nota sobre autenticidad y validez', 78);
     paragraph(doc, notaAutenticidad, { size: 8, color: COLORS.muted });
 
-    stampFooters(doc, `DOSSIER AGRARIO · DATOS Y FUENTES IDENTIFICADOS${informeId ? ` · ${informeId}` : ''}`);
+    coverageSection(doc, list(data.lotMembers)[0]?.referenceCatastral || list(data.lotMembers)[0]?.parcelReference || reference); stampFooters(doc, `DOSSIER AGRARIO · DATOS Y FUENTES IDENTIFICADOS${informeId ? ` · ${informeId}` : ''}`);
     doc.end();
   });
 }
