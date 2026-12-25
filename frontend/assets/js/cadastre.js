@@ -1291,7 +1291,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const wmsBtn = $('#toggle-catastro-wms');
     if (wmsBtn) wmsBtn.addEventListener('click', () => {
-      if (!state.map || !window.L) { wmsBtn.textContent = 'Comprobar lindes Catastro (procesa primero una referencia)'; return; }
+      if (!state.map || !window.L) { wmsBtn.textContent = 'Comprobar lindes Catastro'; return; }
       if (state.wmsLayer) {
         state.map.removeLayer(state.wmsLayer); state.wmsLayer = null;
         wmsBtn.setAttribute('aria-pressed', 'false'); wmsBtn.classList.remove('primary');
@@ -1305,7 +1305,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     const pngBtn = $('#download-ortofoto-png');
     if (pngBtn) pngBtn.addEventListener('click', async () => {
-      if (!state.map) { pngBtn.textContent = 'Descargar ortofoto PNG (procesa primero una referencia)'; return; }
+      if (!state.map) { pngBtn.textContent = 'Descargar ortofoto PNG'; return; }
       const b = state.map.getBounds(); const size = state.map.getSize();
       const w = 1600; const h = Math.max(600, Math.round(w * size.y / Math.max(size.x, 1)));
       const url = 'https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap'
