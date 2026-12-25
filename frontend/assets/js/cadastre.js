@@ -909,7 +909,7 @@ document.addEventListener('DOMContentLoaded', () => {
       lotSummary.innerHTML = sourceSummary.innerHTML;
       lotSummary.hidden = false;
     } else {
-      const lotCoverageHost = document.querySelector('#lot-territorial-summary'); lotCoverageHost.innerHTML = coverageHtml((lot.data?.sourceReferences || [])[0] || currentReference); lotCoverageHost.hidden = !lotCoverageHost.innerHTML; }
+      const lotCoverageHost = document.querySelector('#lot-territorial-summary'); lotCoverageHost.innerHTML = coverageHtml((lot.data?.sourceReferences || [])[0] || currentReference); lotCoverageHost.hidden = !lotCoverageHost.innerHTML;
     }
     result.hidden = false;
     document.querySelector('#result-reference').textContent = lot.name;
