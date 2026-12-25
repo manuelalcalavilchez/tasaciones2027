@@ -15,14 +15,14 @@
 .process-steps li[data-state=done] .step-state{color:#137333}
 .process-steps li[data-state=error] .step-state{color:#b3261e}
 .process-steps li[data-state=running] .step-state{color:#b06000}
-#map-panel{position:sticky;top:.5rem;z-index:600;background:var(--panel,#fff)}
+.app-main{display:grid;grid-template-columns:minmax(400px,42%) minmax(0,1fr);gap:1rem;align-items:start}.app-top,#unified-entry{grid-column:1/-1}#map-panel{grid-column:1;position:sticky;top:.5rem;z-index:600;background:var(--panel,#fff);max-height:calc(100vh - 1rem);overflow:auto}#analysis-result,#lot-result,#history-details{grid-column:2;min-width:0}
 #parcel-map{height:min(52vh,520px);min-height:320px}
 #map-placeholder{padding:2rem 1rem;text-align:center;border:1px dashed #999;border-radius:.5rem}
 .map-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
 #history-details{margin-top:2rem}
 #history-details>summary{cursor:pointer;font-size:1.15rem;font-weight:700;padding:.75rem 0}
 details.optional-data>summary{cursor:pointer;font-weight:600;padding:.5rem 0}
-@media(max-width:760px){#map-panel{top:0}#parcel-map{height:38vh;min-height:240px}}
+@media(max-width:1100px){.app-main{grid-template-columns:minmax(0,1fr)}#map-panel,#analysis-result,#lot-result,#history-details{grid-column:1}#map-panel{top:0;max-height:64vh}#parcel-map{height:34vh;min-height:240px}}
 </style>
 </head>
 <body>
