@@ -82,7 +82,8 @@ test('mapa 2D: parcelas cerradas en rojo con halo, leyenda y lote por parcelas i
   assert.match(script, /bindTooltip\(esc\(props\.label\)/);
   assert.match(styles, /\.parcel-map-legend/);
   assert.match(styles, /\.parcel-map-label/);
-  assert.match(html, /cadastre\.js\?v=mapa-rojo-lote-v1/);
+  assert.match(html, /kml-export\.js\?v=kml-parcelas-v1/);
+  assert.match(html, /cadastre\.js\?v=mapa-rojo-lote-kml-v2/);
 });
 
 test('pantalla completa 3D ocupa todo el alto y redimensiona Cesium', async () => {

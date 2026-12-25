@@ -16,6 +16,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentGeometrySource = 'Catastro INSPIRE WFS GetParcel';
   let currentGeometryKind = 'parcela_catastral';
   let currentMemberAnalysisIds = [];
+  let currentMemberGeometries = [];
   let currentAnalysisId = null;
   let preTasacionRequest = 0;
   let currentLotId = null;
@@ -25,7 +26,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const number = (value) => value == null ? '—' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(Number(value));
   const esc = (value) => String(value ?? '—').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
-  const xmlEscape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&apos;' }[char]));
 
   function sourceDocHref(source = {}) {
     const name = String(source.name || '').toLowerCase();
@@ -73,22 +73,6 @@ document.addEventListener('DOMContentLoaded', () => {
     anchor.click();
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1200);
-  }
-
-  function polygonToKml(rings) {
-    const ring = (points) => `<LinearRing><coordinates>${points.map(([lng, lat]) => `${lng},${lat},0`).join(' ')}</coordinates></LinearRing>`;
-    const outer = rings?.[0] || [];
-    if (!outer.length) return '';
-    const inner = (rings || []).slice(1).map((points) => `<innerBoundaryIs>${ring(points)}</innerBoundaryIs>`).join('');
-    return `<Polygon><outerBoundaryIs>${ring(outer)}</outerBoundaryIs>${inner}</Polygon>`;
-  }
-
-  function geometryToKml(geometry, reference) {
-    if (!geometry) return '';
-    let body = '';
-    if (geometry.type === 'Polygon') body = polygonToKml(geometry.coordinates);
-    else if (geometry.type === 'MultiPolygon') body = `<MultiGeometry>${geometry.coordinates.map(polygonToKml).join('')}</MultiGeometry>`;
-    return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xmlEscape(reference)}</name><Placemark><name>${xmlEscape(reference)}</name><description>${xmlEscape(currentGeometrySource)} · ${xmlEscape(currentPlace || '')}</description>${body}</Placemark></Document></kml>`;
   }
 
   function shortParcelLabel(reference) {
@@ -166,6 +150,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const memberGeometries = Array.isArray(options.memberGeometries)
       ? options.memberGeometries.filter(member => member?.geometry)
       : [];
+    // Exportación KML/GeoJSON del lote: parcelas INSPIRE individuales.
+    // currentGeometry sigue siendo la unión para análisis territorial/mapa
+    // opcional, pero nunca debe sustituir a las parcelas en el KML.
+    currentMemberGeometries = memberGeometries;
     const isLotView = memberGeometries.length > 1;
     const parcelFeatures = isLotView
       ? memberGeometries.map(member => ({
@@ -237,20 +225,71 @@ document.addEventListener('DOMContentLoaded', () => {
     window.setTimeout(() => mapInstance?.invalidateSize(), 120);
   }
 
+  function isLotExport() {
+    return currentGeometryKind === 'lote_catastral' || currentGeometryKind === 'lote_sigpac';
+  }
+
   function exportGeoJSON() {
+    if (isLotExport()) {
+      if (!currentMemberGeometries.length) {
+        window.alert('No están disponibles las geometrías individuales de las parcelas del lote. Vuelve a abrir el lote y reintenta la descarga; no se exporta la unión del lote como si fueran las parcelas.');
+        return;
+      }
+      const collection = {
+        type: 'FeatureCollection',
+        name: currentReference,
+        source: 'Catastro INSPIRE WFS GetParcel · parcelas individuales del lote',
+        generatedAt: new Date().toISOString(),
+        features: currentMemberGeometries.map(member => ({
+          type: 'Feature',
+          geometry: member.geometry,
+          properties: {
+            referenceCatastral: member.referenceCatastral || null,
+            parcelReference: member.parcelReference || null,
+            areaM2: member.areaM2 ?? null,
+            source: 'Catastro INSPIRE WFS GetParcel',
+          },
+        })),
+      };
+      downloadFile(`lote-parcelas-${String(currentReference).replace(/[^a-zA-Z0-9_-]/g, '-')}.geojson`, JSON.stringify(collection, null, 2), 'application/geo+json;charset=utf-8');
+      return;
+    }
     if (!currentGeometry) return;
-    const properties = currentGeometryKind === 'parcela_catastral'
-      ? { referenceCatastral: currentReference, municipality: currentPlace, areaM2: currentArea }
-      : { lotName: currentReference, lotType: currentGeometryKind, memberAnalysisIds: currentMemberAnalysisIds, areaM2: currentArea, areaMethod: 'Geometría unificada; las intersecciones se cuentan una sola vez' };
-    const feature = { type: 'Feature', geometry: currentGeometry, properties: { ...properties, generatedAt: new Date().toISOString(), source: currentGeometrySource } };
-    const prefix = currentGeometryKind === 'parcela_catastral' ? 'parcela' : currentGeometryKind === 'lote_sigpac' ? 'lote-sigpac' : 'lote-catastral';
-    downloadFile(`${prefix}-${String(currentReference).replace(/[^a-zA-Z0-9_-]/g, '-')}.geojson`, JSON.stringify(feature, null, 2), 'application/geo+json;charset=utf-8');
+    const feature = { type: 'Feature', geometry: currentGeometry, properties: { referenceCatastral: currentReference, municipality: currentPlace, areaM2: currentArea, generatedAt: new Date().toISOString(), source: currentGeometrySource } };
+    downloadFile(`parcela-${String(currentReference).replace(/[^a-zA-Z0-9_-]/g, '-')}.geojson`, JSON.stringify(feature, null, 2), 'application/geo+json;charset=utf-8');
   }
 
   function exportKML() {
-    if (!currentGeometry) return;
-    const prefix = currentGeometryKind === 'parcela_catastral' ? 'parcela' : currentGeometryKind === 'lote_sigpac' ? 'lote-sigpac' : 'lote-catastral';
-    downloadFile(`${prefix}-${String(currentReference).replace(/[^a-zA-Z0-9_-]/g, '-')}.kml`, geometryToKml(currentGeometry, currentReference), 'application/vnd.google-earth.kml+xml;charset=utf-8');
+    const builder = window.TasacionesKml;
+    if (!builder) {
+      window.alert('El exportador KML no se ha cargado. Recarga la página con Ctrl+F5 y reintenta.');
+      return;
+    }
+    let kml = '';
+    let filename = '';
+    if (isLotExport()) {
+      if (!currentMemberGeometries.length) {
+        window.alert('No están disponibles las geometrías individuales de las parcelas del lote. Vuelve a abrir el lote y reintenta la descarga; no se exporta la unión del lote ni la unión SIGPAC como KML de parcelas.');
+        return;
+      }
+      kml = builder.buildLotKml({ lotName: currentReference, members: currentMemberGeometries, lotType: currentGeometryKind });
+      filename = `lote-parcelas-${String(currentReference).replace(/[^a-zA-Z0-9_-]/g, '-')}.kml`;
+    } else {
+      if (!currentGeometry) return;
+      kml = builder.buildParcelKml({
+        reference: currentReference,
+        parcelReference: String(currentReference || '').slice(0, 14),
+        areaM2: currentArea,
+        geometry: currentGeometry,
+        place: currentPlace,
+      });
+      filename = `parcela-${String(currentReference).replace(/[^a-zA-Z0-9_-]/g, '-')}.kml`;
+    }
+    if (!kml) {
+      window.alert('La geometría disponible no forma un polígono cerrado exportable a KML.');
+      return;
+    }
+    downloadFile(filename, kml, 'application/vnd.google-earth.kml+xml;charset=utf-8');
   }
 
   document.querySelector('#export-geojson')?.addEventListener('click', exportGeoJSON);
@@ -861,8 +900,8 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#result-area').textContent = number(lot.areaM2);
     currentGeometryKind = lot.type === 'sigpac' ? 'lote_sigpac' : 'lote_catastral';
     currentGeometrySource = lot.type === 'sigpac'
-      ? 'FEGA SIGPAC OGC API Features · recintos disueltos por referencia SIGPAC compuesta'
-      : 'Catastro INSPIRE WFS GetParcel · unión geométrica de parcelas seleccionadas';
+      ? 'Catastro INSPIRE WFS GetParcel · parcelas catastrales de origen del lote SIGPAC (KML sin unión de recintos ni caminos)'
+      : 'Catastro INSPIRE WFS GetParcel · parcelas individuales del lote (KML sin unión geométrica)';
     currentMemberAnalysisIds = lot.memberAnalysisIds || lot.data?.sourceAnalysisIds || [];
     createMap(lot.geometry, lot.name, lot.areaM2, `${lot.memberCount || lot.memberAnalysisIds?.length || 0} elementos agrupados`, lot.data?.sourceProvinces?.join(', ') || null, { memberGeometries: lot.memberGeometries || [] });
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });

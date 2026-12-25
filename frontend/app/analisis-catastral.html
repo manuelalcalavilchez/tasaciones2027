@@ -110,7 +110,7 @@
                 <option value="SIGPAC">SIGPAC histórico</option><option value="OLISTAT">Vuelo OLISTAT 1997–1998</option><option value="Nacional_1981-1986">Vuelo Nacional 1981–1986</option><option value="Interministerial_1973-1986">Vuelo Interministerial 1973–1986</option><option value="AMS_1956-1957">Vuelo americano 1956–1957</option>
               </select>
               <div class="map-export"><button class="button small-button" type="button" id="export-geojson">GeoJSON</button><button class="button small-button" type="button" id="export-kml">KML</button></div>
-              <small class="muted">El KML puede incluir geometría catastral original; su redistribución está sujeta a las condiciones de la DGC.</small>
+              <small class="muted">KML del lote: una parcela catastral INSPIRE cerrada por Placemark, en rojo; no incluye la unión del lote ni recintos/caminos SIGPAC. Puede incluir geometría catastral original; su redistribución está sujeta a las condiciones de la DGC.</small>
             </div>
           </div>
           <p id="map-empty" class="notice" hidden>Esta parcela no tiene geometría disponible para situar el mapa ni el relieve 3D.</p>
@@ -171,7 +171,8 @@
   </div>
   <script src="/assets/vendor/leaflet/leaflet.js"></script>
   <script src="/assets/js/finalidad-sesion.js"></script><script src="/assets/js/app.js"></script>
-  <script src="/assets/js/cadastre.js?v=mapa-rojo-lote-v1"></script>
+  <script src="/assets/js/kml-export.js?v=kml-parcelas-v1"></script>
+  <script src="/assets/js/cadastre.js?v=mapa-rojo-lote-kml-v2"></script>
   <script src="/assets/js/relieve3d.js?v=fullscreen-3d-v2"></script>
 </body>
 </html>
