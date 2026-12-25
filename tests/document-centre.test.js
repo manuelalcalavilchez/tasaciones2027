@@ -121,11 +121,14 @@ test('cadastral report action downloads the server PDF and records it in the doc
   assert.match(script, /generate-analysis-report/);
 });
 
-test('valuation screen exposes a working server-generated PDF download action', async () => {
-  const [html, script] = await Promise.all([read('frontend/app/valoraciones.html'), read('frontend/assets/js/valuaciones.js')]);
-  assert.match(html, /id="download-valuation-report"/);
+test('valuation screen is gated off in dossier-only deployment', async () => {
+  const [html, script, server] = await Promise.all([read('frontend/app/valoraciones.html'), read('frontend/assets/js/valuaciones.js'), read('server.js')]);
+  assert.match(html, /Valoración no activada/);
+  assert.doesNotMatch(html, /id="download-valuation-report"|valuaciones\.js/);
+  // El script dormido conserva la acción para un despliegue futuro, pero
+  // el servidor bloquea generar/regenerar PDF de valoración con el gate.
   assert.match(script, /\/api\/valuations\/\$\{encodeURIComponent\(current\.id\)\}\/report\.pdf/);
-  assert.match(script, /URL\.createObjectURL\(blob\)/);
+  assert.match(server, /app\.get\('\/api\/valuations\/:id\/report\.pdf', requireAuth, dossierOnlyBlock/);
 });
 
 
@@ -219,7 +222,7 @@ test('document library labels historical out-of-scope records as read-only and h
   assert.match(server, /AS "outOfScope"/);
   assert.match(script, /report\.outOfScope === true/);
   assert.match(script, /Solo consulta | no se regenera como informe agrario/);
-  assert.match(script, /const download = outOfScope \? '<span class=/);
+  assert.match(script, /const download = \(outOfScope \|\| report\.reportType === 'valuation'\) \? '<span class=/);
 });
 
 

@@ -109,9 +109,11 @@ test('corrección 3: T13 tabla de testigos en navegador desde la misma fuente qu
     readFile(new URL('../frontend/app/valoraciones.html', import.meta.url), 'utf8'),
     readFile(new URL('../frontend/assets/js/valuaciones.js', import.meta.url), 'utf8'),
   ]);
-  assert.match(html, /id="testigos-homogeneizados"/);
-  assert.match(html, /id="testigos-rows"/);
-  assert.match(html, /table-scroll/);
+  // Gate dossier-only: la página desplegada es aviso de no activado y no
+  // carga la tabla; renderTestigos queda dormido en valuaciones.js y el
+  // fixture sigue probando la misma fuente que el PDF.
+  assert.match(html, /Valoración no activada/);
+  assert.doesNotMatch(html, /id="testigos-rows"|valuaciones\.js/);
   assert.match(script, /function renderTestigos\(calculations\)/);
   assert.match(script, /calculations\?\.comparacion/);
   assert.match(script, /Excluido: \$\{fila\.motivoExclusion/);

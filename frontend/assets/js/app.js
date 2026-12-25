@@ -149,7 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!r.ok) throw new Error('API error');
       return r.json();
     }).then(data => {
-      for (const key of ['expedientes', 'parcelas', 'valoraciones']) {
+      for (const key of ['expedientes', 'parcelas']) {
         const node = document.querySelector('[data-stat="' + key + '"]');
         if (node) node.textContent = data[key] ?? '—';
       }
@@ -249,7 +249,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const renderRows = (records) => {
       if (!listNode) return;
       if (!records.length) {
-        listNode.innerHTML = '<tr><td colspan="7" class="table-empty">Todavía no hay expedientes. Puedes crear el primero desde el formulario.</td></tr>';
+        listNode.innerHTML = '<tr><td colspan="6" class="table-empty">Todavía no hay expedientes históricos.</td></tr>';
         return;
       }
       listNode.innerHTML = records.map((item) => {
@@ -260,12 +260,7 @@ document.addEventListener('DOMContentLoaded', () => {
           '<td>' + escapeHtml(item.referenceCatastral || '—') + '</td>' +
           '<td>' + escapeHtml(item.municipality || '—') + '</td>' +
           '<td>' + (item.surfaceArea ? escapeHtml(item.surfaceArea) + ' m²' : '—') + '</td>' +
-          '<td>' + money(item.valuation) + '</td>' +
-          '<td><div class="table-actions">' +
-            '<input aria-label="Nueva valoración" type="number" min="0" step="0.01" value="' + escapeHtml(item.valuation ?? 0) + '" data-valuation-id="' + id + '">' +
-            '<button type="button" data-save-valuation="' + id + '">Guardar</button>' +
-            '<button type="button" class="danger" data-delete-appraisal="' + id + '">Borrar</button>' +
-          '</div></td>' +
+          '<td><span class="muted">Solo consulta</span></td>' +
         '</tr>';
       }).join('');
     };
@@ -282,7 +277,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (countNode) countNode.textContent = records.length + (records.length === 1 ? ' expediente guardado' : ' expedientes guardados');
       } catch (error) {
         if (countNode) countNode.textContent = 'Error de conexión';
-        if (listNode) listNode.innerHTML = '<tr><td colspan="7" class="table-empty">No se han podido consultar los datos. ' + escapeHtml(error.message) + '</td></tr>';
+        if (listNode) listNode.innerHTML = '<tr><td colspan="6" class="table-empty">No se han podido consultar los datos. ' + escapeHtml(error.message) + '</td></tr>';
       }
     };
 

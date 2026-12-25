@@ -200,6 +200,17 @@ function requireAdmin(req, res, next) {
 // data.initialAssumptions: sin migración y compatible con análisis previos
 // (sin tipoSalida: con finalidad = informe, sin finalidad = dossier).
 // Ningún texto promete conformidad ECO/805/2003 ni tasación homologada.
+// Gate de despliegue autorizado por Manuel (2026-12-25): solo dossier
+// territorial. Activo por defecto; TASACIONES_DOSSIER_ONLY=0 lo desactiva
+// en un despliegue futuro expresamente autorizado. Los datos históricos
+// de valoración se conservan en BD, pero no se crea/edita/regenera nada.
+const DOSSIER_ONLY = !['0', 'false', 'no', 'off'].includes(
+  String(process.env.TASACIONES_DOSSIER_ONLY ?? '1').trim().toLowerCase());
+const DOSSIER_ONLY_MESSAGE = 'Despliegue solo dossier territorial: el informe de valoración, las finalidades hipotecaria/ECO, el CEE como requisito y las hojas de valoración no están activados. Los datos históricos se conservan sin modificarse.';
+function dossierOnlyBlock(req, res, next) {
+  if (DOSSIER_ONLY) return res.status(422).json({ detail: DOSSIER_ONLY_MESSAGE, code: 'DOSSIER_ONLY' });
+  return next();
+}
 const TIPOS_SALIDA = new Set(['dossier_sin_valor', 'informe_valoracion']);
 const FINALIDADES_T10 = new Set(['hipotecaria', 'eco805', 'otra']);
 const ESTADOS_CEE_T10 = new Set(['registrado', 'solicitud', 'no_aportado', 'no_aplica', 'no_comprobado']);
@@ -221,7 +232,8 @@ const ALCANCE_POR_SALIDA = {
 const REGLA_CEE = 'Regla CEE: solo se pide cuando hay edificación (catastral, declarada u observada no catastrada) y la finalidad lo hace pertinente (garantía hipotecaria u otra finalidad ECO; en otra finalidad se registra si se aporta, sin bloquear). Sin edificación catastral no se pide. «No aportado», «no aplica» y «no comprobado» son estados distintos.';
 const CONCLUSION_SIN_EDIFICACION = 'Sin edificación catastral según Catastro; CEE no aplicable según los datos consultados';
 
-function derivarTipoSalida(assumptions = {}) {
+function derivarTipoSalida(assumptions = {}, dossierOnly = DOSSIER_ONLY) {
+  if (dossierOnly) return 'dossier_sin_valor';
   if (TIPOS_SALIDA.has(assumptions.tipoSalida)) return assumptions.tipoSalida;
   return FINALIDADES_T10.has(assumptions.finalidad) ? 'informe_valoracion' : 'dossier_sin_valor';
 }
@@ -231,16 +243,21 @@ function error422(message) { const error = new Error(message); error.status = 42
 // Valida/guarda tipoSalida+finalidad+CEE sobre normalizeTasacionInputs
 // (pre-tasar.js), que descarta campos nuevos y no conoce finalidad null ni
 // estadoCee «no_comprobado»: se le pasan placeholders y se restaura después.
-function normalizeAssumptionsWithSalida(body = {}) {
+function normalizeAssumptionsWithSalida(body = {}, dossierOnly = DOSSIER_ONLY) {
   const source = body.initialAssumptions && typeof body.initialAssumptions === 'object' && !Array.isArray(body.initialAssumptions)
     ? body.initialAssumptions : {};
+  const tipoSolicitado = String(source.tipoSalida || '').trim().toLowerCase();
+  const finalidadSolicitada = String(source.finalidad || '').trim().toLowerCase();
+  if (dossierOnly && (tipoSolicitado === 'informe_valoracion' || FINALIDADES_T10.has(finalidadSolicitada))) {
+    throw error422(DOSSIER_ONLY_MESSAGE);
+  }
   if (source.tipoSalida != null && source.tipoSalida !== '' && !TIPOS_SALIDA.has(String(source.tipoSalida).trim().toLowerCase())) {
     throw error422('El tipo de salida no es válido: dossier_sin_valor o informe_valoracion.');
   }
   const tipoSalida = derivarTipoSalida({
     tipoSalida: String(source.tipoSalida || '').trim().toLowerCase() || undefined,
     finalidad: String(source.finalidad || '').trim().toLowerCase() || undefined,
-  });
+  }, dossierOnly);
   const manual = source.edificacionObservadaNoCatastrada === true;
   const nota = String(source.notaEdificacionManual || '').trim().slice(0, 500);
   let fecha = String(source.fechaCorreccionManual || '').trim();
@@ -291,9 +308,9 @@ function normalizeAssumptionsWithSalida(body = {}) {
 // edificacion { unidadesConstructivas, superficieConstruidaM2,
 // estadoConstruccion, observadaNoCatastrada, notaEdificacionManual,
 // fechaCorreccionManual } } }, además de tipoSalida/finalidad en la raíz.
-function buildSalidaPayload(data = {}) {
+function buildSalidaPayload(data = {}, dossierOnly = DOSSIER_ONLY) {
   const a = data?.initialAssumptions && typeof data.initialAssumptions === 'object' ? data.initialAssumptions : {};
-  const tipoSalida = derivarTipoSalida(a);
+  const tipoSalida = derivarTipoSalida(a, dossierOnly);
   const finalidad = tipoSalida === 'dossier_sin_valor' ? null : (FINALIDADES_T10.has(a.finalidad) ? a.finalidad : null);
   const estadoConstruccion = String(a.estadoConstruccion || 'desconocido').toLowerCase();
   const estadoDeclarado = ESTADOS_CEE_T10.has(a.estadoCee) ? a.estadoCee : 'no_aportado';
@@ -360,15 +377,15 @@ function buildSalidaPayload(data = {}) {
     + (pertinente ? ' La finalidad elegida lo hace pertinente para continuar la valoración.' : ' En esta finalidad se registra si se aporta, sin bloquear.')) };
 }
 
-function withSalidaPayload(analysisRow) {
-  const salida = buildSalidaPayload(analysisRow?.data || {});
+function withSalidaPayload(analysisRow, dossierOnly = DOSSIER_ONLY) {
+  const salida = buildSalidaPayload(analysisRow?.data || {}, dossierOnly);
   return {
     ...analysisRow, tipoSalida: salida.tipoSalida, finalidad: salida.finalidad, salida,
     data: { ...(analysisRow?.data || {}), salida },
   };
 }
-function withSalidaValuation(row) {
-  const salida = buildSalidaPayload(row?.analysis_data || {});
+function withSalidaValuation(row, dossierOnly = DOSSIER_ONLY) {
+  const salida = buildSalidaPayload(row?.analysis_data || {}, dossierOnly);
   return {
     ...row, tipoSalida: salida.tipoSalida, finalidad: salida.finalidad, salida,
     analysis_data: { ...(row?.analysis_data || {}), salida },
@@ -386,7 +403,7 @@ function normalizedUsername(body) {
 app.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
-    res.json({ status: 'ok', service: 'tasaciones-api', database: 'connected' });
+    res.json({ status: 'ok', service: 'tasaciones-api', database: 'connected', dossierOnly: DOSSIER_ONLY, gitSha: process.env.GIT_SHA && process.env.GIT_SHA !== 'undefined' ? process.env.GIT_SHA : null });
   } catch {
     res.status(503).json({ status: 'error', database: 'disconnected' });
   }
@@ -509,7 +526,7 @@ app.get('/api/appraisals', requireAuth, async (_req, res) => {
   res.json(result.rows.map(row => row.data));
 });
 
-app.post('/api/appraisals', requireAuth, async (req, res) => {
+app.post('/api/appraisals', requireAuth, dossierOnlyBlock, async (req, res) => {
   const item = req.body;
   if (!item || typeof item.id !== 'string' || typeof item.expediente !== 'string' || !item.referenceCatastral) {
     return res.status(422).json({ detail: 'Identificador, expediente y referencia catastral son obligatorios' });
@@ -527,7 +544,7 @@ app.post('/api/appraisals', requireAuth, async (req, res) => {
   }
 });
 
-app.patch('/api/appraisals/:id', requireAuth, async (req, res) => {
+app.patch('/api/appraisals/:id', requireAuth, dossierOnlyBlock, async (req, res) => {
   const valuation = Number(req.body?.valuation);
   if (!Number.isFinite(valuation) || valuation < 0) return res.status(422).json({ detail: 'Valoración no válida' });
   const result = await pool.query(
@@ -539,7 +556,7 @@ app.patch('/api/appraisals/:id', requireAuth, async (req, res) => {
   res.json(result.rows[0].data);
 });
 
-app.delete('/api/appraisals/:id', requireAuth, requireAdmin, async (req, res) => {
+app.delete('/api/appraisals/:id', requireAuth, requireAdmin, dossierOnlyBlock, async (req, res) => {
   const result = await pool.query('DELETE FROM appraisals WHERE id = $1 RETURNING expediente', [req.params.id]);
   if (!result.rowCount) return res.status(404).json({ detail: 'Expediente no encontrado' });
   await audit(req, 'delete', 'appraisal', req.params.id, { expediente: result.rows[0].expediente });
@@ -565,7 +582,7 @@ app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
   const analyses = await pool.query('SELECT COUNT(*)::int AS count FROM cadastral_analyses');
   const valuations = await pool.query('SELECT COUNT(*)::int AS count FROM valuation_cases');
   const parcels = await pool.query('SELECT COUNT(DISTINCT parcel_reference)::int AS count FROM cadastral_analyses');
-  res.json({ expedientes: result.rows[0].count, parcelas: parcels.rows[0].count, valoraciones: valuations.rows[0].count });
+  res.json({ expedientes: result.rows[0].count, parcelas: parcels.rows[0].count, valoraciones: DOSSIER_ONLY ? 0 : valuations.rows[0].count, dossierOnly: DOSSIER_ONLY });
 });
 
 
@@ -678,7 +695,7 @@ app.get('/api/reports', requireAuth, async (req, res, next) => {
       ORDER BY r.generated_at DESC
       LIMIT 250
     `, values);
-    res.json(result.rows);
+    res.json(DOSSIER_ONLY ? result.rows.filter(row => row.reportType !== 'valuation') : result.rows);
   } catch (error) { next(error); }
 });
 
@@ -824,6 +841,9 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
       return res.send(pdf);
     }
     const report = result.rows[0];
+    if (DOSSIER_ONLY && report.report_type === 'valuation') {
+      return res.status(422).json({ detail: DOSSIER_ONLY_MESSAGE, code: 'DOSSIER_ONLY' });
+    }
     if (report.report_type === 'lot') {
       const lotResult = await pool.query(
         isAdmin ? 'SELECT * FROM cadastral_lots WHERE id = $1' : 'SELECT * FROM cadastral_lots WHERE id = $1 AND created_by = $2',
@@ -1159,7 +1179,7 @@ app.get('/api/valuations', requireAuth, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.post('/api/valuations', requireAuth, async (req, res, next) => {
+app.post('/api/valuations', requireAuth, dossierOnlyBlock, async (req, res, next) => {
   try {
     const analysisId = String(req.body?.analysisId || '');
     const analysis = await getOwnedAnalysis(req, analysisId);
@@ -1192,7 +1212,7 @@ app.get('/api/valuations/:id', requireAuth, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
+app.put('/api/valuations/:id', requireAuth, dossierOnlyBlock, async (req, res, next) => {
   const client = await pool.connect();
   try {
     const row = await getValuationCase(req, req.params.id);
@@ -1246,7 +1266,7 @@ app.put('/api/valuations/:id', requireAuth, async (req, res, next) => {
 
 
 
-app.get('/api/valuations/:id/report.pdf', requireAuth, async (req, res, next) => {
+app.get('/api/valuations/:id/report.pdf', requireAuth, dossierOnlyBlock, async (req, res, next) => {
   try {
     const row = await getValuationCase(req, req.params.id);
     if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });

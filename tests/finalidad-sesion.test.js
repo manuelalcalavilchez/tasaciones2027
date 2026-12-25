@@ -71,8 +71,10 @@ test('dossier sin valor no exige finalidad ni CEE y guarda nulos honestos', () =
   assert.equal(decision.bloquea, false);
   assert.equal(decision.finalidad, null);
   assert.match(decision.conclusion, /dossier territorial sin valor/);
-  assert.match(analisisHtml, /id="tasacion-tipo-salida"[\s\S]*?value="dossier_sin_valor" selected/);
-  assert.match(analisisHtml, /id="tasacion-finalidad-wrap" hidden/);
+  // Despliegue solo dossier: salida oculta fija, sin selectores de
+  // finalidad/CEE ni opción de informe de valoración.
+  assert.match(analisisHtml, /type="hidden" id="tasacion-tipo-salida"[^>]*value="dossier_sin_valor"/);
+  assert.doesNotMatch(analisisHtml, /value="informe_valoracion"|value="hipotecaria"|value="eco805"|tasacion-finalidad-wrap|tasacion-cee-wrap/);
   assert.match(cadastreJs, /Dossier sin valor: no se pide finalidad financiera ni CEE/);
 });
 
@@ -80,8 +82,9 @@ test('informe exige finalidad; «otra finalidad ECO» separada de garantía hipo
   assert.throws(() => T10.normalizarSalida({ tipoSalida: 'informe_valoracion' }), /Elige la finalidad/);
   assert.equal(T10.normalizarSalida(informe({ finalidad: 'eco805' })).finalidad, 'eco805');
   assert.match(T10.FINALIDAD_ETIQUETAS.eco805, /distinta de garantía hipotecaria/);
-  assert.match(analisisHtml, /value="eco805">Otra finalidad ECO \(distinta de garantía hipotecaria\)/);
-  assert.match(analisisHtml, /value="otra">Otra finalidad \(compraventa, fiscal, judicial, expropiación/);
+  // La lógica T10 sigue existiendo dormida, pero la UI desplegada no
+  // ofrece finalidad alguna (gate dossier-only).
+  assert.doesNotMatch(analisisHtml, /Otra finalidad ECO|Garantía hipotecaria/);
   assert.doesNotMatch(analisisHtml, /incluida en Orden ECO/);
 });
 
@@ -158,21 +161,18 @@ test('edificación observada no catastrada: corrección manual con nota y fecha'
   assert.equal(guardado.fechaCorreccionManual, '2026-12-25');
 });
 
-test('regla CEE visible en pantalla y estados distintos en el formulario', () => {
-  assert.match(analisisHtml, /id="cee-regla"[^>]*>Regla CEE: solo se pide cuando hay edificación/);
-  assert.match(analisisHtml, /«No aportado», «no aplica» y «no comprobado» son estados distintos/);
-  for (const estado of ['no_aportado', 'no_comprobado', 'registrado', 'solicitud', 'no_aplica']) {
-    assert.match(analisisHtml, new RegExp(`<option value="${estado}">`));
-  }
-  assert.match(analisisHtml, /id="tasacion-edificacion-manual"/);
-  assert.match(analisisHtml, /id="cee-conclusion"/);
+test('gate dossier: sin regla ni selector CEE en pantalla', () => {
+  assert.doesNotMatch(analisisHtml, /id="cee-regla"|<select id="tasacion-cee"|<option value="registrado">/);
+  assert.match(analisisHtml, /Salida única en este despliegue: dossier territorial sin valor/);
+  assert.match(analisisHtml, /no pide finalidad financiera ni CEE/);
+  assert.match(analisisHtml, /type="hidden" id="tasacion-cee"[^>]*value="no_aplica"/);
 });
 
 // --- Payload PDF y servidor --------------------------------------------------
 test('finalidad y tipoSalida viajan al generador PDF en todos los caminos', () => {
-  assert.match(server, /function buildSalidaPayload\(data = \{\}\)/);
-  assert.match(server, /function withSalidaPayload\(analysisRow\) \{[\s\S]*?tipoSalida: salida\.tipoSalida, finalidad: salida\.finalidad, salida,/);
-  assert.match(server, /function withSalidaValuation\(row\) \{[\s\S]*?tipoSalida: salida\.tipoSalida, finalidad: salida\.finalidad, salida,/);
+  assert.match(server, /function buildSalidaPayload\(data = \{\}, dossierOnly = DOSSIER_ONLY\)/);
+  assert.match(server, /function withSalidaPayload\(analysisRow, dossierOnly = DOSSIER_ONLY\) \{[\s\S]*?tipoSalida: salida\.tipoSalida, finalidad: salida\.finalidad, salida,/);
+  assert.match(server, /function withSalidaValuation\(row, dossierOnly = DOSSIER_ONLY\) \{[\s\S]*?tipoSalida: salida\.tipoSalida, finalidad: salida\.finalidad, salida,/);
   // attachSourceDocuments envuelve con salida: lo reciben buildCadastralPdf
   // (x3) y cada miembro de buildLotPdf (x2); la valoración se envuelve al
   // construir documentedValuation (x2).
@@ -209,7 +209,7 @@ test('ningún texto promete conformidad ECO ni homologación', () => {
 
 // Lógica real de server.js: se extrae el bloque T10 y se ejecuta con el
 // normalizeTasacionInputs real (importar server.js exigiría BD, ver arriba).
-const bloqueT10 = server.slice(server.indexOf('const TIPOS_SALIDA'), server.indexOf('\nfunction normalizedUsername'));
+const bloqueT10 = server.slice(server.indexOf('const DOSSIER_ONLY'), server.indexOf('\nfunction normalizedUsername'));
 const servidor = new Function('normalizeTasacionInputs',
   bloqueT10 + '\nreturn { normalizeAssumptionsWithSalida, buildSalidaPayload, withSalidaPayload, withSalidaValuation };'
 )(normalizeTasacionInputs);
@@ -227,18 +227,18 @@ test('servidor: dossier guarda finalidad null y CEE no_aplica sin exigir finalid
 test('servidor: informe conserva no_comprobado y exige finalidad y nota manual', () => {
   const { initialAssumptions } = servidor.normalizeAssumptionsWithSalida({
     initialAssumptions: { tipoSalida: 'informe_valoracion', finalidad: 'eco805', estadoConstruccion: 'terminado', estadoCee: 'no_comprobado' },
-  });
+  }, false);
   assert.equal(initialAssumptions.finalidad, 'eco805');
   assert.equal(initialAssumptions.estadoCee, 'no_comprobado');
   assert.throws(() => servidor.normalizeAssumptionsWithSalida({
     initialAssumptions: { tipoSalida: 'informe_valoracion', estadoConstruccion: 'terminado' },
-  }), /Elige la finalidad/);
+  }, false), /Elige la finalidad/);
   assert.throws(() => servidor.normalizeAssumptionsWithSalida({
     initialAssumptions: { tipoSalida: 'informe_valoracion', finalidad: 'hipotecaria', estadoConstruccion: 'sin_edificacion', edificacionObservadaNoCatastrada: true },
-  }), /requiere una nota/);
+  }, false), /requiere una nota/);
   const manual = servidor.normalizeAssumptionsWithSalida({
     initialAssumptions: { tipoSalida: 'informe_valoracion', finalidad: 'hipotecaria', estadoConstruccion: 'sin_edificacion', estadoCee: 'no_aportado', edificacionObservadaNoCatastrada: true, notaEdificacionManual: 'Nave no catastrada' },
-  }).initialAssumptions;
+  }, false).initialAssumptions;
   assert.match(manual.fechaCorreccionManual, /^\d{4}-\d{2}-\d{2}$/, 'fecha de corrección por defecto: hoy');
 });
 
@@ -246,7 +246,7 @@ test('servidor: payload PDF con conclusión CEE y campos raíz tipoSalida/finali
   const sinEdificacion = servidor.buildSalidaPayload({
     constructions: [],
     initialAssumptions: { tipoSalida: 'informe_valoracion', finalidad: 'hipotecaria', estadoConstruccion: 'sin_edificacion', estadoCee: 'no_aplica' },
-  });
+  }, false);
   assert.equal(sinEdificacion.cee.estado, 'no_aplica');
   assert.equal(sinEdificacion.cee.bloquea, false);
   assert.equal(sinEdificacion.cee.conclusion, 'Sin edificación catastral según Catastro; CEE no aplicable según los datos consultados.');
@@ -258,7 +258,7 @@ test('servidor: payload PDF con conclusión CEE y campos raíz tipoSalida/finali
       constructions: [],
       initialAssumptions: { tipoSalida: 'informe_valoracion', finalidad: 'hipotecaria', estadoConstruccion: 'sin_edificacion', estadoCee: 'no_aportado', edificacionObservadaNoCatastrada: true, notaEdificacionManual: 'Nave', fechaCorreccionManual: '2026-12-25' },
     },
-  });
+  }, false);
   assert.equal(manual.tipoSalida, 'informe_valoracion');
   assert.equal(manual.finalidad, 'hipotecaria');
   assert.equal(manual.salida.cee.bloquea, true);

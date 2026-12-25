@@ -306,7 +306,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const warningsNode = document.querySelector('#analysis-warnings');
     notice.hidden = true;
     notice.textContent = '';
-    statusNode.textContent = 'Comprobando los requisitos previos a la valoración…';
+    statusNode.textContent = 'Comprobando el dossier territorial…';
     try {
       const response = await fetch(`/api/validations/pre-tasar?analysisId=${encodeURIComponent(analysisId)}`, { credentials: 'same-origin' });
       const validation = await response.json().catch(() => ({}));
@@ -331,14 +331,15 @@ document.addEventListener('DOMContentLoaded', () => {
   // T10: tipo de salida (dossier sin valor vs informe por finalidad) y
   // decisión CEE condicional. La lógica pura vive en finalidad-sesion.js.
   function salidaFormValues() {
+    // Despliegue solo dossier: salida forzada, sin finalidad ni CEE.
     return {
-      tipoSalida: document.querySelector('#tasacion-tipo-salida')?.value || 'dossier_sin_valor',
-      finalidad: document.querySelector('#tasacion-finalidad')?.value || null,
+      tipoSalida: 'dossier_sin_valor',
+      finalidad: null,
       estadoConstruccion: document.querySelector('#tasacion-estado-construccion')?.value || 'desconocido',
-      estadoCee: document.querySelector('#tasacion-cee')?.value || 'no_aportado',
-      edificacionObservadaNoCatastrada: document.querySelector('#tasacion-edificacion-manual')?.checked === true,
-      notaEdificacionManual: document.querySelector('#tasacion-edificacion-manual-nota')?.value || '',
-      fechaCorreccionManual: document.querySelector('#tasacion-edificacion-manual-fecha')?.value || '',
+      estadoCee: 'no_aplica',
+      edificacionObservadaNoCatastrada: false,
+      notaEdificacionManual: '',
+      fechaCorreccionManual: '',
     };
   }
 
@@ -421,12 +422,10 @@ document.addEventListener('DOMContentLoaded', () => {
       : (knownBuiltSurfaces.length ? knownBuiltSurfaces.reduce((sum, value) => sum + value, 0) : null);
     // Compatibilidad: análisis existentes sin tipoSalida pero con finalidad
     // se abren como informe; sin finalidad, como dossier sin valor.
-    document.querySelector('#tasacion-tipo-salida').value = window.TasacionesT10
-      ? window.TasacionesT10.derivarTipoSalida(initialAssumptions)
-      : (initialAssumptions.tipoSalida || (initialAssumptions.finalidad ? 'informe_valoracion' : 'dossier_sin_valor'));
-    document.querySelector('#tasacion-finalidad').value = initialAssumptions.finalidad || 'hipotecaria';
+    document.querySelector('#tasacion-tipo-salida').value = 'dossier_sin_valor';
+    document.querySelector('#tasacion-finalidad').value = '';
     document.querySelector('#tasacion-estado-construccion').value = initialAssumptions.estadoConstruccion || (hasBuildings ? 'desconocido' : 'sin_edificacion');
-    document.querySelector('#tasacion-cee').value = initialAssumptions.estadoCee || 'no_aportado';
+    document.querySelector('#tasacion-cee').value = 'no_aplica';
     document.querySelector('#tasacion-cee-fecha').value = initialAssumptions.ceeFechaRegistro || '';
     document.querySelector('#tasacion-cee-calificacion-energia').value = initialAssumptions.ceeCalificacionEnergia || initialAssumptions.ceeCalificacion || '';
     document.querySelector('#tasacion-cee-calificacion-emisiones').value = initialAssumptions.ceeCalificacionEmisiones || initialAssumptions.ceeCalificacion || '';

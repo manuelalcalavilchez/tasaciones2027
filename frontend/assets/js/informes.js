@@ -64,7 +64,7 @@ document.addEventListener('DOMContentLoaded', () => {
     page.querySelector('[data-report-stat="total"]').textContent = reports.length;
     page.querySelector('[data-report-stat="cadastral"]').textContent = reports.filter(r => r.reportType === 'cadastral').length;
     page.querySelector('[data-report-stat="lot"]').textContent = reports.filter(r => r.reportType === 'lot').length;
-    page.querySelector('[data-report-stat="valuation"]').textContent = reports.filter(r => r.reportType === 'valuation').length;
+    const valuationStat = page.querySelector('[data-report-stat="valuation"]'); if (valuationStat) valuationStat.textContent = reports.filter(r => r.reportType === 'valuation').length;
     page.querySelector('[data-report-stat="latest"]').textContent = reports.length
       ? new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: 'short', timeZone: 'Europe/Madrid' }).format(new Date(reports[0].generatedAt))
       : '-';
@@ -89,7 +89,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const outOfScope = report.outOfScope === true;
       const label = outOfScope ? 'Historico fuera del ambito agrario' : cadastral ? 'Dossier agrario' : isLot ? 'Informe de lote agrario' : 'Hoja de tasacion agraria';
       const subtitle = outOfScope ? 'Solo consulta | no se regenera como informe agrario' : cadastral ? 'Analisis de finca rustica' : isLot ? 'Conjunto de parcelas / recintos' : 'Documentacion economica';
-      const download = outOfScope ? '<span class="muted">Solo consulta</span>' : '<a class="button small-button report-download" href="/api/reports/' + encodeURIComponent(report.id) + '/download">Descargar PDF</a>';
+      const download = (outOfScope || report.reportType === 'valuation') ? '<span class="muted">No activado en despliegue dossier</span>' : '<a class="button small-button report-download" href="/api/reports/' + encodeURIComponent(report.id) + '/download">Descargar PDF</a>';
       return '<tr><td><strong>' + escapeHtml(label) + '</strong><small class="report-subtitle">' + escapeHtml(subtitle) + '</small><span class="report-filename">' + escapeHtml(report.fileName) + '</span></td>' +
         '<td>' + escapeHtml(report.referenceCatastral || '-') + '</td><td>' + escapeHtml(report.municipality || '-') + '</td>' +
         '<td>' + escapeHtml(formatDate(report.generatedAt)) + '</td><td>' + escapeHtml(formatBytes(report.byteLength)) + '</td><td>' + download + '</td></tr>';
