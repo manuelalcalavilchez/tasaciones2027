@@ -241,7 +241,7 @@ test('T09 contraste de superficies: diferencia abs/% vs catastral y aviso >2 % o
   const geo = r.superficies.find(s => s.clave === 'geometrica_inspire');
   assert.equal(geo.diferencia_m2, -2);
   assert.equal(geo.diferencia_abs_m2, 2);
-  assert.equal(geo.diferencia_pct_vs_catastral, -0.1);
+  assert.equal(geo.diferencia_pct_vs_catastral, -0.12); // modelo sin pre-redondeo; presentación a 1 decimal: -0,1 %
   assert.equal(geo.aviso_revision, false);
   assert.ok(geo.fuente && geo.metodo);
   const sig = r.superficies.find(s => s.clave === 'sigpac_principal');

@@ -27,7 +27,47 @@ document.addEventListener('DOMContentLoaded', () => {
     const cropNum = value => value === null || value === undefined || value === '' ? '' : num(value);
     $('#crop-budget-rows').innerHTML=cropBudgets.length?cropBudgets.map((c,i)=>`<tr data-crop-budget="${i}"><td><input data-field="cropName" aria-label="Cultivo" value="${esc(c.cropName)}" placeholder="Olivar, almendro…"></td><td><input data-field="campaign" aria-label="Campaña" value="${esc(c.campaign)}" placeholder="2025/26"></td><td><input data-field="areaHa" aria-label="Superficie ha" type="number" min="0" step="0.0001" value="${esc(cropNum(c.areaHa))}"></td><td><input data-field="productionPerHa" aria-label="Producción por hectárea" type="number" min="0" step="0.01" value="${esc(cropNum(c.productionPerHa))}"></td><td><input data-field="productionUnit" aria-label="Unidad de producción" value="${esc(c.productionUnit||'kg')}" placeholder="kg, t, l…"></td><td><input data-field="priceEurPerUnit" aria-label="Precio por unidad" type="number" min="0" step="0.0001" value="${esc(cropNum(c.priceEurPerUnit))}"></td><td><input data-field="variableCostEurHa" aria-label="Coste variable por hectárea" type="number" min="0" step="0.01" value="${esc(cropNum(c.variableCostEurHa))}"></td><td><input data-field="fixedCostEurHa" aria-label="Coste fijo por hectárea" type="number" min="0" step="0.01" value="${esc(cropNum(c.fixedCostEurHa))}"></td><td><input data-field="subsidyEurHa" aria-label="Ayuda por hectárea" type="number" min="0" step="0.01" value="${esc(cropNum(c.subsidyEurHa))}"></td><td><input data-field="source" aria-label="Fuente del presupuesto" value="${esc(c.source)}" placeholder="Cuaderno, factura, estudio…"></td><td><input data-field="verified" aria-label="Verificado" type="checkbox" ${c.verified?'checked':''}></td><td><button class="button small-button" type="button" data-remove-crop-budget="${i}">Quitar</button></td></tr>`).join(''):'<tr><td colspan="12">No hay presupuestos de cultivo introducidos.</td></tr>';
   }
+  const fmtN=(value,decimals=2)=>value==null||!Number.isFinite(Number(value))?'—':new Intl.NumberFormat('es-ES',{minimumFractionDigits:decimals,maximumFractionDigits:decimals}).format(Number(value));
+  // T13: tabla de testigos homogeneizados en navegador, desde la misma
+  // salida del motor (calculations.comparacion.filas) que alimenta el PDF.
+  function renderTestigos(calculations) {
+    const body=$('#testigos-rows'); if(!body) return;
+    const resumen=$('#testigos-resumen'); const justif=$('#testigos-justificaciones');
+    const comp=calculations?.comparacion;
+    const filas=Array.isArray(comp?.filas)?comp.filas:[];
+    if(!comp||comp.error||!filas.length){
+      body.innerHTML=`<tr><td colspan="7">${esc(comp?.error?`Comparación no disponible: ${comp.error}`:'Sin testigos homogeneizados en esta hoja: comparación no comprobada, sin testigos inventados.')}</td></tr>`;
+      if(resumen) resumen.textContent=''; if(justif) justif.textContent=''; return;
+    }
+    const ajustesTexto=(fila)=>{
+      const partes=Object.entries(fila.coeficientes||{}).filter(([,coef])=>coef?.valor!==1)
+        .map(([clave,coef])=>`${clave} ×${fmtN(coef.valor)}`);
+      if(fila.factorTemporal!==1) partes.push(`temporal ×${fmtN(fila.factorTemporal)}`);
+      return partes.length?partes.join(' · '):'Sin ajustes';
+    };
+    body.innerHTML=filas.map(fila=>{
+      const t=fila.testigo||{};
+      const estado=fila.excluido?`Excluido: ${fila.motivoExclusion||'sin motivo consignado'}`
+        :(fila.atipico?'Atípico (incluido)':'Incluido');
+      return `<tr><td><strong>${esc(fila.id)}</strong></td>`
+        +`<td>${esc([t.tipoDato,t.fuente,t.fecha,t.municipio||t.ubicacion].filter(Boolean).join(' · ')||'—')}</td>`
+        +`<td>${fmtN(t.superficieM2,0)} m² · ${money(t.precioTotal)}</td>`
+        +`<td>${fmtN(fila.precioUnitario)} €/m²</td>`
+        +`<td>${esc(ajustesTexto(fila))}</td>`
+        +`<td>${fmtN(fila.precioUnitarioAjustado)} €/m²</td>`
+        +`<td>${fila.pesoPct==null?'—':`${fmtN(fila.pesoPct,1)} %`} · ${esc(estado)}</td></tr>`;
+    }).join('');
+    const r=comp.resultados||{};
+    if(resumen) resumen.textContent=`Incluidos: ${r.nIncluidos??0} · Excluidos: ${r.nExcluidos??0} · Media ponderada ${fmtN(r.mediaPonderada)} €/m² · Mediana ${fmtN(r.mediana)} €/m² · Q1 ${fmtN(r.q1)} · Q3 ${fmtN(r.q3)} · IQR ${fmtN(r.iqr)} €/m² · Mínimo ${fmtN(r.minimo)} · Máximo ${fmtN(r.maximo)} €/m² · Suma de pesos ${fmtN((r.sumaPesos??0)*100,1)} %. Valor unitario propuesto por el cálculo: ${fmtN(comp.valorUnitarioPropuesto)} €/m²${comp.valorTotalIndicativo!=null?` · Valor total indicativo: ${money(comp.valorTotalIndicativo)} sobre ${fmtN(comp.superficieAdoptada?.m2,0)} m² (${comp.superficieAdoptada?.etiqueta||'superficie adoptada'}).`:' · Sin total indicativo (superficie del sujeto sin elegir/etiquetar).'} Pesos: ${comp.formulaPeso||''}`;
+    const justificaciones=filas.flatMap(fila=>Object.entries(fila.coeficientes||{})
+      .filter(([,coef])=>coef?.valor!==1)
+      .map(([clave,coef])=>`${fila.id} · ${clave} ×${fmtN(coef.valor)}: ${coef.justificacion||'SIN JUSTIFICACIÓN CONSIGNADA (ajuste no defendible tal como consta)'}`));
+    if(justif) justif.textContent=justificaciones.length
+      ?`Justificación de coeficientes distintos de 1: ${justificaciones.join(' · ')}.`
+      :'Sin coeficientes distintos de 1: ningún ajuste de homogeneización requiere justificación.';
+  }
   function renderResults(calculations) {
+    renderTestigos(calculations);
     const c=calculations||{};
     const cards=[];
     if(c.comparison) cards.push(`<article><span>Comparación · ${c.comparison.sampleCount} comparables verificados</span><strong>${money(c.comparison.indicatedValueEur)}</strong><small>${money(c.comparison.unitValueEurHa ?? (c.comparison.unitValueEurM2==null?null:Number(c.comparison.unitValueEurM2)*10000))} / ha · media simple ajustada</small></article>`);

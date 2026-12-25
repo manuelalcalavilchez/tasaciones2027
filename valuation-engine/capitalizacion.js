@@ -176,7 +176,7 @@ export function calcularCapitalizacion(input = {}) {
       tasaDescuento: tasaDesc, detalle, n, valorResidual, residualActual,
       vidaUtilRestanteAnios: numero(input.vidaUtilRestanteAnios),
       van: detalle.reduce((s, d) => s + d.valorActual, 0) + residualActual,
-      formula: 'VAN = Σ flujo_t/(1+i)^t + residual/(1+i)^n (t desde 1)',
+      formula: 'VAN = suma de flujo_t/(1+i)^t + residual/(1+i)^n (t desde 1)',
     };
   }
 

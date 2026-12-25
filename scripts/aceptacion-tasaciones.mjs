@@ -125,6 +125,9 @@ export function construirFixtureValoracion() {
       testigo({ id: 'C', precioTotal: 40000 }),
       testigo({ id: 'D', precioTotal: 50000 }),
       testigo({ id: 'E', precioTotal: 100000 }),
+      // Excluido manual con motivo: se muestra en tabla UI/PDF con su
+      // motivo y no entra en estadísticos ni altera las cifras de arriba.
+      testigo({ id: 'F', excluido: true, motivoExclusion: 'Duplicado del testigo A en el fixture de prueba; excluido manualmente para no contar dos veces la misma evidencia.' }),
     ],
     capitalizacion: {
       partidas: [

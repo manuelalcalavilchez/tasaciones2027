@@ -29,7 +29,7 @@ function ensureSpace(doc, needed) {
   if (doc.y + needed > CONTENT_BOTTOM) { doc.addPage(); doc.x = MARGIN; doc.y = MARGIN; }
 }
 function heading(doc, title, subtitle = '') {
-  ensureSpace(doc, subtitle ? 118 : 92);
+  ensureSpace(doc, subtitle ? 72 : 52); // alto real del encabezado + 2 líneas; 92/118 dejaba páginas casi vacías
   try { doc.outline.addItem(title); } catch { /* marcadores opcionales */ }
   doc.moveDown(0.6).fillColor(C.teal).font('Helvetica-Bold').fontSize(10)
     .text(title.toUpperCase(), MARGIN, doc.y, { width: CONTENT_WIDTH, characterSpacing: 1.2 });
@@ -77,14 +77,14 @@ function drawTable(doc, headers, rows, widths, options = {}) {
   const drawHeader = () => {
     doc.font('Helvetica-Bold').fontSize(7.5);
     const height = Math.max(...headers.map((header, i) =>
-      doc.heightOfString(String(header), { width: widths[i] - 12, lineGap: 1 }))) + 14;
+      doc.heightOfString(String(header), { width: widths[i] - 12, lineGap: 1 }))) + 11;
     ensureSpace(doc, height + 30);
     const y = doc.y;
     doc.save().fillColor(C.ink).rect(MARGIN, y, totalWidth, height).fill().restore();
     let cx = MARGIN;
     headers.forEach((header, i) => {
       doc.fillColor(C.white).font('Helvetica-Bold').fontSize(7.5)
-        .text(String(header), cx + 6, y + 7, { width: widths[i] - 12, lineGap: 1 });
+        .text(String(header), cx + 6, y + 5.5, { width: widths[i] - 12, lineGap: 1 });
       cx += widths[i];
     });
     doc.y = y + height;
@@ -94,7 +94,7 @@ function drawTable(doc, headers, rows, widths, options = {}) {
   rows.forEach((row, index) => {
     doc.font('Helvetica').fontSize(8);
     const height = Math.max(...row.map((cell, i) =>
-      doc.heightOfString(cellText(cell), { width: widths[i] - 12, lineGap: 1 }))) + 14;
+      doc.heightOfString(cellText(cell), { width: widths[i] - 12, lineGap: 1 }))) + 11;
     if (doc.y + height > CONTENT_BOTTOM) {
       doc.addPage(); doc.x = MARGIN; doc.y = MARGIN; drawHeader();
     }
@@ -104,7 +104,7 @@ function drawTable(doc, headers, rows, widths, options = {}) {
     row.forEach((cell, i) => {
       const isLink = cell && typeof cell === 'object' && cell.link;
       doc.fillColor(isLink ? C.teal : C.ink).font('Helvetica').fontSize(8)
-        .text(cellText(cell), cx + 6, y + 7, {
+        .text(cellText(cell), cx + 6, y + 5.5, {
           width: widths[i] - 12, lineGap: 1,
           ...(isLink ? { link: cell.link, underline: true } : {}),
         });
@@ -783,27 +783,27 @@ export async function buildValuationPdf(row, comparables = [], options = {}) {
       }
     }
 
-    ensureSpace(doc, 80);
+    ensureSpace(doc, 64);
     paragraph(doc, 'PORTALES Y DESCARGAS OFICIALES', { size: 8.5, bold: true, gap: 0.15 });
     paragraph(doc, territory.community
       ? `Recursos nacionales y de ${territory.community}; nunca de otra comunidad autónoma. Cada enlace anuncia si es descarga, visor o portal genérico.`
       : 'Provincia no consta: solo recursos nacionales. Cada enlace anuncia si es descarga, visor o portal genérico.',
     { size: 8.5, color: C.muted, gap: 0.35 });
     for (const resource of officialResourcesFor({ province: primary.province, reference: row.reference_catastral })) {
-      ensureSpace(doc, 58);
+      ensureSpace(doc, 50);
       paragraph(doc, `${resource.category} · ${resource.title}`, { size: 8.5, bold: true, gap: 0.08 });
       linkLine(doc, describeResourceDestination(resource), resource.url);
       paragraph(doc, `${resource.publisher} · Formatos: ${list(resource.formats).join(', ') || 'no indicados'}. ${resource.note || ''}`,
-        { size: 8, color: C.muted, gap: 0.35 });
+        { size: 8, color: C.muted, gap: 0.18 });
     }
 
-    ensureSpace(doc, 80);
-    paragraph(doc, 'AUTENTICIDAD', { size: 8.5, bold: true, gap: 0.15 });
+    ensureSpace(doc, 54);
+    paragraph(doc, 'AUTENTICIDAD', { size: 8.5, bold: true, gap: 0.08 });
     paragraph(doc, 'Un extracto GeoJSON generado por la plataforma no es un original oficial ni una certificación. '
       + 'SIGPAC publica principalmente cartografía y datos geográficos por campaña; no debe suponerse que exista un PDF oficial individual para cada recinto. '
       + 'La consulta descriptiva y gráfica libre de Catastro no es una certificación. '
       + 'Las certificaciones protegidas solo pueden obtenerse por los canales autorizados.',
-    { size: 8, color: C.muted });
+    { size: 7.5, color: C.muted, gap: 0.2 });
 
     stampFooters(doc, `INFORME DE VALORACIÓN AGRARIA · TRAZABILIDAD DE EVIDENCIAS${informeId ? ` · ${informeId}` : ''}`);
     doc.end();

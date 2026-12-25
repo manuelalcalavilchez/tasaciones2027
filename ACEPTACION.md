@@ -116,7 +116,7 @@ PNOA con contorno/norte/escala en metros, numeración completa.**
   técnico, sin atributos atribuidos.
 - Superficies separadas y etiquetadas: catastral 1.643 m², construida
   0 m² («nunca es la superficie del bien»), geométrica INSPIRE 1.644 m²,
-  recinto SIGPAC principal 1.641 m², solape 1.640 m², con diferencia en
+  recinto SIGPAC principal 1.641 m², solape 1.639 m² (1.639,49 m² crudos, un solo redondeo de presentación en resumen, contraste, tabla SIGPAC y conclusión), con diferencia en
   m² y % a un decimal y aviso de revisión si supera el umbral provisional
   (>2 % o >50 m², visible y no presentado como oficial).
 - Mapa: ortofoto PNOA con contorno INSPIRE, norte, escala gráfica en
@@ -270,9 +270,14 @@ cálculo independiente en `tests/integracion-t17-t20.test.js`.
   con justificación, unitario homogeneizado, peso/estado con texto,
   excluidos con motivo, estadísticos idénticos a los calculados).
   Evidencia: test T13, D27 (cifra UI manipulada cazada contra el PDF).
-  La tabla en navegador no se ha comprobado visualmente en este paquete
-  (sin navegador para el subagente): consta como no comprobada, no
-  superada.
+  Corrección revisión ChatGPT: la tabla también se renderiza en
+  navegador (`renderTestigos` en `frontend/assets/js/valuaciones.js`,
+  panel `#testigos-homogeneizados` en `valoraciones.html`) desde la
+  misma salida del motor (`calculations.comparacion.filas`) que el PDF,
+  con excluidos/motivo y estados textuales; test
+  `correcciones-revision-chatgpt`. La captura visual en navegador con
+  fixture PRUEBA queda pendiente de autorización expresa para ejecutar
+  el harness local con los ficheros frontend de la copia aislada.
 - T14: capitalización por partidas con procedencia, renta bruta/neta,
   tasa con fuente/fecha, documentado/supuesto/no disponible separados,
   sin renta/tasa justificable = no disponible o provisional no cerrable,
@@ -376,7 +381,7 @@ cálculo independiente en `tests/integracion-t17-t20.test.js`.
 | T10 | superado | tests/finalidad-sesion.test.js, test T10 integracion, D23 |
 | T11 | superado | tests/valoracion-bloque-de.test.js T11 y D16 oferta no venta |
 | T12 | superado | tests T12 calculo a mano, D17, D18, D21 sin adopcion automatica |
-| T13 | superado en PDF, UI navegador no comprobada | tablaComparacion unica fuente, test T13 y D27 cifras |
+| T13 | superado en PDF y UI implementada; captura navegador pendiente de autorización para ejecutar el harness local | tablaComparacion unica fuente PDF; renderTestigos en navegador desde calculations.comparacion.filas, test T13, D27 y correcciones-revision-chatgpt |
 | T14 | superado | tests T14, D19 y fixture 4800 entre 0,05 igual 96000 |
 | T15 | superado | tests T15, D20 y fixture 24500 mas 70000 igual 94500 |
 | T16 | superado | tests T16, D21, D22 revision sin tocar importe |

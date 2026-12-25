@@ -13,9 +13,10 @@ const ALIAS_FACTOR = {
 export const FACTOR_VERIFICACION = Object.freeze({
   verificada_documental: 1, contrastada: 0.8, declarada: 0.6, oferta_sin_verificar: 0.4,
 });
-export const FORMULA_PESO = 'peso_bruto = verificación × antigüedad × distancia × similitud; '
+export const FORMULA_PESO = 'peso bruto = verificación × antigüedad × distancia × similitud; '
   + 'antigüedad = 1/(1+meses/24); distancia = 1/(1+km/10) (sin distancia: neutro 1, no calculado); '
-  + 'similitud = media geométrica 0–1 (sin puntuaciones: 1, no puntuada); peso = peso_bruto/Σ pesos_brutos de incluidos.';
+  + 'similitud = media geométrica 0–1 (sin puntuaciones: 1, no puntuada); '
+  + 'peso normalizado = peso bruto / suma de pesos brutos de los testigos incluidos.';
 export const METODO_CUARTILES = 'Interpolación lineal tipo 7 (posición (n−1)·p sobre unitarios ajustados ordenados de incluidos; equivale a PERCENTILE.INC).';
 
 const texto = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim());

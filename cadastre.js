@@ -187,7 +187,7 @@ export function superficieGeometricaInspire(geometry) {
     return { superficie_m2: null, estado: 'no_disponible', fuente: 'Geometría INSPIRE de parcela (Catastro WFS GetParcel)', metodo: 'Sin geometría poligonal INSPIRE no se calcula superficie geométrica.' };
   }
   try {
-    const superficie = Number(turfArea({ type: 'Feature', properties: {}, geometry }).toFixed(1));
+    const superficie = Number(turfArea({ type: 'Feature', properties: {}, geometry }).toFixed(2));
     return { superficie_m2: superficie, estado: 'correcto', fuente: 'Geometría INSPIRE de parcela (Catastro WFS GetParcel)', metodo: 'Área geodésica calculada (@turf/area, WGS84) sobre el contorno INSPIRE; no es la superficie catastral oficial.' };
   } catch {
     return { superficie_m2: null, estado: 'no_disponible', fuente: 'Geometría INSPIRE de parcela (Catastro WFS GetParcel)', metodo: 'La geometría INSPIRE no permitió calcular el área.' };

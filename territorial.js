@@ -487,9 +487,13 @@ export function contrasteSuperficies({ catastralM2 = null, geometricaInspireM2 =
     { clave: 'sigpac_solape', nombre: 'Solape SIGPAC principal ∩ parcela', valor: sigpacSolapeM2, fuente: 'Cálculo propio sobre geometrías INSPIRE y SIGPAC', metodo: 'Área geodésica de la intersección geométrica parcela ∩ recinto principal.' },
   ];
   const superficies = definiciones.map(def => {
-    const valor = Number.isFinite(Number(def.valor)) && def.valor != null ? Number(Number(def.valor).toFixed(1)) : null;
-    const diferencia = valor != null && catastralM2 ? Number((valor - catastralM2).toFixed(1)) : null;
-    const diferenciaPct = diferencia != null && catastralM2 ? Number((100 * diferencia / catastralM2).toFixed(1)) : null;
+    // Sin redondeo intermedio a 0,1 m²: 1.639,49 -> 1.639,5 -> 1.640 al
+    // presentar, mientras el resto del informe redondeaba el valor crudo
+    // a 1.639. Se conserva el valor calculado (2 decimales) y la
+    // presentación hace un único redondeo a 1 m² en todas las secciones.
+    const valor = Number.isFinite(Number(def.valor)) && def.valor != null ? Number(Number(def.valor).toFixed(2)) : null;
+    const diferencia = valor != null && catastralM2 ? Number((valor - catastralM2).toFixed(2)) : null;
+    const diferenciaPct = diferencia != null && catastralM2 ? Number((100 * diferencia / catastralM2).toFixed(2)) : null;
     const aviso = def.clave !== 'catastral' && diferencia != null && (Math.abs(diferenciaPct) > umbralPct || Math.abs(diferencia) > umbralM2);
     return {
       clave: def.clave, nombre: def.nombre, superficie_m2: valor, fuente: def.fuente, metodo: def.metodo,
@@ -505,8 +509,8 @@ export function contrasteSuperficies({ catastralM2 = null, geometricaInspireM2 =
     superficies,
     umbrales: { diferencia_pct: umbralPct, diferencia_m2: umbralM2 },
     aviso_revision: conAviso.length > 0,
-    aviso: conAviso.length ? `Revisar: ${conAviso.map(s => `${s.nombre} difiere de la catastral en ${s.diferencia_abs_m2} m² (${s.diferencia_pct_vs_catastral} %)`).join('; ')}. Supera el umbral (>${umbralPct} % o >${umbralM2} m²); no se declara automáticamente cuál es la superficie verdadera.` : null,
-    nota: 'Diferencia % = 100 × (superficie comparada − superficie catastral) / superficie catastral. Superficies redondeadas a 0,1 m² en el cálculo y a 1 m² para presentación en parcela pequeña.',
+    aviso: conAviso.length ? `Revisar: ${conAviso.map(s => `${s.nombre} difiere de la catastral en ${Math.round(s.diferencia_abs_m2)} m² (${String(s.diferencia_pct_vs_catastral.toFixed(1)).replace('.', ',')} %)`).join('; ')}. Supera el umbral (>${umbralPct} % o >${umbralM2} m²); no se declara automáticamente cuál es la superficie verdadera.` : null,
+    nota: 'Diferencia % = 100 × (superficie comparada − superficie catastral) / superficie catastral. Superficies sin redondeo intermedio en el cálculo y presentadas a 1 m² con un único redondeo desde el valor calculado, el mismo en resumen, contraste, tabla SIGPAC y conclusión.',
   };
 }
 

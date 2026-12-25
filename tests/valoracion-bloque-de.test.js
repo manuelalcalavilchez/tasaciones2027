@@ -175,7 +175,7 @@ test('T13: tabla auditable con coeficientes, pesos, excluidos y notas de fórmul
   assert.equal(tabla.excluidos.length, 1);
   assert.match(tabla.excluidos[0].estado, /excluido: Duplicado/);
   assert.equal(tabla.resumen.valorAdoptado, null);
-  assert.ok(tabla.notasPie.some((n) => /peso_bruto/.test(n)));
+  assert.ok(tabla.notasPie.some((n) => /peso normalizado = peso bruto \/ suma de pesos brutos/.test(n)));
 });
 
 // ---------- T14 ----------

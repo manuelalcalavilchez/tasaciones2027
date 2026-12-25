@@ -741,7 +741,7 @@ export async function buildCadastralPdf(analysis, options = {}) {
     const sigpacSolapeM2 = data.sigpac?.recinto_principal?.solape_m2
       ?? (recintoPrincipalContraste ? solapeM2De(recintoPrincipalContraste) : null);
     const sigpacSurfaceM2 = sigpacPrincipalM2;
-    const contraste = data.contrasteSuperficies?.superficies
+    const contrasteBase = data.contrasteSuperficies?.superficies
       ? data.contrasteSuperficies
       : contrasteSuperficies({
         catastralM2: parcelSurfaceM2,
@@ -750,6 +750,34 @@ export async function buildCadastralPdf(analysis, options = {}) {
         sigpacSolapeM2,
         fechaConsulta: data.sigpac?.fecha_consulta || data.sigpac?.queriedAt || null,
       });
+    // Fuente común única: si el contraste guardado traía la superficie ya
+    // redondeada a 0,1 m² (1.639,49 -> 1.639,5 -> 1.640 al presentar), se
+    // sustituye por el valor crudo del mismo cálculo que usan resumen,
+    // tabla SIGPAC y conclusión, para que el solape se lea igual en todo
+    // el dossier con un solo redondeo de presentación.
+    const valoresComunesContraste = {
+      geometrica_inspire: geometricM2,
+      sigpac_principal: sigpacPrincipalM2,
+      sigpac_solape: sigpacSolapeM2,
+    };
+    const contraste = {
+      ...contrasteBase,
+      superficies: contrasteBase.superficies.map(item => {
+        const comun = valoresComunesContraste[item.clave];
+        if (comun == null || !Number.isFinite(Number(comun))) return item;
+        const valorComun = Number(comun);
+        const diferenciaComun = parcelSurfaceM2 ? valorComun - parcelSurfaceM2 : null;
+        return {
+          ...item,
+          superficie_m2: valorComun,
+          diferencia_m2: diferenciaComun,
+          diferencia_abs_m2: diferenciaComun == null ? null : Math.abs(diferenciaComun),
+          diferencia_pct_vs_catastral: diferenciaComun != null && parcelSurfaceM2
+            ? (100 * diferenciaComun / parcelSurfaceM2) : null,
+          estado: 'correcto',
+        };
+      }),
+    };
     const filasContraste = contraste.superficies.map(item => [
       item.clave === 'geometrica_inspire' ? 'Geométrica INSPIRE' : String(item.nombre).replaceAll('∩', 'intersección con'),
       item.superficie_m2 == null ? 'No disponible' : `${fmt(item.superficie_m2)} m²`,
