@@ -1136,11 +1136,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   async function runHiddenButton(step, btnSel, summarySel, statusSel, timeoutMs, okMsg) {
     const btn = $(btnSel); const summary = $(summarySel); const status = $(statusSel);
-    if (visible(summary) && summary.textContent.trim()) { setStep(step, 'done', 'ya estaba calculado'); return true; }
+    if (visible(summary) && summary.querySelector('.territorial-stats')) { setStep(step, 'done', 'ya estaba calculado'); return true; }
     if (!btn) { failStep(step, 'no comprobada: control no disponible', null); return false; }
     setStep(step, 'running'); btn.click();
-    const settled = await waitFor(() => (visible(summary) && summary.textContent.trim()) || (!btn.disabled && status && errText(status.textContent)), timeoutMs);
-    if (settled && visible(summary) && summary.textContent.trim()) { setStep(step, 'done', okMsg); return true; }
+    const settled = await waitFor(() => (visible(summary) && summary.querySelector('.territorial-stats')) || (!btn.disabled && status && errText(status.textContent)), timeoutMs);
+    if (settled && visible(summary) && summary.querySelector('.territorial-stats')) { setStep(step, 'done', okMsg); return true; }
     failStep(step, status && status.textContent.trim() ? status.textContent.trim() : 'no comprobada: sin respuesta del servicio', () => runHiddenButton(step, btnSel, summarySel, statusSel, timeoutMs, okMsg));
     return false;
   }
