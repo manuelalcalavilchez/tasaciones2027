@@ -28,7 +28,7 @@ import { bloqueFirma } from './informe-archivo.js';
 //   y nunca parten una fila: si no cabe, pasa entera a la página siguiente.
 // - Los encabezados exigen espacio para contenido detrás (no quedan solos).
 
-const COLORS = { ink: '#172A35', muted: '#4E5D66', teal: '#147D78', pale: '#EAF2F1', line: '#D9E2E4', white: '#FFFFFF', amber: '#8A5A12', amberPale: '#FBF0DC' };
+const COLORS = { ink: '#172A35', muted: '#4E5D66', teal: '#147D78', pale: '#EAF2F1', line: '#D9E2E4', white: '#FFFFFF', amber: '#8A5A12', amberPale: '#FBF0DC', parcelRed: '#DC2626' };
 const MARGIN = 48;
 const CONTENT_WIDTH = 499;
 const CONTENT_BOTTOM = 778; // el pie vive entre 790 y 806, fuera del contenido
@@ -333,9 +333,8 @@ function cultivoDeclaradoTexto(item) {
 export function drawMapOverlay(doc, map, geometry, box) {
   const [minX, minY, maxX, maxY] = map.bbox;
   const [x, y, width, height] = box;
-  doc.save().lineWidth(2).strokeColor(COLORS.teal).fillColor(COLORS.teal).fillOpacity(0.18);
   const polygons = geometryPolygonRings(geometry);
-  for (const polygon of polygons) {
+  const tracePolygon = (polygon) => {
     let hasValidRing = false;
     for (const ring of Array.isArray(polygon) ? polygon : []) {
       if (!Array.isArray(ring) || ring.length < 4) continue;
@@ -350,8 +349,15 @@ export function drawMapOverlay(doc, map, geometry, box) {
       doc.closePath();
       hasValidRing = true;
     }
-    if (hasValidRing) doc.fillAndStroke('even-odd');
-  }
+    return hasValidRing;
+  };
+  // Mismo lenguaje visual que el mapa 2D: halo claro y polígono cerrado rojo
+  // con relleno muy ligero, legible sobre ortofoto sin tapar lindes.
+  doc.save().lineWidth(4.5).strokeColor(COLORS.white).strokeOpacity(0.92);
+  for (const polygon of polygons) if (tracePolygon(polygon)) doc.stroke();
+  doc.restore();
+  doc.save().lineWidth(2.2).strokeColor(COLORS.parcelRed).fillColor(COLORS.parcelRed).fillOpacity(0.10);
+  for (const polygon of polygons) if (tracePolygon(polygon)) doc.fillAndStroke('even-odd');
   doc.restore();
 }
 

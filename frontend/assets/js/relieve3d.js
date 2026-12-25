@@ -300,6 +300,11 @@
   document.addEventListener('DOMContentLoaded', function () {
     var e = els();
     if (!e.show3d || !e.section) return;
+    document.addEventListener('fullscreenchange', function () {
+      window.setTimeout(function () {
+        if (viewer && !viewer.isDestroyed()) viewer.resize();
+      }, 50);
+    });
     e.show3d.addEventListener('click', function () { void start3d(); });
     if (e.show2d) e.show2d.addEventListener('click', function () {
       showNotice('');

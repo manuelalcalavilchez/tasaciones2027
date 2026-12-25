@@ -14,7 +14,7 @@ import { calculateValuation } from './valuation-engine/calculation.js';
 import { normalizeCropBudgets } from './valuation-engine/agrarian-income.js';
 import { analyzeTerritorialContext } from './territorial.js';
 import { fetchSigpacAnalysis } from './sigpac.js';
-import { mergePolygonGeometries } from './lots.js';
+import { mergePolygonGeometries, selectSigpacLotRecintos } from './lots.js';
 import { collectLotSourceRecords, publicAnalysisData } from './source-metadata.js';
 import { normalizeTasacionInputs, validatePreTasacion } from './pre-tasar.js';
 import { OFFICIAL_SOURCE_RESOURCES, persistSigpacExtractDocument, persistOfficialSigpacMunicipalityOriginal, restoreMissingDerivedSourceDocument, resolveSourceDocumentPath } from './source-documents.js';
@@ -976,6 +976,17 @@ function outOfScopeAnalysisError() {
   return error;
 }
 
+function lotMemberGeometries(rows = []) {
+  return rows
+    .map(row => ({
+      referenceCatastral: row.reference_catastral,
+      parcelReference: row.parcel_reference || String(row.reference_catastral || '').slice(0, 14),
+      areaM2: row.data?.parcel?.areaM2 ?? row.data?.property?.landSurfaceM2 ?? null,
+      geometry: row.geometry_geojson || row.data?.geometry || null,
+    }))
+    .filter(member => member.geometry);
+}
+
 async function getLotRows(req, ids) {
   const uniqueIds = [...new Set(ids.map(value => String(value)))];
   if (uniqueIds.length < 2) throw new Error('Selecciona al menos dos análisis para crear un lote.');
@@ -1038,12 +1049,21 @@ app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
         for (const item of sigpac?.recintos || []) {
           if (!item.geometry) continue;
           const key = item.sigpacReference || String(item.id || JSON.stringify(item.geometry));
-          if (!recintosByReference.has(key)) recintosByReference.set(key, item);
+          if (!recintosByReference.has(key)) recintosByReference.set(key, []);
+          recintosByReference.get(key).push(item);
         }
       }
-      const recintos = [...recintosByReference.values()];
+      const { selected: recintos, excluded: excludedRecintos } = selectSigpacLotRecintos(
+        [...recintosByReference.values()].flat(),
+      );
+      if (!recintos.length) throw new Error('No quedan recintos SIGPAC con solape significativo para formar el lote.');
+      if (excludedRecintos.length) {
+        sigpacWarnings.push(
+          `Se excluyeron ${excludedRecintos.length} recinto(s) SIGPAC de contacto residual (${excludedRecintos.map(item => item.sigpacReference).filter(Boolean).join(', ')}): su geometría completa habría creado corredores artificiales fuera de las parcelas.`,
+        );
+      }
       geometries = recintos.map(item => item.geometry);
-      lotData = { ...lotData, unit: 'recintos SIGPAC', recintos: recintos.map(({ geometry, ...item }) => item), recintosCount: recintos.length, sources: sigpacSources, warnings: [...new Set(sigpacWarnings)] };
+      lotData = { ...lotData, unit: 'recintos SIGPAC', recintos: recintos.map(({ geometry, ...item }) => item), recintosCount: recintos.length, excludedRecintos, sources: sigpacSources, warnings: [...new Set(sigpacWarnings)] };
     }
     lotData.sources = collectLotSourceRecords(rows, lotData);
     const merged = mergePolygonGeometries(geometries);
@@ -1053,7 +1073,7 @@ app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
       [id, type, name, JSON.stringify(rows.map(row => row.id)), JSON.stringify(merged.geometry), merged.areaM2, JSON.stringify(lotData), req.session.user.id],
     );
     await audit(req, 'create', 'cadastral_lot', id, { type, name, memberCount: rows.length, areaM2: merged.areaM2 });
-    res.status(201).json({ id, type, name, memberCount: rows.length, areaM2: merged.areaM2, geometry: merged.geometry, data: lotData, createdAt: result.rows[0].created_at });
+    res.status(201).json({ id, type, name, memberCount: rows.length, areaM2: merged.areaM2, geometry: merged.geometry, memberGeometries: lotMemberGeometries(rows), data: lotData, createdAt: result.rows[0].created_at });
   } catch (error) {
     const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500
       ? error.status
@@ -1070,14 +1090,14 @@ app.get('/api/cadastre/lots/:id', requireAuth, async (req, res, next) => {
     if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });
     const row = result.rows[0];
     const memberQuery = isAdmin
-      ? 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[])'
-      : 'SELECT data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
+      ? 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data FROM cadastral_analyses WHERE id = ANY($1::text[])'
+      : 'SELECT id, reference_catastral, parcel_reference, geometry_geojson, data FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by = $2';
     const memberIds = row.member_analysis_ids || row.data?.sourceAnalysisIds || [];
     const members = await pool.query(memberQuery, isAdmin ? [memberIds] : [memberIds, req.session.user.id]);
     const data = { ...(row.data || {}), sources: collectLotSourceRecords(members.rows, row.data || {}) };
     if (members.rowCount !== memberIds.length) data.sourceProvenanceWarning = 'No se pudieron recuperar las fuentes de todos los análisis de origen.';
     else delete data.sourceProvenanceWarning;
-    res.json({ id: row.id, type: row.lot_type, name: row.name, memberAnalysisIds: row.member_analysis_ids, areaM2: row.area_m2, geometry: row.geometry_geojson, data, sources: data.sources, territorial: data.territorial || null, createdAt: row.created_at });
+    res.json({ id: row.id, type: row.lot_type, name: row.name, memberAnalysisIds: row.member_analysis_ids, areaM2: row.area_m2, geometry: row.geometry_geojson, memberGeometries: lotMemberGeometries(members.rows), data, sources: data.sources, territorial: data.territorial || null, createdAt: row.created_at });
   } catch (error) { next(error); }
 });
 

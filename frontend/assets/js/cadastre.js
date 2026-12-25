@@ -91,7 +91,13 @@ document.addEventListener('DOMContentLoaded', () => {
     return `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xmlEscape(reference)}</name><Placemark><name>${xmlEscape(reference)}</name><description>${xmlEscape(currentGeometrySource)} · ${xmlEscape(currentPlace || '')}</description>${body}</Placemark></Document></kml>`;
   }
 
-  function createMap(geometry, reference, area, place, province) {
+  function shortParcelLabel(reference) {
+    const match = String(reference || '').match(/A(\d{3})(\d{5})/);
+    if (!match) return String(reference || '').slice(-5);
+    return String(Number(match[2]));
+  }
+
+  function createMap(geometry, reference, area, place, province, options = {}) {
     currentGeometry = geometry || null;
     currentReference = reference || null;
     document.dispatchEvent(new CustomEvent('tasaciones:geometry', {
@@ -157,13 +163,72 @@ document.addEventListener('DOMContentLoaded', () => {
       'Cultivo declarado SIGPAC · FEGA': L.tileLayer.wms('https://sigpac-hubcloud.es/wms', { layers: 'AU.Sigpac:cultivo_declarado', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.8, attribution: '© FEGA · SIGPAC · <a href="https://creativecommons.org/licenses/by/4.0/deed.es" target="_blank" rel="noopener">CC BY 4.0</a>' }),
       'Cartografía catastral': L.tileLayer.wms('https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx', { layers: 'Catastro', format: 'image/png', transparent: true, version: '1.1.1', opacity: 0.9, attribution: '© Dirección General del Catastro · <a href="https://www.sedecatastro.gob.es/Accesos/SECAccDescargaDatos.aspx" target="_blank" rel="noopener">condiciones de uso</a>' }),
     };
+    const memberGeometries = Array.isArray(options.memberGeometries)
+      ? options.memberGeometries.filter(member => member?.geometry)
+      : [];
+    const isLotView = memberGeometries.length > 1;
+    const parcelFeatures = isLotView
+      ? memberGeometries.map(member => ({
+          type: 'Feature',
+          geometry: member.geometry,
+          properties: {
+            reference: member.parcelReference || member.referenceCatastral,
+            referenceCatastral: member.referenceCatastral,
+            label: shortParcelLabel(member.parcelReference || member.referenceCatastral),
+            areaM2: member.areaM2,
+          },
+        }))
+      : [{
+          type: 'Feature',
+          geometry,
+          properties: { reference, referenceCatastral: reference, label: shortParcelLabel(reference), areaM2: area },
+        }];
+    const parcelCollection = { type: 'FeatureCollection', features: parcelFeatures };
+    if (isLotView) {
+      // La unión puede disolver lindes internas y, en lotes SIGPAC antiguos,
+      // incluir corredores de recintos residuales. Queda como capa opcional
+      // apagada; la vista principal son las parcelas cerradas individuales.
+      overlays['Perímetro unión del lote (opcional)'] = L.geoJSON(geometry, {
+        style: { color: '#991b1b', weight: 5, opacity: 0.9, dashArray: '7 5', fill: false, lineJoin: 'round', lineCap: 'round' },
+        interactive: false,
+      });
+    }
     pnoa.addTo(mapInstance);
     L.control.layers(baseLayers, overlays, { collapsed: true, position: 'topright' }).addTo(mapInstance);
     L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(mapInstance);
+    const legend = L.control({ position: 'topleft' });
+    legend.onAdd = () => {
+      const div = L.DomUtil.create('div', 'parcel-map-legend');
+      div.innerHTML = isLotView
+        ? `<strong><span class="parcel-map-legend-swatch"></span>Lote: ${memberGeometries.length} parcelas catastrales cerradas</strong><small>Rojo: cada parcela y sus lindes. La unión del lote está en Capas, oculta por defecto.</small>`
+        : `<strong><span class="parcel-map-legend-swatch"></span>Parcela catastral (GML/KML cerrado)</strong><small>${esc(reference || '')} · contorno oficial INSPIRE</small>`;
+      L.DomEvent.disableClickPropagation(div);
+      L.DomEvent.disableScrollPropagation(div);
+      return div;
+    };
+    legend.addTo(mapInstance);
 
-    parcelLayer = L.geoJSON(geometry, {
-      style: { color: '#0f766e', weight: 3, opacity: 1, fillColor: '#14b8a6', fillOpacity: 0.16 },
-      onEachFeature: (_feature, layer) => layer.bindPopup(`<strong>${esc(reference)}</strong><br>${esc(place || 'Localización catastral')}<br>${area == null ? 'Superficie no disponible' : `${number(area)} m²`}`),
+    // Halo claro + contorno rojo fuerte: el polígono cerrado se lee sobre
+    // ortofoto clara, cultivos e invernaderos sin tapar las lindes visibles.
+    L.geoJSON(parcelCollection, {
+      style: { color: '#ffffff', weight: 8, opacity: 0.9, fill: false, lineJoin: 'round', lineCap: 'round' },
+      interactive: false,
+    }).addTo(mapInstance);
+    parcelLayer = L.geoJSON(parcelCollection, {
+      style: { color: '#dc2626', weight: 4, opacity: 1, fillColor: '#dc2626', fillOpacity: 0.08, lineJoin: 'round', lineCap: 'round' },
+      onEachFeature: (feature, layer) => {
+        const props = feature.properties || {};
+        const featureArea = props.areaM2 ?? area;
+        layer.bindPopup(`<strong>${esc(props.reference || reference)}</strong><br>${esc(place || 'Localización catastral')}<br>${featureArea == null ? 'Superficie no disponible' : `${number(featureArea)} m²`}<br><small>Contorno oficial INSPIRE</small>`);
+        if (isLotView && props.label) {
+          layer.bindTooltip(esc(props.label), {
+            permanent: true,
+            direction: 'center',
+            className: 'parcel-map-label',
+            opacity: 0.95,
+          });
+        }
+      },
     }).addTo(mapInstance);
     if (parcelLayer.getBounds().isValid()) mapInstance.fitBounds(parcelLayer.getBounds(), { padding: [45, 45], maxZoom: 19 });
     const coordinateLabel = document.querySelector('#map-coordinates');
@@ -767,7 +832,7 @@ document.addEventListener('DOMContentLoaded', () => {
     panel.hidden = false;
     document.querySelector('#lot-result-name').textContent = lot.name;
     const unit = lot.type === 'sigpac' ? 'recintos SIGPAC' : 'parcelas catastrales';
-    document.querySelector('#lot-result-description').textContent = `${unit} · ${lot.memberCount || lot.memberAnalysisIds?.length || 0} análisis de origen · geometrías unificadas`;
+    document.querySelector('#lot-result-description').textContent = `${unit} · ${lot.memberCount || lot.memberAnalysisIds?.length || 0} análisis de origen · parcelas cerradas en rojo; unión en Capas (oculta por defecto)`;
     document.querySelector('#lot-result-area').textContent = number(lot.areaM2);
     document.querySelector('#lot-result-members').textContent = lot.memberCount || lot.memberAnalysisIds?.length || 0;
     document.querySelector('#lot-result-geometry').textContent = lot.geometry?.type || 'No disponible';
@@ -799,7 +864,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ? 'FEGA SIGPAC OGC API Features · recintos disueltos por referencia SIGPAC compuesta'
       : 'Catastro INSPIRE WFS GetParcel · unión geométrica de parcelas seleccionadas';
     currentMemberAnalysisIds = lot.memberAnalysisIds || lot.data?.sourceAnalysisIds || [];
-    createMap(lot.geometry, lot.name, lot.areaM2, `${lot.memberCount || lot.memberAnalysisIds?.length || 0} elementos agrupados`, lot.data?.sourceProvinces?.join(', ') || null);
+    createMap(lot.geometry, lot.name, lot.areaM2, `${lot.memberCount || lot.memberAnalysisIds?.length || 0} elementos agrupados`, lot.data?.sourceProvinces?.join(', ') || null, { memberGeometries: lot.memberGeometries || [] });
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 

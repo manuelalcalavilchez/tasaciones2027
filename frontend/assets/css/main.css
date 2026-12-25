@@ -292,7 +292,15 @@ footer small { margin-left:12px; color:#97a199; }
 /* Relieve 3D (CesiumJS bajo demanda) */
 .map-mode-toggle { display:flex; gap:6px; flex-wrap:wrap; width:100%; justify-content:flex-end; }
 .relief-3d { margin-top:14px; min-width:0; }
+.parcel-map-legend { max-width:min(320px, calc(100vw - 90px)); padding:8px 10px; border:1px solid rgba(153,27,27,.35); border-radius:9px; background:rgba(255,255,255,.94); box-shadow:0 4px 18px rgba(15,35,40,.16); color:#172a35; font-size:12px; line-height:1.35; }
+.parcel-map-legend strong { display:block; font-size:12.5px; }
+.parcel-map-legend small { display:block; margin-top:2px; color:#4e5d66; }
+.parcel-map-legend-swatch { display:inline-block; width:18px; height:0; margin-right:7px; border-top:4px solid #dc2626; box-shadow:0 0 0 2px #fff; vertical-align:middle; }
+.parcel-map-label { padding:1px 5px; border:1px solid rgba(153,27,27,.55); border-radius:999px; background:rgba(255,255,255,.92); box-shadow:none; color:#991b1b; font-size:11px; font-weight:800; }
+.parcel-map-label::before { display:none; }
 #cesium-container { position:relative; width:100%; height:min(68vh,620px); min-height:420px; overflow:hidden; border:1px solid var(--border, #dce4e5); border-radius:12px; background:#0b1620; }
+#cesium-container:fullscreen { width:100%; height:100%; min-height:0; border:0; border-radius:0; background:#0b1620; }
+#cesium-container:-webkit-full-screen { width:100%; height:100%; min-height:0; border:0; border-radius:0; background:#0b1620; }
 #cesium-container .cesium-viewer,
 #cesium-container .cesium-viewer-cesiumWidgetContainer,
 #cesium-container .cesium-widget,
