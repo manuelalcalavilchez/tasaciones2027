@@ -288,3 +288,19 @@ footer small { margin-left:12px; color:#97a199; }
 /* T13: la tabla de testigos no debe ensanchar la página; el scroll
    horizontal vive dentro de .table-scroll, también en móvil. */
 .app-shell > *, .app-main, #valuation-editor, .panel { min-width: 0; }
+
+/* Relieve 3D (CesiumJS bajo demanda) */
+.map-mode-toggle { display:flex; gap:6px; flex-wrap:wrap; }
+.relief-3d { margin-top:14px; min-width:0; }
+#cesium-container { position:relative; width:100%; height:min(68vh,620px); min-height:420px; overflow:hidden; border:1px solid var(--border, #dce4e5); border-radius:12px; background:#0b1620; }
+#cesium-container .cesium-viewer,
+#cesium-container .cesium-viewer-cesiumWidgetContainer,
+#cesium-container .cesium-widget,
+#cesium-container canvas { width:100%; height:100%; }
+#cesium-container .cesium-viewer-bottom { font-size:10px; }
+.relief-3d .notice { margin:10px 0; }
+@media (max-width: 760px) {
+  #cesium-container { height:56vh; min-height:340px; border-radius:8px; }
+  .map-mode-toggle { width:100%; }
+  .map-mode-toggle .button { flex:1 1 0; }
+}

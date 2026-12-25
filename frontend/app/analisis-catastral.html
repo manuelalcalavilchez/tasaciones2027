@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Fincas rústicas | Análisis territorial</title>
-  <link rel="stylesheet" href="/assets/css/main.css?v=agrarian-report-centre-v3">
+  <link rel="stylesheet" href="/assets/css/main.css?v=relieve-3d-cesium-v1">
   <link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
 </head>
 <body>
@@ -99,6 +99,10 @@
           <div class="map-heading">
             <div><p class="eyebrow">CARTOGRAFÍA MULTICAPA</p><h2>Contexto territorial</h2><p class="muted">Ortofotografía, Catastro, SIGPAC, relieve, recursos hídricos, espacios protegidos, vías pecuarias, incendios y erosión como contexto territorial.</p></div>
             <div class="map-actions">
+              <div class="map-mode-toggle" role="group" aria-label="Modo de mapa">
+                <button class="button primary" type="button" id="show-map-2d" aria-pressed="true">Mapa 2D</button>
+                <button class="button" type="button" id="show-relief-3d" aria-pressed="false">Relieve 3D</button>
+              </div>
               <label for="pnoa-historical">Vuelo histórico</label>
               <select id="pnoa-historical">
                 <option value="">PNOA actual</option>
@@ -109,7 +113,14 @@
               <small class="muted">El KML puede incluir geometría catastral original; su redistribución está sujeta a las condiciones de la DGC.</small>
             </div>
           </div>
+          <p id="map-empty" class="notice" hidden>Esta parcela no tiene geometría disponible para situar el mapa ni el relieve 3D.</p>
           <div id="parcel-map" role="application" aria-label="Mapa interactivo de la parcela catastral"></div>
+          <section id="relief-3d" class="relief-3d" hidden aria-label="Relieve 3D de la parcela">
+            <p id="relief-3d-status" class="analysis-status" role="status" aria-live="polite"></p>
+            <p id="relief-3d-notice" class="notice" role="alert" hidden></p>
+            <div id="cesium-container" role="application" aria-label="Visor 3D de relieve de la parcela"></div>
+            <p id="relief-3d-attribution" class="map-attribution">Relieve 3D con CesiumJS bajo demanda. Sin token de Cesium ion configurado se muestra el relieve MDT/LiDAR del IGN en el mapa 2D.</p>
+          </section>
           <p id="map-coordinates" class="map-attribution">Capas cartográficas de Catastro, IGN/CNIG y proveedores territoriales. El WMS PNOA puede mostrar Copernicus Sentinel-2 a escalas pequeñas; la fecha/año por tesela no se expone en esta vista. <a href="/pages/fuentes-datos.html#cartografia">Procedencia, licencias y vigencia ↗</a></p>
         </section>
         <div class="analysis-columns">
@@ -160,6 +171,7 @@
   </div>
   <script src="/assets/vendor/leaflet/leaflet.js"></script>
   <script src="/assets/js/finalidad-sesion.js"></script><script src="/assets/js/app.js"></script>
-  <script src="/assets/js/cadastre.js?v=agrarian-report-centre-v3"></script>
+  <script src="/assets/js/cadastre.js?v=relieve-3d-cesium-v1"></script>
+  <script src="/assets/js/relieve3d.js?v=relieve-3d-cesium-v1"></script>
 </body>
 </html>

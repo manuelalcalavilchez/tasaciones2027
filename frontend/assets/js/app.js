@@ -224,6 +224,78 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  const adminMapConfigPanel = document.querySelector('[data-admin-map-config]');
+  if (adminMapConfigPanel) {
+    const mapConfigForm = document.querySelector('[data-map-config-form]');
+    const mapConfigStatus = document.querySelector('[data-map-config-status]');
+    const mapConfigMessage = document.querySelector('[data-map-config-message]');
+    const mapConfigDelete = document.querySelector('[data-map-config-delete]');
+    const renderMapConfigStatus = (data) => {
+      if (!mapConfigStatus) return;
+      mapConfigStatus.textContent = data?.configured
+        ? 'Token de Cesium ion configurado' + (data.updatedAt ? ' · actualizado el ' + new Date(data.updatedAt).toLocaleString('es-ES') : '') + '. El valor guardado no se muestra.'
+        : 'Token de Cesium ion no configurado. El visor Relieve 3D mostrará el aviso y caerá al relieve MDT/LiDAR en 2D.';
+    };
+    const loadMapConfigStatus = async () => {
+      const response = await fetch('/api/admin/map-config', { credentials: 'same-origin' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'No se pudo leer la configuración del relieve 3D.');
+      renderMapConfigStatus(data);
+      return data;
+    };
+    fetch('/api/auth/me', { credentials: 'same-origin' }).then(async response => {
+      const user = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(user.detail || 'No se pudo verificar la sesión. Vuelve a iniciar sesión.');
+      if (user.role !== 'admin') return;
+      adminMapConfigPanel.hidden = false;
+      await loadMapConfigStatus();
+    }).catch(error => {
+      if (mapConfigMessage) mapConfigMessage.textContent = error.message;
+    });
+    if (mapConfigForm) {
+      mapConfigForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const submit = mapConfigForm.querySelector('button[type="submit"]');
+        const tokenInput = mapConfigForm.elements.token;
+        submit.disabled = true;
+        if (mapConfigMessage) mapConfigMessage.textContent = 'Guardando token cifrado…';
+        try {
+          const response = await fetch('/api/admin/map-config', {
+            method: 'PUT', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: tokenInput.value })
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || 'No se pudo guardar el token.');
+          tokenInput.value = '';
+          renderMapConfigStatus(data);
+          if (mapConfigMessage) mapConfigMessage.textContent = 'Token guardado cifrado. Prueba ahora Fincas rústicas → analizar una parcela → Relieve 3D.';
+        } catch (error) {
+          if (mapConfigMessage) mapConfigMessage.textContent = error.message;
+        } finally {
+          submit.disabled = false;
+        }
+      });
+    }
+    if (mapConfigDelete) {
+      mapConfigDelete.addEventListener('click', async () => {
+        if (!window.confirm('¿Borrar el token de Cesium ion guardado? El relieve 3D dejará de cargar hasta guardar otro.')) return;
+        mapConfigDelete.disabled = true;
+        try {
+          const response = await fetch('/api/admin/map-config', { method: 'DELETE', credentials: 'same-origin' });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || 'No se pudo borrar el token.');
+          renderMapConfigStatus(data);
+          if (mapConfigMessage) mapConfigMessage.textContent = 'Token borrado. El visor caerá al relieve MDT/LiDAR en 2D.';
+        } catch (error) {
+          if (mapConfigMessage) mapConfigMessage.textContent = error.message;
+        } finally {
+          mapConfigDelete.disabled = false;
+        }
+      });
+    }
+  }
+
   const expedientesPage = document.querySelector('[data-expedientes-page]');
   if (expedientesPage) {
     const listNode = document.querySelector('[data-appraisals-list]');

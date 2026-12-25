@@ -93,11 +93,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function createMap(geometry, reference, area, place, province) {
     currentGeometry = geometry || null;
+    currentReference = reference || null;
+    document.dispatchEvent(new CustomEvent('tasaciones:geometry', {
+      detail: { geometry: currentGeometry, reference: currentReference },
+    }));
+    const parcelMap = document.querySelector('#parcel-map');
+    const mapEmpty = document.querySelector('#map-empty');
     if (!geometry || !window.L) {
-      mapPanel.hidden = true;
+      mapPanel.hidden = false;
+      if (parcelMap) parcelMap.hidden = true;
+      if (mapEmpty) mapEmpty.hidden = false;
       return;
     }
     mapPanel.hidden = false;
+    if (parcelMap) parcelMap.hidden = false;
+    if (mapEmpty) mapEmpty.hidden = true;
     currentGeometry = geometry;
     currentReference = reference;
     currentArea = area;

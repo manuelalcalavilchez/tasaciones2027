@@ -3,7 +3,7 @@ ENV NODE_ENV=production PORT=3001 TASACIONES_DOSSIER_ONLY=1
 WORKDIR /app
 COPY --chown=node:node package*.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
-COPY --chown=node:node server.js schema.sql seed-appraisals.json cadastre.js sigpac.js territorial.js lots.js source-metadata.js source-documents.js pre-tasar.js report.js download-name.js mapa-parcela.js plantillas-informe.js informe-archivo.js ./
+COPY --chown=node:node server.js schema.sql seed-appraisals.json cadastre.js sigpac.js territorial.js lots.js source-metadata.js source-documents.js pre-tasar.js report.js download-name.js mapa-parcela.js map-config.js plantillas-informe.js informe-archivo.js ./
 COPY --chown=node:node valuation-engine ./valuation-engine
 RUN mkdir -p /app/data/source-documents /documents && chown -R node:node /app/data /documents
 USER node

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Panel | Análisis territorial</title>
-  <link rel="stylesheet" href="/assets/css/main.css?v=agrarian-report-centre-v3">
+  <link rel="stylesheet" href="/assets/css/main.css?v=relieve-3d-cesium-v1">
 </head>
 <body>
   <div class="app-shell">
@@ -63,6 +63,21 @@
           </table>
         </div>
       </section>
+      <section class="panel" data-admin-map-config hidden>
+        <h2>Configuración Relieve 3D</h2>
+        <p class="muted">Token de Cesium ion para el visor «Relieve 3D» de Fincas rústicas. Se guarda cifrado en el servidor y nunca se vuelve a mostrar: este campo es solo de escritura. No pegues el token en chats ni correos.</p>
+        <p class="muted">Crea en Cesium ion un token dedicado nuevo: scopes públicos <strong>assets:read</strong> y <strong>geocode</strong> (este último lo exige el geocoder de Google), <strong>Allowed URLs</strong> exactamente <strong>https://tasaciones.tecnologiaalcala.com</strong> y solo estos activos seleccionados: Cesium World Terrain (1), Bing Maps Aerial (2) y Google Photorealistic 3D Tiles (2275207, añádelo antes desde Asset Depot si no está en tu cuenta). No uses el token por defecto de la cuenta. El token será visible en las herramientas del navegador de quien tenga sesión, por diseño de CesiumJS; la restricción por URL y los scopes mínimos son la protección.</p>
+        <p data-map-config-status role="status" aria-live="polite">Comprobando configuración…</p>
+        <form class="password-form" data-map-config-form>
+          <label for="cesium-ion-token">Token nuevo de Cesium ion</label>
+          <input id="cesium-ion-token" name="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pega aquí el token nuevo restringido">
+          <div class="form-actions">
+            <button class="button primary" type="submit">Guardar token cifrado</button>
+            <button class="button" type="button" data-map-config-delete>Borrar token guardado</button>
+          </div>
+          <p class="muted" data-map-config-message role="status" aria-live="polite"></p>
+        </form>
+      </section>
       <section class="panel">
         <h2>Cambiar contraseña</h2>
         <p class="muted">Utiliza tu contraseña actual y elige una nueva de al menos 14 caracteres. Al guardarla, se cerrarán todas las sesiones y tendrás que volver a entrar.</p>
@@ -79,6 +94,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/finalidad-sesion.js"></script><script src="/assets/js/app.js"></script>
+  <script src="/assets/js/finalidad-sesion.js"></script><script src="/assets/js/app.js?v=relieve-3d-cesium-v1"></script>
 </body>
 </html>

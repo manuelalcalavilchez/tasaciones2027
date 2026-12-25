@@ -17,6 +17,7 @@ import { mergePolygonGeometries } from './lots.js';
 import { collectLotSourceRecords, publicAnalysisData } from './source-metadata.js';
 import { normalizeTasacionInputs, validatePreTasacion } from './pre-tasar.js';
 import { OFFICIAL_SOURCE_RESOURCES, persistSigpacExtractDocument, persistOfficialSigpacMunicipalityOriginal, restoreMissingDerivedSourceDocument, resolveSourceDocumentPath } from './source-documents.js';
+import { CESIUM_BASE_URL, cesiumConfigStatus, decryptCesiumToken, mergePublicConfig, sanitizePublicConfig, storedCesiumConfig, withCesiumToken, withoutCesiumToken } from './map-config.js';
 
 const { Pool } = pg;
 const app = express();
@@ -56,6 +57,7 @@ app.use('/api', (_req, res, next) => {
   next();
 });
 
+const SESSION_SECRET = readSecret('SESSION_SECRET_FILE', 'SESSION_SECRET');
 const PgSession = connectPgSimple(session);
 app.use(session({
   store: new PgSession({
@@ -65,7 +67,7 @@ app.use(session({
     pruneSessionInterval: 15 * 60,
   }),
   name: 'tasaciones.sid',
-  secret: readSecret('SESSION_SECRET_FILE', 'SESSION_SECRET'),
+  secret: SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
   cookie: {
@@ -563,18 +565,74 @@ app.delete('/api/appraisals/:id', requireAuth, requireAdmin, dossierOnlyBlock, a
   res.json({ ok: true });
 });
 
-app.get('/api/config', requireAuth, async (_req, res) => {
+async function readAppConfig() {
   const result = await pool.query('SELECT data FROM app_config WHERE id = 1');
-  res.json(result.rows[0]?.data ?? null);
+  return result.rows[0]?.data ?? {};
+}
+
+async function writeAppConfig(data) {
+  const result = await pool.query(
+    "INSERT INTO app_config (id, data) VALUES (1, $1::jsonb) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW() RETURNING data",
+    [JSON.stringify(data || {})],
+  );
+  return result.rows[0].data;
+}
+
+// Configuración pública: la clave privada del visor 3D y cualquier clave
+// con pinta de secreto quedan fuera de esta respuesta y no se pueden
+// sobrescribir desde aquí.
+app.get('/api/config', requireAuth, async (_req, res) => {
+  res.json(sanitizePublicConfig(await readAppConfig()));
 });
 
 app.put('/api/config', requireAuth, requireAdmin, async (req, res) => {
-  const result = await pool.query(
-    "INSERT INTO app_config (id, data) VALUES (1, $1::jsonb) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW() RETURNING data",
-    [JSON.stringify(req.body || {})],
-  );
+  const merged = mergePublicConfig(await readAppConfig(), req.body || {});
+  const saved = await writeAppConfig(merged);
   await audit(req, 'update', 'config', '1');
-  res.json(result.rows[0].data);
+  res.json(sanitizePublicConfig(saved));
+});
+
+// Estado de administración del token Cesium: write-only. Nunca devuelve
+// el valor, solo si está configurado y cuándo se actualizó.
+app.get('/api/admin/map-config', requireAuth, requireAdmin, async (_req, res) => {
+  res.json(cesiumConfigStatus(await readAppConfig()));
+});
+
+app.put('/api/admin/map-config', requireAuth, requireAdmin, async (req, res) => {
+  let next;
+  try {
+    next = withCesiumToken(await readAppConfig(), req.body?.token, SESSION_SECRET);
+  } catch (error) {
+    return res.status(error.status || 422).json({ detail: error.message });
+  }
+  const saved = await writeAppConfig(next);
+  await audit(req, 'update', 'map_config', 'cesium-ion', { provider: 'cesium-ion', configured: true });
+  return res.json(cesiumConfigStatus(saved));
+});
+
+app.delete('/api/admin/map-config', requireAuth, requireAdmin, async (req, res) => {
+  const saved = await writeAppConfig(withoutCesiumToken(await readAppConfig()));
+  await audit(req, 'delete', 'map_config', 'cesium-ion', { provider: 'cesium-ion', configured: false });
+  res.json(cesiumConfigStatus(saved));
+});
+
+// Lectura para el visor con sesión. CesiumJS necesita el token en el
+// navegador, así que debe ser dedicado y restringido por URL en ion.
+app.get('/api/map-config', requireAuth, async (_req, res) => {
+  res.set('Cache-Control', 'private, no-store, no-cache, must-revalidate, proxy-revalidate');
+  const data = await readAppConfig();
+  const status = cesiumConfigStatus(data);
+  const stored = storedCesiumConfig(data);
+  if (!stored) {
+    return res.json({ ...status, configured: false, message: 'Relieve 3D no configurado: falta el token de Cesium ion. Se muestra el relieve MDT/LiDAR en 2D.' });
+  }
+  try {
+    const token = decryptCesiumToken(stored, SESSION_SECRET);
+    if (!token) throw new Error('Token no disponible');
+    return res.json({ ...status, configured: true, token, baseUrl: CESIUM_BASE_URL });
+  } catch {
+    return res.json({ ...status, configured: false, code: 'CESIUM_TOKEN_NO_DISPONIBLE', message: 'El token de Cesium ion guardado no se pudo descifrar. Vuelve a guardarlo desde Administración. Se muestra el relieve MDT/LiDAR en 2D.' });
+  }
 });
 
 app.get('/api/dashboard/summary', requireAuth, async (_req, res) => {
