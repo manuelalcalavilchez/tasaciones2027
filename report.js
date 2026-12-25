@@ -1,54 +1,332 @@
 import PDFDocument from 'pdfkit';
 import { fetchPnoaMap, projectToMercator, geometryPolygonRings } from './cadastre.js';
-import { OFFICIAL_SOURCE_RESOURCES, buildSigpacGraphicalPdfUrl } from './source-documents.js';
+import {
+  buildSigpacGraphicalPdfUrl, dedupeSourceDocuments, describeResourceDestination,
+  describeSourceDocumentLink, isLinkAllowedForTerritory, isSourceDocumentAccessible,
+  officialResourcesFor,
+} from './source-documents.js';
+import {
+  aggregateSourceRecords, collectSourceRecords, decodeCodeText, formatEsDate,
+  formatEsDateTime, formatEsNumber, friendlyLayerName, normalizeAddressText,
+  pluralEs, sameMadridDay, statusLabelEs, territoryFor,
+} from './source-metadata.js';
+import {
+  AFECCIONES_NO_COMPROBADAS, GLOSARIO_AFECCIONES, contrasteSuperficies,
+  resumenAfecciones,
+} from './territorial.js';
+import { evaluarPlantilla, estadoDocumento } from './plantillas-informe.js';
+import { bloqueFirma } from './informe-archivo.js';
 
-const COLORS = { ink: '#172A35', muted: '#63727B', teal: '#147D78', pale: '#EAF2F1', line: '#D9E2E4', white: '#FFFFFF', amber: '#A56A16' };
-const fmt = (value, decimals = 0) => value == null || value === '' ? 'No disponible' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: decimals }).format(Number(value));
-const safe = (value) => value == null || value === '' ? 'No disponible' : String(value);
-const list = (value) => Array.isArray(value) ? value : [];
+// Bloque A (T01-T04). Reglas de maquetación:
+// - El pie se estampa al final bajando temporalmente el margen inferior de
+//   cada página; dibujarlo por debajo del margen creaba una página en blanco
+//   por página real (21 páginas, 7 con contenido en el informe auditado).
+// - Ningún bloque de texto usa posicionamiento absoluto salvo portada, mapa,
+//   tarjetas y pie; todo lo demás fluye con x y ancho fijos (48 / 499), para
+//   que un bloque no desplace el siguiente fuera del margen.
+// - Las tablas calculan la altura de cada fila, repiten cabecera al partirse
+//   y nunca parten una fila: si no cabe, pasa entera a la página siguiente.
+// - Los encabezados exigen espacio para contenido detrás (no quedan solos).
 
-function sectionTitle(doc, title, subtitle) {
-  doc.moveDown(0.5).fillColor(COLORS.teal).font('Helvetica-Bold').fontSize(9).text(title.toUpperCase(), { characterSpacing: 1.4 });
-  if (subtitle) doc.moveDown(0.25).fillColor(COLORS.muted).font('Helvetica').fontSize(9).text(subtitle);
-  doc.moveDown(0.5).strokeColor(COLORS.line).lineWidth(0.8).moveTo(48, doc.y).lineTo(547, doc.y).stroke();
-  doc.moveDown(0.7);
+const COLORS = { ink: '#172A35', muted: '#4E5D66', teal: '#147D78', pale: '#EAF2F1', line: '#D9E2E4', white: '#FFFFFF', amber: '#8A5A12', amberPale: '#FBF0DC' };
+const MARGIN = 48;
+const CONTENT_WIDTH = 499;
+const CONTENT_BOTTOM = 778; // el pie vive entre 790 y 806, fuera del contenido
+const PAGE_WIDTH = 595.28;
+
+const list = (value) => (Array.isArray(value) ? value : []);
+const safe = (value, fallback = 'No disponible') => (value == null || value === '' ? fallback : String(value));
+const fmt = formatEsNumber;
+
+function ensureSpace(doc, needed) {
+  if (doc.y + needed > CONTENT_BOTTOM) {
+    doc.addPage();
+    doc.x = MARGIN;
+    doc.y = MARGIN;
+  }
 }
 
-function keyValue(doc, label, value, x, y, width = 245) {
-  doc.fillColor(COLORS.muted).font('Helvetica').fontSize(8).text(label.toUpperCase(), x, y, { width });
-  doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(10).text(safe(value), x, y + 13, { width, height: 28, ellipsis: true });
+function sectionTitle(doc, title, subtitle) {
+  ensureSpace(doc, subtitle ? 118 : 92);
+  try { doc.outline.addItem(title); } catch { /* marcadores opcionales */ }
+  doc.moveDown(0.5).fillColor(COLORS.teal).font('Helvetica-Bold').fontSize(10)
+    .text(title.toUpperCase(), MARGIN, doc.y, { width: CONTENT_WIDTH, characterSpacing: 1.2 });
+  if (subtitle) {
+    doc.moveDown(0.25).fillColor(COLORS.muted).font('Helvetica').fontSize(9)
+      .text(subtitle, MARGIN, doc.y, { width: CONTENT_WIDTH, lineGap: 2 });
+  }
+  doc.moveDown(0.5).strokeColor(COLORS.line).lineWidth(0.8)
+    .moveTo(MARGIN, doc.y).lineTo(MARGIN + CONTENT_WIDTH, doc.y).stroke();
+  doc.moveDown(0.7);
+  doc.x = MARGIN;
+}
+
+function subTitle(doc, title, needed = 124) {
+  // Encabezado nunca solo al final de página; `needed` es el alto real del
+  // bloque que sigue (titular + primer contenido), no una reserva genérica:
+  // reservar de más empuja notas cortas de cierre a una página casi vacía.
+  ensureSpace(doc, needed);
+  doc.moveDown(0.6).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8.5)
+    .text(title.toUpperCase(), MARGIN, doc.y, { width: CONTENT_WIDTH });
+  doc.moveDown(0.3);
+  doc.x = MARGIN;
+}
+
+function paragraph(doc, text, { size = 9, color = COLORS.ink, bold = false, gap = 0.45, lineGap = 3 } = {}) {
+  doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size);
+  const altoBloque = doc.heightOfString(String(text), { width: CONTENT_WIDTH, lineGap });
+  if (altoBloque > CONTENT_BOTTOM - doc.y && altoBloque < CONTENT_BOTTOM - MARGIN) {
+    doc.addPage(); doc.x = MARGIN; doc.y = MARGIN;
+  } else ensureSpace(doc, 30);
+  doc.fillColor(color).font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size)
+    .text(String(text), MARGIN, doc.y, { width: CONTENT_WIDTH, lineGap });
+  doc.moveDown(gap);
+  doc.x = MARGIN;
+}
+
+function bullets(doc, items, options = {}) {
+  for (const item of items) paragraph(doc, `•  ${item}`, { gap: 0.22, ...options });
+  doc.moveDown(0.25);
+}
+
+function warningBox(doc, text, { tone = 'amber' } = {}) {
+  const width = CONTENT_WIDTH - 28;
+  doc.font('Helvetica-Bold').fontSize(9);
+  const height = doc.heightOfString(String(text), { width, lineGap: 3 }) + 22;
+  ensureSpace(doc, height + 10);
+  const y = doc.y;
+  doc.roundedRect(MARGIN, y, CONTENT_WIDTH, height, 4)
+    .fill(tone === 'amber' ? COLORS.amberPale : COLORS.pale);
+  doc.fillColor(tone === 'amber' ? COLORS.amber : COLORS.ink)
+    .font('Helvetica-Bold').fontSize(9)
+    .text(String(text), MARGIN + 14, y + 11, { width, lineGap: 3 });
+  doc.y = y + height + 10;
+  doc.x = MARGIN;
+}
+
+function keyValueGrid(doc, pairs, columns = 2) {
+  const gap = 17;
+  const colWidth = (CONTENT_WIDTH - gap * (columns - 1)) / columns;
+  for (let i = 0; i < pairs.length; i += columns) {
+    const row = pairs.slice(i, i + columns);
+    const heights = row.map(([label, value]) => {
+      doc.font('Helvetica').fontSize(8);
+      const labelHeight = doc.heightOfString(String(label).toUpperCase(), { width: colWidth });
+      doc.font('Helvetica-Bold').fontSize(10);
+      const valueHeight = doc.heightOfString(safe(value), { width: colWidth, lineGap: 2 });
+      return labelHeight + 3 + valueHeight;
+    });
+    const rowHeight = Math.max(...heights) + 14;
+    ensureSpace(doc, rowHeight);
+    const y = doc.y;
+    row.forEach(([label, value], index) => {
+      const x = MARGIN + index * (colWidth + gap);
+      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(8)
+        .text(String(label).toUpperCase(), x, y, { width: colWidth });
+      doc.font('Helvetica').fontSize(8);
+      const labelHeight = doc.heightOfString(String(label).toUpperCase(), { width: colWidth });
+      doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(10)
+        .text(safe(value), x, y + labelHeight + 3, { width: colWidth, lineGap: 2 });
+    });
+    doc.y = y + rowHeight;
+    doc.x = MARGIN;
+  }
+}
+
+function cellText(cell) {
+  return cell && typeof cell === 'object' ? safe(cell.text, '—') : safe(cell, '—');
 }
 
 function table(doc, headers, rows, widths, options = {}) {
-  const x = options.x || 48;
-  const width = widths.reduce((a, b) => a + b, 0);
-  let y = doc.y;
-  const rowHeight = options.rowHeight || 28;
-  doc.save().fillColor(COLORS.ink).rect(x, y, width, 25).fill().restore();
-  let cx = x;
-  headers.forEach((header, i) => {
-    doc.fillColor(COLORS.white).font('Helvetica-Bold').fontSize(7.5).text(header, cx + 7, y + 8, { width: widths[i] - 12, ellipsis: true });
-    cx += widths[i];
-  });
-  y += 25;
-  rows.forEach((row, index) => {
-    if (y + rowHeight > 770) { doc.addPage(); y = 55; }
-    if (index % 2 === 0) doc.save().fillColor('#F4F7F7').rect(x, y, width, rowHeight).fill().restore();
-    cx = x;
-    row.forEach((cell, i) => {
-      doc.fillColor(COLORS.ink).font('Helvetica').fontSize(8).text(safe(cell), cx + 7, y + 8, { width: widths[i] - 12, height: rowHeight - 8, ellipsis: true });
+  if (!rows.length) {
+    paragraph(doc, options.emptyText || 'Sin datos en esta tabla: no consta ninguna fila en los datos guardados.',
+      { size: 8.5, color: COLORS.muted });
+    return;
+  }
+  const totalWidth = widths.reduce((a, b) => a + b, 0);
+  const drawHeader = () => {
+    doc.font('Helvetica-Bold').fontSize(7.5);
+    const height = Math.max(...headers.map((header, i) =>
+      doc.heightOfString(String(header), { width: widths[i] - 12, lineGap: 1 }))) + 14;
+    ensureSpace(doc, height + 30);
+    const y = doc.y;
+    doc.save().fillColor(COLORS.ink).rect(MARGIN, y, totalWidth, height).fill().restore();
+    let cx = MARGIN;
+    headers.forEach((header, i) => {
+      doc.fillColor(COLORS.white).font('Helvetica-Bold').fontSize(7.5)
+        .text(String(header), cx + 6, y + 7, { width: widths[i] - 12, lineGap: 1 });
       cx += widths[i];
     });
-    y += rowHeight;
+    doc.y = y + height;
+    doc.x = MARGIN;
+    return height;
+  };
+  drawHeader();
+  rows.forEach((row, index) => {
+    doc.font('Helvetica').fontSize(8);
+    const height = Math.max(...row.map((cell, i) =>
+      doc.heightOfString(cellText(cell), { width: widths[i] - 12, lineGap: 1 }))) + 14;
+    if (doc.y + height > CONTENT_BOTTOM) {
+      doc.addPage();
+      doc.x = MARGIN;
+      doc.y = MARGIN;
+      drawHeader();
+    }
+    const y = doc.y;
+    if (index % 2 === 0) {
+      doc.save().fillColor('#F4F7F7').rect(MARGIN, y, totalWidth, height).fill().restore();
+    }
+    let cx = MARGIN;
+    row.forEach((cell, i) => {
+      const isLink = cell && typeof cell === 'object' && cell.link;
+      doc.fillColor(isLink ? COLORS.teal : COLORS.ink)
+        .font(cell && typeof cell === 'object' && cell.bold ? 'Helvetica-Bold' : 'Helvetica')
+        .fontSize(8)
+        .text(cellText(cell), cx + 6, y + 7, {
+          width: widths[i] - 12, lineGap: 1,
+          ...(isLink ? { link: cell.link, underline: true } : {}),
+        });
+      cx += widths[i];
+    });
+    doc.y = y + height;
+    doc.x = MARGIN;
   });
-  doc.y = y + 12;
+  doc.moveDown(0.7);
+  doc.x = MARGIN;
 }
 
-function drawFooter(doc, pageNumber) {
-  const y = 805;
-  doc.save().strokeColor(COLORS.line).lineWidth(0.6).moveTo(48, y - 12).lineTo(547, y - 12).stroke().restore();
-  doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7).text('DOSSIER DE ANÁLISIS TERRITORIAL · DATOS Y FUENTES IDENTIFICADOS', 48, y - 2, { width: 420 });
-  doc.text(String(pageNumber).padStart(2, '0'), 520, y - 2, { width: 27, align: 'right' });
+function linkLine(doc, label, url, gap = 0.3) {
+  ensureSpace(doc, 26);
+  doc.fillColor(COLORS.teal).font('Helvetica').fontSize(8.5)
+    .text(label, MARGIN, doc.y, { width: CONTENT_WIDTH, link: url, underline: true, lineGap: 2 });
+  doc.moveDown(gap);
+  doc.x = MARGIN;
+}
+
+function drawFooter(doc, page, total, label) {
+  // Sin esto, el texto del pie queda bajo el margen inferior y pdfkit
+  // añade una página nueva por cada pie estampado.
+  doc.page.margins.bottom = 18;
+  const bottom = doc.page.height - 52;
+  doc.save().strokeColor(COLORS.line).lineWidth(0.6)
+    .moveTo(MARGIN, bottom).lineTo(MARGIN + CONTENT_WIDTH, bottom).stroke().restore();
+  doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7)
+    .text(label, MARGIN, bottom + 7, { width: 380, lineBreak: false });
+  doc.text(`Página ${page} de ${total}`, MARGIN + 390, bottom + 7,
+    { width: 109, align: 'right', lineBreak: false });
+}
+
+function stampFooters(doc, label) {
+  const range = doc.bufferedPageRange();
+  for (let i = 0; i < range.count; i++) {
+    doc.switchToPage(range.start + i);
+    drawFooter(doc, i + 1, range.count, label);
+  }
+}
+
+// --- Cableado T17/T18 + bloques B/D: helpers de presentación ---------------
+const ESTADO_ES = {
+  correcto: 'Correcto', parcial: 'Parcial', no_disponible: 'No disponible',
+  no_comprobado: 'No comprobado', no_aplica: 'No aplica',
+  ok: 'Correcto', partial: 'Parcial', unavailable: 'No disponible',
+  not_consulted: 'No comprobado', not_applicable: 'No aplica',
+};
+const estadoEs = (value) => ESTADO_ES[String(value || '').toLowerCase()] || statusLabelEs(value);
+const RESULTADO_AFECCION_ES = {
+  interseccion_detectada: 'Intersección detectada',
+  sin_interseccion_en_capa_comprobada: 'Sin intersección detectada en esta capa',
+  contacto_residual_por_tolerancia: 'Contacto residual por tolerancia (≤1 m²)',
+  contacto_en_borde_sin_solape: 'Contacto en borde, sin solape',
+  elemento_proximo_sin_interseccion: 'Elemento próximo, sin intersección',
+  no_comprobado_por_fallo_de_capa: 'No comprobado por fallo de la capa',
+};
+const resultadoAfeccionEs = (value) => RESULTADO_AFECCION_ES[value] || safe(value, 'Resultado no consta');
+
+// Salida T10 (payload de server.js en data.salida) con caída honesta a
+// dossier sin valor si no consta; nunca se inventa finalidad.
+function salidaDe(data, analysis = {}) {
+  const salida = data.salida || analysis.salida || null;
+  if (salida && salida.tipoSalida) return salida;
+  const initial = data.initialAssumptions || {};
+  if (initial.tipoSalida === 'informe_valoracion') {
+    return {
+      tipoSalida: 'informe_valoracion', finalidad: initial.finalidad || null,
+      finalidadEtiqueta: initial.finalidad || null,
+      tipoSalidaEtiqueta: 'Informe de valoración por finalidad',
+      alcance: 'Informe de valoración para la finalidad registrada. No implica conformidad con la Orden ECO/805/2003 ni que sea una tasación homologada.',
+      cee: null,
+    };
+  }
+  return {
+    tipoSalida: 'dossier_sin_valor', finalidad: null, finalidadEtiqueta: null,
+    tipoSalidaEtiqueta: 'Dossier territorial sin valor',
+    alcance: 'Dossier territorial sin valor: no contiene valoración, no es una tasación homologada y no se le pide finalidad financiera ni CEE.',
+    cee: { estado: 'no_aplica', conclusion: 'CEE no aplicable a un dossier territorial sin valor; no se pide finalidad financiera ni CEE en esta salida.' },
+  };
+}
+
+function renderFirma(doc, firma) {
+  const bloque = bloqueFirma(firma);
+  subTitle(doc, bloque.titulo);
+  paragraph(doc, bloque.nota, { size: 8, color: COLORS.muted, gap: 0.3 });
+  for (const linea of bloque.lineas) paragraph(doc, linea, { size: 9, gap: 0.35 });
+}
+
+// Norte y escala gráfica sobre la ortofoto (absolutas solo aquí, T01/T07).
+function drawMapDecorations(doc, mapaInfo, box) {
+  const [x, y, width, height] = box;
+  // Norte: el WMS EPSG:3857 se sirve con el norte hacia arriba.
+  const nx = x + width - 26; const ny = y + 12;
+  doc.save().fillColor(COLORS.white).fillOpacity(0.85).roundedRect(nx - 12, ny - 6, 26, 40, 3).fill().restore();
+  doc.save().strokeColor(COLORS.ink).fillColor(COLORS.ink).lineWidth(1.4)
+    .moveTo(nx, ny + 24).lineTo(nx, ny + 6).stroke()
+    .moveTo(nx - 5, ny + 13).lineTo(nx, ny + 3).lineTo(nx + 5, ny + 13).closePath().fill().restore();
+  doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8)
+    .text('N', nx - 6, ny + 26, { width: 14, align: 'center', lineBreak: false });
+  // Escala gráfica desde el ancho real de terreno del encuadre.
+  const anchoTerrenoM = Number(mapaInfo?.ancho_terreno_m)
+    || (Array.isArray(mapaInfo?.bbox) ? Math.abs(mapaInfo.bbox[2] - mapaInfo.bbox[0]) : null);
+  if (anchoTerrenoM > 0) {
+    const ptPorMetro = width / anchoTerrenoM;
+    const candidato = [10, 20, 25, 50, 100, 200, 250, 500, 1000]
+      .filter(m => m * ptPorMetro <= 170).at(-1) || 10;
+    const barW = Math.max(24, candidato * ptPorMetro);
+    const bx = x + 12; const by = y + height - 26;
+    doc.save().fillColor(COLORS.white).fillOpacity(0.88)
+      .roundedRect(bx - 6, by - 14, barW + 36, 32, 3).fill().restore();
+    doc.save().fillColor(COLORS.ink).rect(bx, by, barW / 2, 5).fill()
+      .strokeColor(COLORS.ink).lineWidth(0.8).rect(bx, by, barW, 5).stroke().restore();
+    doc.fillColor(COLORS.ink).font('Helvetica').fontSize(7)
+      .text('0 m', bx - 4, by + 7, { width: 26, lineBreak: false });
+    // Unidad «m» siempre visible y dentro de la caja de la escala.
+    doc.text(`${candidato} m`, bx + barW - 34, by + 7, { width: 44, align: 'right', lineBreak: false });
+    if (mapaInfo?.escala_texto) {
+      doc.text(`Escala aprox. ${mapaInfo.escala_texto}`, bx, by - 12, { width: barW + 30, lineBreak: false });
+    }
+  }
+}
+
+const superficieRecintoM2 = (item) => item?.superficie_recinto_m2 ?? item?.surfaceM2
+  ?? (item?.surfaceHa != null ? Number(item.surfaceHa) * 10000 : null)
+  ?? item?.areaM2 ?? null;
+const solapeM2De = (item) => item?.solape_m2 ?? item?.overlapM2
+  ?? item?.overlapAreaM2 ?? item?.intersectionM2 ?? null;
+function solapeTexto(item, parcelSurfaceM2) {
+  const solape = solapeM2De(item);
+  if (solape == null) return 'No cuantificado';
+  const pct = item.solape_pct ?? (parcelSurfaceM2 ? (Number(solape) / parcelSurfaceM2) * 100 : null);
+  return `${fmt(solape)} m²${pct == null ? '' : ` (${fmt(pct, 1)} % de la parcela)`}`;
+}
+const usoSigpacTexto = (item) => item?.useDescription
+  || decodeCodeText('sigpacUse', item?.uso_sigpac || item?.useCode);
+function cultivoDeclaradoTexto(item) {
+  if (item?.cultivo_declarado) {
+    return String(item.cultivo_declarado).split(',').map(codigo =>
+      decodeCodeText('sigpacUse', codigo.trim())).join(' · ');
+  }
+  return list(item?.cropDeclarations).map(crop =>
+    crop.cropDescription || decodeCodeText('sigpacUse', crop.cropCode || crop.productCode || crop.cultivo_declarado))
+    .filter(value => value && value !== 'No disponible').join(' · ') || 'No disponible';
 }
 
 export function drawMapOverlay(doc, map, geometry, box) {
@@ -60,7 +338,8 @@ export function drawMapOverlay(doc, map, geometry, box) {
     let hasValidRing = false;
     for (const ring of Array.isArray(polygon) ? polygon : []) {
       if (!Array.isArray(ring) || ring.length < 4) continue;
-      if (ring.some(point => !Array.isArray(point) || point.length < 2 || !Number.isFinite(Number(point[0])) || !Number.isFinite(Number(point[1])))) continue;
+      if (ring.some(point => !Array.isArray(point) || point.length < 2
+        || !Number.isFinite(Number(point[0])) || !Number.isFinite(Number(point[1])))) continue;
       ring.forEach((point, index) => {
         const [mx, my] = projectToMercator(point);
         const px = x + ((mx - minX) / (maxX - minX)) * width;
@@ -75,7 +354,107 @@ export function drawMapOverlay(doc, map, geometry, box) {
   doc.restore();
 }
 
-export async function buildLotPdf(lot, analysisRows = []) {
+function sourceDates(data, aggregated, generatedAt, map) {
+  const dates = [];
+  for (const source of aggregated) {
+    for (const value of [source.accessedFrom, source.accessedTo, source.accessedAt]) {
+      const date = value ? new Date(value) : null;
+      if (date && !Number.isNaN(date.getTime())) dates.push(date);
+    }
+  }
+  for (const value of [data.sigpac?.queriedAt, data.sigpac?.fecha_consulta, ...list(data.sourceDocuments).map(item => item.accessedAt)]) {
+    const date = value ? new Date(value) : null;
+    if (date && !Number.isNaN(date.getTime())) dates.push(date);
+  }
+  // La ortofoto se consulta al generar; no debe maquillar la antigüedad del
+  // resto de datos, así que no entra en el rango de consulta del análisis.
+  void map; void generatedAt;
+  dates.sort((a, b) => a - b);
+  return { oldest: dates[0] || null, newest: dates[dates.length - 1] || null };
+}
+
+function completeness(data, { geometry, map, annexes }) {
+  const sigpac = data.sigpac || {};
+  const recintos = list(sigpac.recintos);
+  // Motivo SIGPAC real: puede haber geometría/solape calculados y superficie
+  // del recinto calculada desde su geometría aunque el servicio no devuelva
+  // uso, cultivo ni campaña (null). No se resume como «recintos con uso o
+  // superficie»: se dice qué se calculó y qué atributo no devolvió.
+  const recintoRef = recintos.find(item => item.es_principal)
+    || sigpac.recinto_principal || recintos[0] || null;
+  const usoSigpacRef = recintoRef?.uso_sigpac || recintoRef?.useCode
+    || recintoRef?.useDescription || null;
+  const cultivoSigpacRef = recintoRef?.cultivo_declarado
+    || (list(recintoRef?.cropDeclarations).length ? 'declarado' : null);
+  const campanaSigpacRef = sigpac.campana || recintoRef?.campana
+    || recintoRef?.campana_recinto
+    || list(recintoRef?.cropDeclarations)
+      .map(crop => crop.campaignYear || crop.campana).find(Boolean) || null;
+  const superficieRecintoRef = recintoRef ? superficieRecintoM2(recintoRef) : null;
+  const solapeRecintoRef = recintoRef ? solapeM2De(recintoRef) : null;
+  const faltanSigpac = [
+    !usoSigpacRef && 'uso SIGPAC',
+    !cultivoSigpacRef && 'cultivo declarado',
+    !campanaSigpacRef && 'campaña',
+    superficieRecintoRef == null && 'superficie del recinto',
+  ].filter(Boolean);
+  // Esenciales de plantilla: uso, superficie y campaña (el cultivo se
+  // consigna en el motivo aunque por sí solo no bloquee la completitud).
+  const sigpacAttrsMissing = recintos.length > 0
+    && (!usoSigpacRef || !campanaSigpacRef || superficieRecintoRef == null);
+  const sigpacMotivo = !recintos.length
+    ? 'Consulta sin recintos asociados en los datos guardados.'
+    : faltanSigpac.length
+      ? `Geometría de recinto${solapeRecintoRef != null ? ` y solape calculados (${fmt(solapeRecintoRef)} m²)` : ' calculada'}`
+        + `${superficieRecintoRef != null ? `; superficie del recinto ${fmt(superficieRecintoRef)} m² (${recintoRef.superficie_recinto_fuente || 'fuente no etiquetada en datos guardados'})` : ''}`
+        + `; el servicio no devolvió ${faltanSigpac.join(', ')} (atributos null en los datos guardados): no se atribuyen ni se inventan.`
+      : 'Recinto principal con uso SIGPAC, cultivo declarado, superficie y campaña en los datos guardados.';
+  const sigpacEstado = sigpac.estado || sigpac.status;
+  const protection = data.territorial?.protectedAreas || {};
+  const terrain = data.territorial?.terrain || {};
+  const items = [
+    { component: 'Catastro', essential: true,
+      status: list(data.cadastralUnits).length ? 'Correcto' : 'No disponible',
+      reason: list(data.cadastralUnits).length ? 'Unidades catastrales guardadas.' : 'Sin unidades catastrales en los datos guardados.' },
+    { component: 'Geometría parcelaria', essential: true,
+      status: geometry ? 'Correcto' : 'No disponible',
+      reason: geometry ? 'Geometría guardada en el análisis.' : 'No consta geometría de parcela.' },
+    { component: 'Mapa / ortofoto', essential: true,
+      status: map ? 'Correcto' : 'No disponible',
+      reason: map ? 'Ortofotografía PNOA recuperada al generar.' : 'La imagen cartográfica no ha podido recuperarse; no puede comprobarse visualmente el contorno.' },
+    { component: 'SIGPAC', essential: true,
+      status: !sigpacEstado || sigpacEstado === 'not_consulted' || sigpacEstado === 'no_comprobado' ? 'No comprobado'
+        : sigpacEstado === 'unavailable' || sigpacEstado === 'no_disponible' ? 'No disponible'
+        : sigpacEstado === 'partial' || sigpacEstado === 'parcial' || sigpacAttrsMissing || !recintos.length ? 'Parcial' : 'Correcto',
+      reason: !sigpacEstado || sigpacEstado === 'not_consulted' || sigpacEstado === 'no_comprobado' ? 'No consta consulta SIGPAC en los datos guardados.'
+        : sigpacEstado === 'unavailable' || sigpacEstado === 'no_disponible' ? 'El servicio SIGPAC no devolvió datos utilizables.'
+        : sigpacMotivo },
+    { component: 'Afecciones (capas consultadas)', essential: false,
+      status: !(protection.status || protection.estado) ? 'No comprobado' : estadoEs(protection.estado || protection.status),
+      reason: (protection.status || protection.estado)
+        ? 'Solo las capas enumeradas en su sección; no es una comprobación general de afecciones.'
+        : 'No consta consulta de afecciones en los datos guardados.' },
+    { component: 'Relieve (MDT)', essential: false,
+      status: !terrain.status ? 'No comprobado' : estadoEs(terrain.estado || terrain.status),
+      reason: terrain.status === 'ok' ? 'Estadísticas del modelo digital del terreno.' : 'Sin estadísticas de relieve utilizables.' },
+    { component: 'Valoración económica', essential: false,
+      status: data.valuation || data.adoptedValueEur != null ? 'Parcial' : 'No aplica',
+      reason: data.valuation || data.adoptedValueEur != null
+        ? 'Consta referencia a valoración; véase su documento propio.'
+        : 'Este dossier no contiene valor ni es una tasación homologada.' },
+    { component: 'Extractos y anexos de fuente', essential: false,
+      status: annexes.documents.length ? (annexes.duplicates.length ? 'Parcial' : 'Correcto') : 'No disponible',
+      reason: annexes.documents.length
+        ? (annexes.duplicates.length
+          ? `Se ha retirado ${pluralEs(annexes.duplicates.length, 'anexo duplicado')} y se conserva una copia por consulta.`
+          : 'Anexos conservados sin duplicados detectados.')
+        : 'Sin extractos conservados para este análisis.' },
+  ];
+  const missingEssential = items.filter(item => item.essential && item.status !== 'Correcto');
+  return { items, missingEssential, incomplete: missingEssential.length > 0 };
+}
+
+export async function buildLotPdf(lot, analysisRows = [], options = {}) {
   const units = analysisRows.flatMap(row => list(row.data?.cadastralUnits));
   const constructions = analysisRows.flatMap(row => list(row.data?.constructions));
   const subparcels = analysisRows.flatMap(row => list(row.data?.subparcels));
@@ -89,12 +468,6 @@ export async function buildLotPdf(lot, analysisRows = []) {
   const sigpacRecintos = lot.lot_type === 'sigpac' && list(lot.data?.recintos).length
     ? list(lot.data.recintos)
     : [...sigpacByReference.values()];
-  const sourceRecords = analysisRows.flatMap(row => [
-    ...list(row.data?.sources),
-    ...list(row.data?.sigpac?.sources),
-    row.data?.territorial?.terrain?.source,
-    ...list(row.data?.territorial?.protectedAreas?.layers).map(layer => layer?.source),
-  ].filter(Boolean));
   const sigpacSources = analysisRows.flatMap(row => list(row.data?.sigpac?.sources));
   const sigpacWarnings = analysisRows.flatMap(row => list(row.data?.sigpac?.warnings));
   if (lot.lot_type === 'sigpac') {
@@ -108,6 +481,7 @@ export async function buildLotPdf(lot, analysisRows = []) {
     recintos: sigpacRecintos,
     sources: sigpacSources,
     warnings: [...new Set(sigpacWarnings)],
+    queriedAt: analysisRows.map(row => row.data?.sigpac?.queriedAt).filter(Boolean).sort().at(-1) || null,
   } : { status: 'not_consulted', recintosCount: 0, cropDeclarationsCount: 0, recintos: [], sources: [], warnings: [] };
   const data = {
     cadastralUnits: units,
@@ -119,7 +493,10 @@ export async function buildLotPdf(lot, analysisRows = []) {
     sourceDocuments: analysisRows.flatMap(row => list(row.data?.sourceDocuments)),
     sourceDocumentWarnings: analysisRows.map(row => row.data?.sourceDocumentWarning).filter(Boolean),
     territorial: lot.data?.territorial || null,
-    sources: [...new Map([...sourceRecords, ...list(lot.data?.sources)].map(source => [`${source.name || ''}|${source.service || ''}|${source.url || ''}`, source])).values()],
+    sources: aggregateSourceRecords([
+      ...analysisRows.flatMap(row => collectSourceRecords(row.data || {})),
+      ...collectSourceRecords(lot.data || {}),
+    ]),
     lotMembers: analysisRows.map(row => ({
       referenceCatastral: row.reference_catastral,
       parcelReference: row.parcel_reference,
@@ -130,256 +507,888 @@ export async function buildLotPdf(lot, analysisRows = []) {
   };
   return buildCadastralPdf({
     id: lot.id,
+    created_at: lot.created_at || null,
     reference_catastral: lot.name,
     parcel_reference: lot.name,
     geometry_geojson: lot.geometry_geojson,
     data,
-  });
+  }, options);
 }
 
-export async function buildCadastralPdf(analysis) {
+export async function buildCadastralPdf(analysis, options = {}) {
   const data = analysis.data || {};
-  const geometry = analysis.geometry_geojson || data.geometry;
-  const primaryUnit = data.cadastralUnits?.[0] || {};
+  const geometry = analysis.geometry_geojson || data.geometry || null;
+  const generatedAt = options.generatedAt ? new Date(options.generatedAt) : new Date();
   let map = null;
-  try { map = await fetchPnoaMap(geometry); } catch { /* PDF remains useful without remote imagery */ }
+  let mapError = null;
+  if (options.map !== undefined) map = options.map;
+  else if (geometry && !options.skipMap) {
+    // fetchPnoaMap delega en obtenerMapaParcela (mapa-parcela.js, WMS PNOA
+    // validado con caché) y devuelve su resultado en map.mapa: escala,
+    // centroide, atribución y fecha de consulta para el pie del mapa.
+    try { map = await fetchPnoaMap(geometry); } catch (error) { map = null; mapError = error.message; }
+  }
+  if (map && map.estado === 'no_disponible') { mapError = map.motivo || mapError; }
+  const mapaInfo = map?.mapa || (map && (map.centroide || map.escala_texto) ? map : null)
+    || options.mapaInfo || null;
+  if (map && !map.buffer) map = null;
+  const salida = salidaDe(data, analysis);
+  const informeId = options.informeId || options.informe?.id || data.informeId || analysis.informe_id || null;
+  const firma = options.firma || data.firma || null;
 
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 48, bufferPages: true, info: { Title: `Dossier territorial ${analysis.reference_catastral}`, Author: 'Plataforma de análisis territorial', Subject: 'Análisis agrario y territorial' } });
+    const reference = analysis.reference_catastral || data.parcelReference || 'Sin referencia';
+    const doc = new PDFDocument({
+      size: 'A4',
+      margins: { top: MARGIN, bottom: 64, left: MARGIN, right: MARGIN },
+      bufferPages: true,
+      info: {
+        Title: `Dossier territorial sin valor ${reference}${informeId ? ` · ${informeId}` : ''}`,
+        // Autor solo si se configura en la firma (T18/D5); sin datos personales en código.
+        Author: firma?.nombre ? String(firma.nombre) : '',
+        Subject: salida.alcance || 'Dossier agrario y territorial: identificación, descripción y contexto de la parcela',
+        Keywords: `plantilla dossier_sin_valor v${'1.0.0'}${informeId ? `, informe ${informeId}` : ''}`,
+        CreationDate: generatedAt,
+      },
+    });
     const chunks = [];
-    doc.on('data', (chunk) => chunks.push(chunk));
+    doc.on('data', chunk => chunks.push(chunk));
     doc.on('error', reject);
     doc.on('end', () => resolve(Buffer.concat(chunks)));
 
-    const reference = analysis.reference_catastral;
     const primary = list(data.cadastralUnits)[0] || {};
     const property = data.property || {};
     const parcel = data.parcel || {};
     const territorial = data.territorial || {};
-    const generated = new Date().toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Madrid' });
+    const initial = data.initialAssumptions || {};
+    const territory = territoryFor({ province: primary.province, reference });
+    const annexes = dedupeSourceDocuments(list(data.sourceDocuments));
+    const aggregatedSources = aggregateSourceRecords(collectSourceRecords(data));
+    const dates = sourceDates(data, aggregatedSources, generatedAt, map);
+    const complete = completeness(data, { geometry, map, annexes });
+    const analysisId = analysis.id ?? data.analysisId ?? null;
+    const dataVersion = data.dataVersion ?? data.version ?? analysis.data_version ?? analysis.version ?? null;
+    const analysisCreatedAt = analysis.created_at ?? analysis.createdAt ?? data.createdAt ?? data.analysisCreatedAt ?? null;
+    const valuationDate = data.valuationDate ?? initial.valuationDate ?? initial.fechaValoracion ?? null;
+    const inspectionDate = data.inspectionDate ?? data.inspection?.date
+      ?? initial.inspectionDate ?? initial.fechaInspeccion ?? null;
+    const hasConstructions = list(data.constructions).length > 0;
+    const builtSurfaceM2 = hasConstructions
+      ? list(data.constructions).reduce((sum, item) => sum + (Number(item.surfaceM2) || 0), 0)
+      : (primary.surfaceM2 ?? null);
+    const parcelSurfaceM2 = parcel.areaM2 ?? property.landSurfaceM2 ?? null;
     const place = [primary.municipality, primary.province].filter(Boolean).join(' · ');
+    const staleData = dates.newest && !sameMadridDay(dates.newest, generatedAt);
+    // T17: este documento es siempre el dossier territorial (sin panel de
+    // adopción); si la salida registrada es informe de valoración, ese es un
+    // documento separado y aquí solo se consignan finalidad/alcance/CEE.
+    const plantillaEval = evaluarPlantilla({
+      tipoSalida: 'dossier_sin_valor', plantilla: options.plantilla || null,
+      contexto: {
+        identificacion: list(data.cadastralUnits).length > 0,
+        geometria: Boolean(geometry),
+        mapa: Boolean(map),
+        sigpac: complete.items.find(item => item.component === 'SIGPAC')?.status === 'Correcto',
+      },
+    });
 
-    // Cover / executive summary
-    doc.rect(0, 0, 595.28, 250).fill(COLORS.ink);
-    doc.fillColor('#8ED4C9').font('Helvetica-Bold').fontSize(9).text('PLATAFORMA DE ANÁLISIS TERRITORIAL', 48, 48, { characterSpacing: 1.6 });
-    doc.fillColor(COLORS.white).font('Helvetica').fontSize(27).text('Dossier agrario', 48, 92, { width: 470 });
-    doc.fillColor('#D6E4E5').fontSize(11).text('Identificación, descripción física y contexto territorial de la parcela', 48, 132, { width: 460 });
-    doc.fillColor('#8ED4C9').font('Helvetica-Bold').fontSize(8).text('REFERENCIA CATASTRAL', 48, 190, { characterSpacing: 1.2 });
-    doc.fillColor(COLORS.white).fontSize(18).text(reference, 48, 205);
-    doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(10).text(place || 'Localización pendiente de confirmar', 48, 282, { width: 500 });
-    doc.fillColor(COLORS.muted).font('Helvetica').fontSize(8).text(`Generado el ${generated}`, 48, 300);
+    // --- Portada -----------------------------------------------------------
+    doc.rect(0, 0, PAGE_WIDTH, 250).fill(COLORS.ink);
+    doc.fillColor('#8ED4C9').font('Helvetica-Bold').fontSize(9)
+      .text('PLATAFORMA DE ANÁLISIS TERRITORIAL', MARGIN, 48, { characterSpacing: 1.6 });
+    doc.fillColor(COLORS.white).font('Helvetica').fontSize(27)
+      .text('Dossier agrario', MARGIN, 92, { width: 470 });
+    doc.fillColor('#D6E4E5').fontSize(11)
+      .text('Identificación, descripción física y contexto territorial de la parcela', MARGIN, 132, { width: 460 });
+    doc.fillColor('#8ED4C9').font('Helvetica-Bold').fontSize(8)
+      .text('REFERENCIA CATASTRAL', MARGIN, 190, { characterSpacing: 1.2 });
+    doc.fillColor(COLORS.white).fontSize(18).text(String(reference), MARGIN, 205, { width: 499 });
+    doc.y = 272;
+    doc.x = MARGIN;
+    paragraph(doc, place || 'Localización pendiente de confirmar', { size: 10, bold: true, gap: 0.15 });
+    paragraph(doc, `PDF generado el ${formatEsDateTime(generatedAt)} (Europe/Madrid). `
+      + `Identificador del análisis: ${analysisId ?? 'no registrado'}. `
+      + `Identificador de informe: ${informeId ?? 'no registrado'}. `
+      + `Versión de datos: ${dataVersion ?? 'no registrada'}. `
+      + `Plantilla: ${plantillaEval.titulo} v${plantillaEval.version}.`,
+    { size: 8.5, color: COLORS.muted, gap: 0.35 });
+    paragraph(doc, `Estado del documento: ${estadoDocumento({ tipoSalida: salida.tipoSalida, finalidad: salida.finalidad, documento: 'dossier' }).etiqueta}. `
+      + `Tipo de salida: ${salida.tipoSalidaEtiqueta || salida.tipoSalida}. `
+      + (salida.tipoSalida === 'informe_valoracion'
+        ? `Finalidad registrada: ${salida.finalidadEtiqueta || salida.finalidad || 'no indicada'}. `
+          + 'Este PDF es el dossier territorial vinculado, sin valor ni panel de adopción; el informe de valoración es un documento separado. '
+        : 'Sin finalidad financiera: no contiene valor ni panel de adopción. ')
+      + `Alcance: ${salida.alcance || ''} `
+      + (salida.cee?.conclusion ? `CEE: ${salida.cee.conclusion}` : ''),
+    { size: 8.5, color: COLORS.ink, gap: 0.5 });
+    if (plantillaEval.aviso) paragraph(doc, plantillaEval.aviso, { size: 8.5, color: COLORS.amber });
+    if (staleData) {
+      const consulted = dates.oldest && !sameMadridDay(dates.oldest, dates.newest)
+        ? `Datos consultados entre el ${formatEsDate(dates.oldest)} y el ${formatEsDate(dates.newest)}`
+        : `Datos consultados el ${formatEsDate(dates.newest)}`;
+      warningBox(doc, `AVISO DE ANTIGÜEDAD: ${consulted}; PDF generado el ${formatEsDate(generatedAt)}. `
+        + 'Generar este PDF no ha vuelto a consultar las fuentes: los datos pueden haber cambiado desde su consulta.');
+    } else if (!dates.newest) {
+      warningBox(doc, 'AVISO: no consta la fecha de consulta de las fuentes en los datos guardados; '
+        + `este PDF se ha generado el ${formatEsDate(generatedAt)} y no debe parecer recién consultado.`);
+    }
+    if (plantillaEval.esBorrador || complete.incomplete) {
+      warningBox(doc, `BORRADOR / INCOMPLETO — Informe incompleto (completitud de plantilla incompleta): no debe entregarse como final ni consta como informe emitido. `
+        + `«Borrador/incompleto» describe la completitud (requisitos esenciales sin cumplir o plantilla legal no activada, según los bloqueos), no una emisión. `
+        + `Bloqueos: ${plantillaEval.bloqueos.join(' ')}`
+        + (complete.missingEssential.length
+          ? ` Componentes esenciales no correctos: ${complete.missingEssential
+            .map(item => `${item.component.toLowerCase()} (${item.status.toLowerCase()})`).join(', ')}.`
+          : ''));
+    } else {
+      paragraph(doc, `Completitud de plantilla: ${plantillaEval.etiquetaEstado} (${plantillaEval.titulo} v${plantillaEval.version}). `
+        + '«Completo según requisitos» solo dice que constan los requisitos esenciales de la plantilla: no significa emitido ni final, '
+        + 'y no implica homologación ni conformidad ECO.',
+      { size: 8.5, color: COLORS.muted });
+    }
 
     const cards = [
-      ['SUPERFICIE CATASTRAL', parcel.areaM2 ?? property.landSurfaceM2, 'm²'],
-      ['UNIDADES CATASTRALES', list(data.cadastralUnits).length, ''],
-      ['UNIDADES CONSTRUCTIVAS', list(data.constructions).length, ''],
-      ['SUBPARCELAS', list(data.subparcels).length, ''],
+      ['SUPERFICIE DE PARCELA CATASTRAL', parcelSurfaceM2 == null ? 'No disponible' : `${fmt(parcelSurfaceM2)} m²`],
+      ['UNIDADES CATASTRALES', fmt(list(data.cadastralUnits).length)],
+      ['UNIDADES CONSTRUCTIVAS', fmt(list(data.constructions).length)],
+      ['SUBPARCELAS', fmt(list(data.subparcels).length)],
     ];
-    const cardY = 350;
+    ensureSpace(doc, 92);
+    const cardY = doc.y;
     cards.forEach((card, index) => {
-      const x = 48 + index * 127;
+      const x = MARGIN + index * 127;
       doc.roundedRect(x, cardY, 116, 78, 5).fill(COLORS.pale);
-      doc.fillColor(COLORS.muted).font('Helvetica-Bold').fontSize(6.5).text(card[0], x + 9, cardY + 10, { width: 98 });
-      doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(17).text(fmt(card[1]), x + 9, cardY + 30, { width: 98 });
-      if (card[2]) doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(card[2], x + 9, cardY + 56);
+      doc.fillColor(COLORS.muted).font('Helvetica-Bold').fontSize(6.5)
+        .text(card[0], x + 9, cardY + 10, { width: 98 });
+      doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(card[1].length > 12 ? 12 : 16)
+        .text(card[1], x + 9, cardY + 38, { width: 98 });
     });
-    doc.y = 445;
-    sectionTitle(doc, 'Identificación y localización', 'Datos no protegidos obtenidos de los servicios oficiales de Catastro.');
-    const identityY = doc.y;
-    keyValue(doc, 'Referencia consultada', reference, 48, identityY, 245);
-    keyValue(doc, 'Referencia de parcela', data.parcelReference, 310, identityY, 237);
-    keyValue(doc, 'Municipio', primary.municipality, 48, identityY + 48, 245);
-    keyValue(doc, 'Provincia', primary.province, 310, identityY + 48, 237);
-    keyValue(doc, 'Dirección / localización', primary.address || property.address, 48, identityY + 96, 499);
-    keyValue(doc, 'Paraje', primary.paraje, 48, identityY + 144, 245);
-    keyValue(doc, 'Polígono / parcela', [primary.polygon, primary.parcel].filter(Boolean).join(' / '), 310, identityY + 144, 237);
-    doc.y = identityY + 188;
+    doc.y = cardY + 92;
+    doc.x = MARGIN;
 
-    // Page 2: cadastral description
-    doc.addPage();
-    sectionTitle(doc, 'Descripción catastral', 'Características descriptivas comunicadas por la Dirección General del Catastro.');
+    sectionTitle(doc, 'Identificación y localización',
+      'Datos no protegidos obtenidos de los servicios oficiales de Catastro.');
+    keyValueGrid(doc, [
+      ['Referencia consultada', reference],
+      ['Referencia de parcela', data.parcelReference || analysis.parcel_reference],
+      ['Municipio', primary.municipality],
+      ['Provincia / comunidad autónoma', [primary.province || territory.province, territory.community].filter(Boolean).join(' · ') || null],
+      ['Dirección / localización', normalizeAddressText(primary.address || property.address)],
+      ['Paraje', normalizeAddressText(primary.paraje)],
+      ['Polígono / parcela', [primary.polygon, primary.parcel].filter(v => v != null && v !== '').join(' / ') || null],
+      ['Naturaleza catastral', decodeCodeText('nature', primary.propertyType)],
+    ]);
+
+    sectionTitle(doc, 'Identidad, fechas y completitud',
+      'Cada fecha es la suya: generar el PDF no actualiza los datos ni sustituye la fecha de valoración o de inspección.');
+    keyValueGrid(doc, [
+      ['Fecha de generación del PDF', formatEsDateTime(generatedAt)],
+      ['Fecha de creación del análisis', analysisCreatedAt ? formatEsDateTime(analysisCreatedAt) : 'No registrada'],
+      ['Consulta de fuentes (más antigua)', dates.oldest ? formatEsDateTime(dates.oldest) : 'No consta'],
+      ['Consulta de fuentes (más reciente)', dates.newest ? formatEsDateTime(dates.newest) : 'No consta'],
+      ['Identificador del análisis', analysisId ?? 'No registrado'],
+      ['Versión de datos', dataVersion ?? 'No registrada'],
+      ['Fecha de valoración', valuationDate ? formatEsDate(valuationDate) : 'No consta (este dossier no contiene valoración)'],
+      ['Inspección / visita', inspectionDate ? formatEsDate(inspectionDate) : 'No consta inspección'],
+    ]);
+    table(doc, ['COMPONENTE', 'ESTADO', 'MOTIVO'],
+      complete.items.map(item => [item.component, item.status, item.reason]),
+      [150, 95, 254]);
+    paragraph(doc, complete.incomplete
+      ? 'Informe incompleto según la tabla anterior. La completitud se expresa por componentes, no con un porcentaje único.'
+      : 'Sin componentes esenciales ausentes según la tabla anterior. La completitud se expresa por componentes, no con un porcentaje único.',
+    { size: 8.5, color: COLORS.muted });
+
+    // --- Descripción catastral y superficies etiquetadas -------------------
+    sectionTitle(doc, 'Descripción catastral',
+      'Características descriptivas comunicadas por la Dirección General del Catastro.');
     if (list(data.lotMembers).length) {
-      sectionTitle(doc, 'Composición del lote agrario', 'Análisis de origen incluidos en la geometría disuelta del lote.');
-      table(doc, ['REFERENCIA', 'PARCELA', 'MUNICIPIO / PROVINCIA', 'SUPERFICIE'], list(data.lotMembers).map(item => [item.referenceCatastral, item.parcelReference, [item.municipality, item.province].filter(Boolean).join(' · '), item.areaM2 == null ? '—' : `${fmt(item.areaM2)} m²`]), [125, 115, 160, 94], { rowHeight: 34 });
+      subTitle(doc, 'Composición del lote agrario');
+      paragraph(doc, 'Análisis de origen incluidos en la geometría disuelta del lote.',
+        { size: 8.5, color: COLORS.muted });
+      table(doc, ['REFERENCIA', 'PARCELA', 'MUNICIPIO / PROVINCIA', 'SUPERFICIE DE PARCELA'],
+        list(data.lotMembers).map(item => [
+          item.referenceCatastral, item.parcelReference,
+          [item.municipality, item.province].filter(Boolean).join(' · '),
+          item.areaM2 == null ? 'No disponible' : `${fmt(item.areaM2)} m²`,
+        ]), [125, 105, 160, 109]);
     }
-    const descriptionY = doc.y;
-    keyValue(doc, 'Código de naturaleza catastral', primary.propertyType, 48, descriptionY, 245);
-    keyValue(doc, 'Uso principal', primary.use, 310, descriptionY, 237);
-    keyValue(doc, 'Superficie de finca / solar', property.landSurfaceM2 ?? property.solarSurfaceM2, 48, descriptionY + 48, 245);
-    keyValue(doc, 'Antigüedad catastral', primary.yearBuilt, 310, descriptionY + 48, 237);
-    doc.y = descriptionY + 100;
+    keyValueGrid(doc, [
+      ['Naturaleza catastral', decodeCodeText('nature', primary.propertyType)],
+      ['Uso principal catastral', primary.use],
+      ['Superficie de parcela catastral', parcelSurfaceM2 == null ? null : `${fmt(parcelSurfaceM2)} m²`],
+      ['Superficie construida catastral', builtSurfaceM2 == null
+        ? 'No disponible'
+        : `${fmt(builtSurfaceM2)} m²${hasConstructions ? '' : ' (sin edificación catastral; no es la superficie de la parcela)'}`],
+      ['Antigüedad catastral', hasConstructions
+        ? (primary.yearBuilt ? `Año ${primary.yearBuilt}` : 'No disponible')
+        : 'No aplica (sin edificación catastral)'],
+      ['Unidades constructivas', hasConstructions ? fmt(list(data.constructions).length) : '0 (ninguna según Catastro)'],
+    ]);
+
+    subTitle(doc, 'Contraste de superficies (cada una con su etiqueta y fuente)');
+    const geometricM2 = data.geometryAreaM2 ?? data.inspireAreaM2
+      ?? parcel.superficieGeometricaM2 ?? parcel.geometryAreaM2
+      ?? parcel.geometricAreaM2
+      ?? data.sigpac?.superficie_parcela_geometrica_m2 ?? null;
+    const sigpacRecintos = list(data.sigpac?.recintos);
+    const principalSigpacRef = data.sigpac?.recinto_principal?.sigpacReference || null;
+    const recintoPrincipalContraste = sigpacRecintos.find(item => item.es_principal)
+      || sigpacRecintos.find(item => principalSigpacRef && item.sigpacReference === principalSigpacRef)
+      || null;
+    const sigpacPrincipalM2 = data.sigpac?.recinto_principal?.superficie_recinto_m2
+      ?? (recintoPrincipalContraste ? superficieRecintoM2(recintoPrincipalContraste) : null);
+    const sigpacSolapeM2 = data.sigpac?.recinto_principal?.solape_m2
+      ?? (recintoPrincipalContraste ? solapeM2De(recintoPrincipalContraste) : null);
+    const sigpacSurfaceM2 = sigpacPrincipalM2;
+    const contraste = data.contrasteSuperficies?.superficies
+      ? data.contrasteSuperficies
+      : contrasteSuperficies({
+        catastralM2: parcelSurfaceM2,
+        geometricaInspireM2: geometricM2,
+        sigpacPrincipalM2,
+        sigpacSolapeM2,
+        fechaConsulta: data.sigpac?.fecha_consulta || data.sigpac?.queriedAt || null,
+      });
+    const filasContraste = contraste.superficies.map(item => [
+      item.clave === 'geometrica_inspire' ? 'Geométrica INSPIRE' : String(item.nombre).replaceAll('∩', 'intersección con'),
+      item.superficie_m2 == null ? 'No disponible' : `${fmt(item.superficie_m2)} m²`,
+      item.clave === 'catastral' || item.diferencia_m2 == null ? '—'
+        : `${fmt(item.diferencia_m2)} m² (${fmt(item.diferencia_pct_vs_catastral, 1)} %)`,
+      item.superficie_m2 == null
+        ? (item.clave === 'geometrica_inspire'
+          ? 'No consta calculada en los datos guardados'
+          : 'No disponible en los datos guardados; no se sustituye por otra superficie')
+        : `${item.fuente}. ${String(item.metodo).replaceAll('∩', 'intersección con')}`,
+    ]);
+    filasContraste.splice(1, 0, [
+      'Construida catastral',
+      builtSurfaceM2 == null ? 'No disponible' : `${fmt(builtSurfaceM2)} m²`,
+      'No comparable',
+      hasConstructions ? 'Suma de unidades constructivas de Catastro' : 'Catastro: cero sin edificación; nunca es la superficie del bien',
+    ]);
+    table(doc, ['SUPERFICIE', 'VALOR', 'DIFERENCIA FRENTE A PARCELA CATASTRAL', 'FUENTE / MÉTODO'],
+      filasContraste, [125, 85, 125, 164]);
+    if (contraste.aviso) paragraph(doc, String(contraste.aviso).replaceAll('∩', 'intersección con').replaceAll('−', '-'), { size: 8.5, color: COLORS.amber });
+    if (contraste.nota) paragraph(doc, String(contraste.nota).replaceAll('∩', 'intersección con').replaceAll('−', '-'), { size: 8, color: COLORS.muted });
+
     if (list(data.cadastralUnits).length) {
-      sectionTitle(doc, 'Bienes inmuebles asociados', 'La referencia de parcela puede agrupar varios inmuebles o cargos.');
-      table(doc, ['REFERENCIA', 'TIPO', 'USO', 'SUPERFICIE'], list(data.cadastralUnits).map((item) => [item.referenceCatastral, item.propertyType, item.use, item.surfaceM2 == null ? '—' : `${fmt(item.surfaceM2)} m²`]), [190, 55, 170, 84]);
+      subTitle(doc, 'Bienes inmuebles asociados');
+      paragraph(doc, 'La columna de superficie de esta tabla es la construida catastral de cada inmueble, no la superficie de la parcela.',
+        { size: 8.5, color: COLORS.muted });
+      table(doc, ['REFERENCIA', 'NATURALEZA', 'USO', 'SUP. CONSTRUIDA CATASTRAL'],
+        list(data.cadastralUnits).map(item => [
+          item.referenceCatastral, decodeCodeText('nature', item.propertyType), item.use,
+          item.surfaceM2 == null ? 'No disponible' : `${fmt(item.surfaceM2)} m²`,
+        ]), [185, 95, 125, 94]);
     }
-    if (list(data.constructions).length) {
-      sectionTitle(doc, 'Unidades constructivas', 'Superficies y tipologías devueltas por el servicio catastral.');
-      table(doc, ['USO', 'TIPOLOGÍA', 'SUPERFICIE'], list(data.constructions).map((item) => [item.use, item.typology, item.surfaceM2 == null ? '—' : `${fmt(item.surfaceM2)} m²`]), [130, 275, 94]);
+    if (hasConstructions) {
+      subTitle(doc, 'Unidades constructivas');
+      table(doc, ['USO', 'TIPOLOGÍA', 'SUPERFICIE CONSTRUIDA'],
+        list(data.constructions).map(item => [
+          item.use, item.typology,
+          item.surfaceM2 == null ? 'No disponible' : `${fmt(item.surfaceM2)} m²`,
+        ]), [130, 250, 119]);
+    } else {
+      paragraph(doc, 'Sin unidades constructivas según Catastro. Esto no acredita que no exista físicamente una construcción no catastrada.',
+        { size: 8.5, color: COLORS.muted });
     }
-    if (list(data.subparcels).length) {
-      sectionTitle(doc, 'Subparcelas y cultivos', 'Clasificación, intensidad productiva y superficie catastral.');
-      table(doc, ['CÓDIGO', 'CLASE / CULTIVO', 'INTENSIDAD', 'SUPERFICIE'], list(data.subparcels).map((item) => [item.code, [item.cadastralClassification, item.crop].filter(Boolean).join(' · '), item.productiveIntensity, item.surfaceM2 == null ? '—' : `${fmt(item.surfaceM2)} m²`]), [60, 220, 95, 124]);
-    }
+    subTitle(doc, 'Subparcelas y cultivos catastrales');
+    table(doc, ['CÓDIGO', 'CLASE / CULTIVO (DECODIFICADO)', 'INTENSIDAD PRODUCTIVA', 'SUPERFICIE'],
+      list(data.subparcels).map(item => [
+        item.code == null ? 'No disponible' : `${item.code} (identificador de subparcela)`,
+        [item.cadastralClassification, decodeCodeText('sigpacUse', item.crop)]
+          .filter(value => value && value !== 'No disponible').join(' · ') || 'No disponible',
+        decodeCodeText('intensity', item.productiveIntensity),
+        item.surfaceM2 == null ? 'No disponible' : `${fmt(item.surfaceM2)} m²`,
+      ]), [105, 190, 110, 94],
+      { emptyText: 'No constan subparcelas en los datos guardados: queda como no comprobado en esta generación, no como ausencia acreditada.' });
 
-    // Page 3: map, provenance and caveats
-    doc.addPage();
-    sectionTitle(doc, 'Contexto cartográfico', 'Geometría parcelaria INSPIRE y ortofotografía PNOA cuando el servicio está disponible.');
-    const mapBox = { x: 48, y: doc.y, width: 499, height: 345 };
+    // --- Mapa y trazabilidad ----------------------------------------------
+    sectionTitle(doc, 'Contexto cartográfico',
+      'Geometría parcelaria INSPIRE y ortofotografía PNOA cuando el servicio está disponible.');
     if (map) {
+      ensureSpace(doc, 375);
+      const mapBox = { x: MARGIN, y: doc.y, width: CONTENT_WIDTH, height: 345 };
       doc.image(map.buffer, mapBox.x, mapBox.y, { width: mapBox.width, height: mapBox.height });
-      if (analysis.geometry_geojson || data.geometry) drawMapOverlay(doc, map, analysis.geometry_geojson || data.geometry, [mapBox.x, mapBox.y, mapBox.width, mapBox.height]);
-      doc.y = mapBox.y + mapBox.height + 12;
-      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7).text('Ortofotografía: PNOA Máxima Actualidad · IGN/CNIG. Contorno: cartografía catastral INSPIRE.', 48, doc.y, { width: 499 });
+      if (geometry) drawMapOverlay(doc, { bbox: mapaInfo?.bbox || map.bbox }, geometry, [mapBox.x, mapBox.y, mapBox.width, mapBox.height]);
+      drawMapDecorations(doc, mapaInfo || map, [mapBox.x, mapBox.y, mapBox.width, mapBox.height]);
+      doc.y = mapBox.y + mapBox.height + 10;
+      doc.x = MARGIN;
+      const centroide = mapaInfo?.centroide;
+      paragraph(doc, `${mapaInfo?.atribucion || '© Instituto Geográfico Nacional (IGN) / Centro Nacional de Información Geográfica (CNIG) — Ortofotografía PNOA'}. `
+        + 'Contorno: cartografía catastral INSPIRE guardada en el análisis (misma geometría que SIGPAC y afecciones). '
+        + (mapaInfo?.escala_texto ? `Escala aproximada ${mapaInfo.escala_texto} y escala gráfica en metros (m) sobre la imagen; norte hacia arriba. ` : 'Escala no consta en el encuadre guardado. ')
+        + (centroide ? `Centroide de la parcela: lon ${fmt(centroide.lon, 6)}, lat ${fmt(centroide.lat, 6)} (CRS ${centroide.crs || 'EPSG:4326'}, lon/lat en grados decimales). ` : 'Coordenadas del centroide no constan. ')
+        + `Consulta de la ortofoto: ${mapaInfo?.fecha_consulta ? formatEsDateTime(mapaInfo.fecha_consulta) : 'al generar este PDF'}; `
+        + `${mapaInfo?.fecha_imagen_nota || 'el servicio WMS no aporta fecha de vuelo en la respuesta.'}`,
+      { size: 7.5, color: COLORS.muted });
     } else {
-      doc.roundedRect(mapBox.x, mapBox.y, mapBox.width, mapBox.height, 4).fill('#F1F4F4');
-      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(11).text('La imagen cartográfica no ha podido recuperarse durante la generación. La geometría catastral se conserva en el expediente.', mapBox.x + 30, mapBox.y + 145, { width: mapBox.width - 60, align: 'center' });
-      doc.y = mapBox.y + mapBox.height + 12;
+      warningBox(doc, 'Mapa incompleto / no disponible: la imagen cartográfica no ha podido recuperarse durante la generación'
+        + `${mapError ? ` (motivo: ${mapError})` : ''}. `
+        + (geometry
+          ? 'La geometría catastral se conserva en el expediente, pero el lector no puede comprobar visualmente que corresponde a la finca; por eso el informe se marca incompleto.'
+          : 'Tampoco consta geometría de parcela en los datos guardados; el informe se marca incompleto.'));
     }
-    sectionTitle(doc, 'Fuentes, fecha y trazabilidad', 'Cada fuente se identifica por separado; los datos no disponibles no se sustituyen por estimaciones.');
-    const reportSources = [...list(data.sources)];
-    if (map) reportSources.push({ name: 'Instituto Geográfico Nacional / CNIG — PNOA Máxima Actualidad', service: 'WMS OI.OrthoimageCoverage', accessedAt: new Date().toISOString(), status: 'ok' });
-    for (const source of reportSources) {
-      doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text(source.name, 48, doc.y, { width: 499 });
-      doc.moveDown(0.2).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${source.service} · ${source.accessedAt ? new Date(source.accessedAt).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' }) : 'fecha no disponible'} · ${source.status || 'consultado'}`, { width: 499 });
-      doc.moveDown(0.6);
-    }
-    // Page 4: agricultural evidence and SIGPAC coverage.
-    doc.addPage();
-    sectionTitle(doc, 'Información agraria y SIGPAC', 'Recintos y declaraciones de cultivo disponibles para la geometría consultada.');
-    const sigpac = data.sigpac || {};
-    keyValue(doc, 'Estado de consulta SIGPAC', sigpac.status || 'No consultado', 48, doc.y, 245);
-    keyValue(doc, 'Recintos intersectados', sigpac.recintosCount ?? 'No disponible', 310, doc.y, 237);
-    doc.y += 48;
-    keyValue(doc, 'Declaraciones de cultivo', sigpac.cropDeclarationsCount ?? 'No disponible', 48, doc.y, 245);
-    keyValue(doc, 'Fecha de consulta', sigpac.queriedAt ? new Date(sigpac.queriedAt).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' }) : 'No disponible', 310, doc.y, 237);
-    doc.y += 54;
-    if (list(sigpac.recintos).length) {
-      const rows = list(sigpac.recintos).map(item => [
-        item.sigpacReference || item.reference || '—',
-        [item.useCode, item.useDescription, ...list(item.cropDeclarations).map(crop => crop.cropDescription || crop.cropCode)].filter(Boolean).join(' · '),
-        item.surfaceHa == null ? '—' : `${fmt(item.surfaceHa, 4)} ha`,
-      ]);
-      table(doc, ['REFERENCIA SIGPAC', 'USO / CULTIVO DECLARADO', 'SUPERFICIE'], rows, [150, 260, 89], { rowHeight: 34 });
-    } else {
-      doc.fillColor(COLORS.amber).font('Helvetica').fontSize(9).text(
-        sigpac.status === 'unavailable' ? 'El servicio SIGPAC no ha devuelto datos utilizables en esta consulta.' : 'No hay recintos SIGPAC asociados en los datos guardados. La ausencia de resultados no acredita que la finca carezca de aprovechamiento agrícola.',
-        48, doc.y, { width: 499, lineGap: 3 },
-      );
-    }
-    for (const warning of list(sigpac.warnings)) {
-      doc.moveDown(0.35).fillColor(COLORS.amber).font('Helvetica').fontSize(8).text(warning, 48, doc.y, { width: 499, lineGap: 2 });
-    }
-    doc.moveDown(1).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('ALCANCE DE LA INFORMACIÓN AGRARIA');
-    doc.moveDown(0.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text(
-      'SIGPAC describe recintos y declaraciones publicadas para una campaña y fecha determinadas. No acredita por sí solo el cultivo realmente implantado, la titularidad o derechos de explotación, la disponibilidad legal de agua, los rendimientos, las ayudas percibidas ni la situación registral. Estas circunstancias requieren evidencias documentales específicas y comprobación profesional.',
-      { width: 499, lineGap: 3 },
-    );
-    doc.moveDown(0.7).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('ALCANCE Y LIMITACIONES');
-    doc.moveDown(0.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text(
-      'Este dossier se limita a la descripción catastral y al contexto agrario y territorial. No es una certificación catastral, nota simple registral ni tasación homologada. No incluye titularidad ni determina por sí solo el valor de mercado. La valoración económica requiere metodología, evidencias de mercado y revisión técnica independiente.',
-      { width: 499, lineGap: 3 },
-    );
 
-    // Page 5: measured relief and official protected-area spatial checks.
-    doc.addPage();
-    sectionTitle(doc, 'Relieve y afecciones ambientales', 'Resultados espaciales calculados a partir de coberturas oficiales consultadas para la geometría parcelaria.');
+    sectionTitle(doc, 'Fuentes, fechas de consulta y trazabilidad',
+      'Cada fuente se identifica por separado con su fecha y estado; lo no disponible no se sustituye por estimaciones.');
+    const sourceRows = aggregatedSources.map(source => [
+      source.name || 'Fuente no identificada',
+      source.service || 'Servicio no indicado',
+      source.accessedFrom && source.accessedTo && !sameMadridDay(source.accessedFrom, source.accessedTo)
+        ? `${formatEsDate(source.accessedFrom)} a ${formatEsDate(source.accessedTo)}`
+        : (formatEsDateTime(source.accessedAt || source.accessedTo) || 'Fecha no consta'),
+      statusLabelEs(source.status),
+    ]);
+    if (map) {
+      sourceRows.push(['Instituto Geográfico Nacional / CNIG — PNOA Máxima Actualidad',
+        'WMS OI.OrthoimageCoverage', `${formatEsDateTime(generatedAt)} (al generar)`, 'Correcto']);
+    }
+    table(doc, ['FUENTE', 'SERVICIO', 'FECHA DE CONSULTA', 'ESTADO'], sourceRows,
+      [155, 145, 115, 84],
+      { emptyText: 'No constan registros de fuente con fecha en los datos guardados: la trazabilidad queda como no comprobada.' });
+    for (const source of aggregatedSources) {
+      // La incoherencia de unidad del MDT se convierte en limitación clara en
+      // la sección de relieve; no se reproduce la nota interna de depuración.
+      if (source.warning && !/unidad genérica no coherente/i.test(source.warning)) {
+        paragraph(doc, `${source.name || 'Fuente'}: ${source.warning}`, { size: 8, color: COLORS.amber, gap: 0.25 });
+      }
+    }
+
+    // --- SIGPAC ------------------------------------------------------------
+    sectionTitle(doc, 'Información agraria y SIGPAC',
+      'Recintos y declaraciones de cultivo disponibles para la geometría consultada. Uso SIGPAC y cultivo declarado son campos distintos.');
+    const sigpac = data.sigpac || {};
+    const principalKey = primary.polygon != null && primary.parcel != null
+      ? `/${primary.polygon}/${primary.parcel}/` : null;
+    const principalRef = sigpac.recinto_principal?.sigpacReference || null;
+    const isPrincipal = (item) => item.es_principal === true
+      || (principalRef && (item.sigpacReference || item.reference) === principalRef)
+      || (!principalRef && !sigpacRecintos.some(r => r.es_principal)
+        && principalKey
+        && String(item.sigpacReference || item.reference || '').includes(principalKey));
+    // Solo intersectados reales en la tabla principal (T05): con clasificación
+    // nueva, intersección de área positiva (o residual único principal);
+    // datos heredados sin clasificación se conservan como guardados.
+    const CLASES_FUERA = new Set(['candidato_sin_contacto', 'proximo', 'tocante_borde', 'no_calculable']);
+    const intersectados = sigpacRecintos.filter(item =>
+      !CLASES_FUERA.has(item.clasificacion)
+      && (item.clasificacion !== 'residual_tolerancia' || isPrincipal(item)));
+    const orderedRecintos = [...intersectados].sort((a, b) =>
+      Number(isPrincipal(b)) - Number(isPrincipal(a))
+      || (solapeM2De(b) ?? -1) - (solapeM2De(a) ?? -1));
+    const recintoPrincipal = orderedRecintos.find(isPrincipal) || null;
+    const descartadosTecnicos = [
+      ...list(sigpac.descartados), ...list(sigpac.tocantes),
+      ...list(sigpac.no_calculables),
+      ...list(sigpac.residuales).filter(item =>
+        !(recintoPrincipal && item.sigpacReference === recintoPrincipal.sigpacReference)),
+      ...sigpacRecintos.filter(item => CLASES_FUERA.has(item.clasificacion)),
+    ].filter((item, index, all) => all.findIndex(otro =>
+      (otro.sigpacReference || otro.reference) === (item.sigpacReference || item.reference)
+      && otro.clasificacion === item.clasificacion) === index);
+    const campaign = sigpac.campana_etiqueta || sigpac.campaign
+      || (sigpac.campana ? `Campaña ${sigpac.campana}` : null)
+      || recintoPrincipal?.campana_etiqueta
+      || [...new Set(orderedRecintos.flatMap(item => [
+        ...(item.campana ? [`Campaña ${item.campana}`] : []),
+        ...list(item.cropDeclarations).map(crop => crop.campaignYear ? `Campaña ${crop.campaignYear}` : null),
+      ].filter(Boolean)))].join(', ')
+      || null;
+    const campanaIdentificada = Boolean(sigpac.campana || recintoPrincipal?.campana
+      || orderedRecintos.some(item => item.campana
+        || list(item.cropDeclarations).some(crop => crop.campaignYear || crop.campana)));
+    const campanaTexto = !campanaIdentificada ? null
+      : /^campaña/i.test(String(campaign || '')) ? campaign : `Campaña ${campaign}`;
+    const sigpacFecha = sigpac.fecha_consulta || sigpac.queriedAt || null;
+    const principalAtributos = orderedRecintos.find(isPrincipal) || orderedRecintos[0] || null;
+    const faltanAtributosSigpac = principalAtributos ? [
+      !(principalAtributos.uso_sigpac || principalAtributos.useCode || principalAtributos.useDescription) && 'uso SIGPAC',
+      !cultivoDeclaradoTexto(principalAtributos).replace('No disponible', '') && 'cultivo declarado',
+      !campanaIdentificada && 'campaña',
+    ].filter(Boolean) : [];
+    const sigpacSinAtributos = faltanAtributosSigpac.length > 0;
+    keyValueGrid(doc, [
+      ['Estado de consulta SIGPAC', sigpacSinAtributos
+        ? `Parcial (geometría y solape calculados; el servicio no devolvió ${faltanAtributosSigpac.join(', ')})`
+        : estadoEs(sigpac.estado || sigpac.status)],
+      ['Recintos intersectados (área positiva)', orderedRecintos.length],
+      ['Candidatos evaluados / descartados', sigpac.candidatos_count == null
+        ? 'No consta el conteo de candidatos'
+        : `${fmt(sigpac.candidatos_count, 0)} evaluados · ${fmt(descartadosTecnicos.length, 0)} fuera de la tabla principal (detalle técnico)`],
+      ['Declaraciones de cultivo', sigpac.cropDeclarationsCount
+        ?? orderedRecintos.reduce((count, item) => count + list(item.cropDeclarations).length, 0)],
+      ['Fecha de consulta SIGPAC', sigpacFecha ? formatEsDateTime(sigpacFecha) : 'No consta'],
+      ['Campaña SIGPAC', campaign || 'No disponible (campaña no identificada por el servicio)'],
+    ]);
+    if (recintoPrincipal) {
+      const principalInfo = sigpac.recinto_principal || {};
+      warningBox(doc, `RECINTO PRINCIPAL: ${recintoPrincipal.sigpacReference || recintoPrincipal.reference} `
+        + `(mayor solape positivo) · Solape ${solapeTexto({ ...recintoPrincipal, solape_m2: solapeM2De(recintoPrincipal) ?? principalInfo.solape_m2, solape_pct: recintoPrincipal.solape_pct ?? principalInfo.solape_pct }, parcelSurfaceM2)} `
+        + `· Uso SIGPAC: ${usoSigpacTexto(recintoPrincipal)} `
+        + `· Cultivo declarado: ${cultivoDeclaradoTexto(recintoPrincipal)} `
+        + `· Superficie del recinto: ${superficieRecintoM2(recintoPrincipal) == null ? 'No disponible' : `${fmt(superficieRecintoM2(recintoPrincipal))} m² (${recintoPrincipal.superficie_recinto_fuente || principalInfo.superficie_recinto_fuente || 'fuente no etiquetada en datos guardados'})`} `
+        + `· ${campaign || 'campaña no identificada por el servicio'}`
+        + `${principalInfo.es_residual_tolerancia ? ' · Principal solo residual por tolerancia (≤1 m²): no acredita cobertura.' : ''}`,
+      { tone: 'pale' });
+    } else if (orderedRecintos.length) {
+      paragraph(doc, 'No se ha identificado recinto principal por mayor solape positivo en los datos guardados; '
+        + 'no se atribuyen a la parcela atributos de recintos vecinos.', { size: 8.5, color: COLORS.amber });
+    }
+    if (sigpac.cobertura) {
+      const cob = sigpac.cobertura;
+      paragraph(doc, `Cobertura SIGPAC sobre la superficie geométrica de la parcela (${fmt(cob.superficie_parcela_geometrica_m2)} m², denominador geométrico, no catastral): `
+        + `solape total ${fmt(cob.solape_total_m2)} m² (${fmt(cob.cobertura_pct, 1)} %); `
+        + (cob.superficie_no_cubierta_m2 == null
+          ? 'superficie sin cubrir no calculable de forma fiable (la suma de solapes supera el área de la parcela; no se ha normalizado).'
+          : `superficie sin cubrir ${fmt(cob.superficie_no_cubierta_m2)} m².`)
+        + ` Método: ${String(cob.metodo || 'área geodésica de la intersección parcela con recinto; porcentaje sobre el área geométrica de la parcela.').replaceAll('∩', 'intersección con')}`,
+      { size: 8.5, color: COLORS.muted });
+    }
+    if (orderedRecintos.length > 1 && !orderedRecintos.some(item => solapeM2De(item) != null)) {
+      paragraph(doc, 'Atención: constan varios recintos y no hay superficie de solape que demuestre una intersección real de cada uno con la parcela. '
+        + 'No deben presentarse todos como intersectados; el recinto principal, si se identifica, va primero y marcado.',
+      { size: 8.5, color: COLORS.amber });
+    }
+    table(doc, ['REFERENCIA SIGPAC', 'USO SIGPAC DEL RECINTO', 'CULTIVO DECLARADO', 'SUPERFICIE DEL RECINTO', 'SOLAPE CON LA PARCELA'],
+      orderedRecintos.map(item => [
+        { text: `${item.sigpacReference || item.reference || 'No disponible'}${isPrincipal(item) ? ' (recinto principal)' : ''}`, bold: isPrincipal(item) },
+        usoSigpacTexto(item),
+        cultivoDeclaradoTexto(item),
+        superficieRecintoM2(item) == null ? 'No disponible'
+          : `${fmt(superficieRecintoM2(item))} m²${item.superficie_recinto_fuente ? ` (${item.superficie_recinto_fuente})` : ''}`,
+        solapeTexto(item, parcelSurfaceM2),
+      ]), [125, 95, 95, 95, 89],
+      { emptyText: (sigpac.estado === 'no_disponible' || sigpac.status === 'unavailable')
+        ? 'El servicio SIGPAC no ha devuelto datos utilizables en esta consulta: queda como no disponible, no como ausencia de aprovechamiento.'
+        : 'No hay recintos SIGPAC intersectados en los datos guardados. La ausencia de resultados no acredita que la finca carezca de aprovechamiento agrícola.' });
+    for (const warning of list(sigpac.warnings)) {
+      paragraph(doc, warning, { size: 8.5, color: COLORS.amber, gap: 0.25 });
+    }
+    for (const aviso of list(sigpac.avisos)) {
+      if (!list(sigpac.warnings).includes(aviso)) {
+        paragraph(doc, aviso, { size: 8.5, color: COLORS.amber, gap: 0.25 });
+      }
+    }
+    if (descartadosTecnicos.length) {
+      subTitle(doc, 'Detalle técnico SIGPAC: candidatos no intersectados');
+      paragraph(doc, 'Candidatos de la consulta por envolvente (bbox), tocantes, próximos o no calculables: '
+        + 'no son recintos de la parcela, no se les atribuyen uso/cultivo y no constituyen afección. '
+        + 'Solo constan aquí para auditar la separación candidato/intersección.',
+      { size: 8.5, color: COLORS.muted });
+      table(doc, ['REFERENCIA', 'CLASIFICACIÓN', 'SOLAPE', 'DISTANCIA MÍNIMA', 'DETALLE'],
+        descartadosTecnicos.map(item => [
+          item.sigpacReference || item.reference || 'No disponible',
+          { candidato_sin_contacto: 'Candidato sin contacto', proximo: 'Próximo sin intersección',
+            tocante_borde: 'Tocante en borde (solape 0)', residual_tolerancia: 'Residual por tolerancia (≤1 m²)',
+            no_calculable: 'No calculable' }[item.clasificacion] || safe(item.clasificacion, 'Sin clasificar'),
+          item.solape_m2 == null ? 'Sin solape positivo' : `${fmt(item.solape_m2)} m²`,
+          item.distancia_min_m == null ? 'No consta' : `${fmt(item.distancia_min_m, 1)} m`,
+          item.detalle_tecnico || item.detalle || '—',
+        ]), [120, 110, 80, 80, 109]);
+    }
+    subTitle(doc, 'ALCANCE DE LA INFORMACIÓN AGRARIA');
+    paragraph(doc, 'SIGPAC describe recintos y declaraciones publicadas para una campaña y fecha determinadas. '
+      + 'No acredita por sí solo el cultivo realmente implantado, la titularidad o derechos de explotación, la disponibilidad legal de agua, '
+      + 'los rendimientos, las ayudas percibidas ni la situación registral. '
+      + 'Un uso catastral como monte bajo tampoco equivale al aprovechamiento real observado. '
+      + 'Estas circunstancias requieren evidencias documentales específicas y comprobación profesional.',
+    { size: 8.5, color: COLORS.muted });
+    subTitle(doc, 'Alcance y limitaciones');
+    paragraph(doc, 'Este dossier se limita a la descripción catastral y al contexto agrario y territorial. '
+      + 'No es una certificación catastral, nota simple registral ni tasación homologada. '
+      + 'No incluye titularidad ni determina por sí solo el valor de mercado. '
+      + 'La valoración económica requiere metodología, evidencias de mercado y revisión técnica independiente.',
+    { size: 8.5, color: COLORS.muted });
+
+    // --- Relieve y afecciones ---------------------------------------------
+    sectionTitle(doc, 'Relieve y afecciones',
+      'Resultados espaciales a partir de coberturas oficiales consultadas para la geometría parcelaria.');
     const terrain = territorial.terrain || {};
     if (terrain.status === 'ok') {
-      const elevation = terrain.elevationM || {};
-      const slope = terrain.slopeDegrees || {};
-      keyValue(doc, 'Altitud mínima / media / máxima', `${fmt(elevation.min,2)} / ${fmt(elevation.mean,2)} / ${fmt(elevation.max,2)} m`, 48, doc.y, 499);
-      doc.y += 48;
-      keyValue(doc, 'Pendiente media / máxima', slope.mean == null ? 'No disponible' : `${fmt(slope.mean,2)}° / ${fmt(slope.max,2)}°`, 48, doc.y, 245);
-      keyValue(doc, 'Orientación media', terrain.aspectDirection ? `${terrain.aspectDirection} · ${fmt(terrain.aspectDegrees,1)}°` : 'No definida', 310, doc.y, 237);
-      doc.y += 48;
-      keyValue(doc, 'Resolución del MDT', `${terrain.resolutionM} m · ${terrain.sampledCells} celdas dentro de parcela`, 48, doc.y, 499);
-      doc.y += 48;
-      if (terrain.warning) doc.fillColor(COLORS.amber).font('Helvetica').fontSize(8).text(terrain.warning,48,doc.y,{width:499});
-      if (terrain.source?.metadataWarning) doc.moveDown(.3).fillColor(COLORS.amber).font('Helvetica').fontSize(7).text(terrain.source.metadataWarning,48,doc.y,{width:499});
+      const elevation = terrain.elevationM || terrain.altitud_m || {};
+      const slope = terrain.slopeDegrees || terrain.pendiente_grados || {};
+      const slopePct = (degrees) => (degrees == null ? null : Math.tan((Number(degrees) * Math.PI) / 180) * 100);
+      const altitudMediana = elevation.mediana ?? elevation.median ?? terrain.altitud_m?.mediana ?? null;
+      const pendienteMediana = slope.mediana ?? slope.median ?? null;
+      const pendienteP90 = slope.p90 ?? slope.percentil90 ?? null;
+      const pendienteTexto = (grados) => (grados == null ? 'no consta en los datos guardados'
+        : `${fmt(grados, 1)}° (${fmt(slopePct(grados), 1)} %)`);
+      const pctMedia = slopePct(slope.mean ?? slope.media ?? null);
+      // Regla de orientación (visible en el PDF): <2 % se suprime por poco
+      // significativa; 2 % a <5 % se muestra marcada poco significativa
+      // (p. ej. 2,1 %); desde 5 % se muestra sin esa marca.
+      const orientacionTexto = pctMedia != null && pctMedia < 2
+        ? `No se muestra: poco significativa (pendiente media ${fmt(pctMedia, 1)} % < 2 %, umbral de supresión)`
+        : terrain.aspectDirection && terrain.aspectDirection !== 'poco significativa'
+          ? `${decodeCodeText('aspect', terrain.aspectDirection)}${terrain.aspectDegrees != null ? ` · ${fmt(terrain.aspectDegrees, 0)}°` : ''}`
+            + (pctMedia != null && pctMedia < 5
+              ? ` (poco significativa: pendiente media ${fmt(pctMedia, 1)} %; se muestra por superar el umbral del 2 %)`
+              : pctMedia == null ? ' (significación no comprobable: no consta la pendiente media)' : '')
+          : 'No definida en los datos guardados';
+      keyValueGrid(doc, [
+        ['Altitud mínima / media / mediana / máxima (MDT)',
+          `${fmt(elevation.min, 1)} / ${fmt(elevation.mean ?? elevation.media, 1)} / `
+          + `${altitudMediana == null ? 'mediana no consta en los datos guardados' : `${fmt(altitudMediana, 1)} m (mediana)`} / ${fmt(elevation.max, 1)} m`],
+        ['Pendiente media / mediana / percentil 90 (p90) / máxima',
+          `media ${pendienteTexto(slope.mean ?? slope.media ?? null)} · mediana ${pendienteTexto(pendienteMediana)}`
+          + ` · p90 ${pendienteTexto(pendienteP90)} · máxima ${pendienteTexto(slope.max ?? null)}`],
+        ['Orientación media', orientacionTexto],
+        ['Resolución del MDT / celdas',
+          terrain.resolutionM == null ? 'No disponible'
+            : `${fmt(terrain.resolutionM)} m · ${pluralEs(terrain.sampledCells ?? 0, 'celda')} dentro de parcela`],
+      ]);
+      paragraph(doc, 'Las cifras son estadísticas del modelo digital del terreno, redondeadas a una precisión razonable para su resolución. '
+        + 'Regla de orientación: con pendiente media < 2 % la orientación se suprime por poco significativa; '
+        + 'entre 2 % y < 5 % se muestra marcada como poco significativa; desde 5 % se muestra sin esa marca. '
+        + (altitudMediana == null || pendienteMediana == null || pendienteP90 == null
+          ? 'La mediana de altitud o la mediana/p90 de pendiente que figuren como «no consta» no se estiman a partir de la media o la máxima: las celdas guardadas no traen ese estadístico. '
+          : '')
+        + (terrain.samplingMethod
+          ? `Regla de muestreo: ${terrain.samplingMethod}.`
+          : 'La regla de muestreo de celdas no consta en los datos guardados.'),
+      { size: 8.5, color: COLORS.muted });
+      if (terrain.warning) paragraph(doc, terrain.warning, { size: 8.5, color: COLORS.amber });
+      if (terrain.source?.metadataWarning) {
+        paragraph(doc, 'Limitación de metadatos: la descripción del servicio MDT presenta una incoherencia de unidad, '
+          + 'por lo que las alturas deben tratarse como aproximadas hasta contrastarlas con la ficha del producto.',
+        { size: 8.5, color: COLORS.amber });
+      }
     } else {
-      doc.fillColor(COLORS.amber).font('Helvetica').fontSize(9).text(`Relieve no disponible: ${terrain.warning || 'el servicio MDT no ha devuelto datos suficientes.'}`,48,doc.y,{width:499});
+      paragraph(doc, `Relieve ${terrain.status ? 'no disponible' : 'no comprobado'}: `
+        + `${terrain.warning || 'no constan estadísticas del modelo digital del terreno en los datos guardados.'}`,
+      { size: 9, color: COLORS.amber });
     }
-    doc.moveDown(1.2);
-    sectionTitle(doc, 'Afecciones ambientales, hidráulicas y pecuarias', 'Se comprueban intersecciones con polígonos y trazados oficiales; cada capa conserva su versión y estado de consulta.');
+
+    subTitle(doc, 'Afecciones ambientales, hidráulicas y pecuarias (solo capas consultadas)');
     const protection = territorial.protectedAreas || {};
+    const layers = list(protection.layers);
     const intersections = list(protection.intersections);
     if (intersections.length) {
-      table(doc,['TIPO DE AFECCIÓN','ELEMENTO / ESPACIO','ÁMBITO','SUPERFICIE','AÑO'],intersections.map(item=>[item.designation||item.category,item.name,item.scope,item.areaHa==null?'—':`${fmt(item.areaHa,2)} ha`,item.designationYear]),[100,175,70,95,59],{rowHeight:34});
-    } else if (protection.status === 'ok' && !list(protection.layers).some(layer=>layer.truncated)) {
-      doc.fillColor(COLORS.ink).font('Helvetica').fontSize(9).text('No se han detectado intersecciones con las capas consultadas en esta ejecución. Esta comprobación espacial no equivale a un certificado administrativo ni acredita por sí sola la ausencia de limitaciones.',48,doc.y,{width:499,lineGap:3});
+      table(doc, ['TIPO DE AFECCIÓN', 'ELEMENTO / ESPACIO', 'ÁMBITO', 'SUPERFICIE', 'AÑO'],
+        intersections.map(item => [
+          friendlyLayerName(item.category || item.designation, item.designation || item.category),
+          item.name, item.scope,
+          item.areaHa == null ? 'No disponible' : `${fmt(item.areaHa, 2)} ha`,
+          item.designationYear ?? 'No disponible',
+        ]), [120, 165, 70, 80, 64]);
+    } else if (protection.status === 'ok' && layers.length
+      && !layers.some(layer => layer.truncated || layer.status === 'partial')) {
+      paragraph(doc, 'Sin intersección detectada en estas capas concretas: '
+        + `${layers.map(layer => friendlyLayerName(layer.source?.service, layer.nombre || layer.category || layer.name || layer.source?.name)).join('; ')}. `
+        + 'Esta comprobación espacial no equivale a un certificado administrativo ni acredita la ausencia general de afecciones o limitaciones.',
+      { size: 9 });
     } else {
-      doc.fillColor(COLORS.amber).font('Helvetica').fontSize(9).text('Consulta parcial o no disponible. No es posible concluir que la parcela carezca de afecciones ambientales.',48,doc.y,{width:499,lineGap:3});
+      paragraph(doc, protection.status
+        ? 'Consulta parcial o no disponible. No es posible concluir que la parcela carezca de afecciones en las capas consultadas.'
+        : 'Afecciones no comprobadas: no consta consulta de capas en los datos guardados.',
+      { size: 9, color: COLORS.amber });
     }
-    doc.moveDown(.8);
-    for (const layer of list(protection.layers)) {
-      const source=layer.source||{};
-      doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text(source.service||'Servicio de espacios protegidos',48,doc.y,{width:499});
-      doc.moveDown(.2).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${source.name||''} · ${source.status||layer.status||'sin estado'} · ${source.accessedAt?new Date(source.accessedAt).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'fecha no disponible'} · ${layer.matchedCount==null?'candidatos no disponibles':`${layer.matchedCount} candidatos`}`,{width:499});
-      if(layer.warning)doc.moveDown(.2).fillColor(COLORS.amber).font('Helvetica').fontSize(7).text(layer.warning,{width:499});
-      doc.moveDown(.45);
+    const afeccionesCapas = list(protection.afecciones).length
+      ? list(protection.afecciones)
+      : layers.map(layer => ({
+        nombre: friendlyLayerName(layer.source?.service, layer.category || layer.name || layer.source?.name || 'Capa no identificada'),
+        fuente: layer.source?.name || null,
+        estado: layer.estado || layer.status || layer.source?.status || null,
+        resultado: layer.resultado || null,
+        solape_m2: layer.solape_m2 ?? null, solape_pct: layer.solape_pct ?? null,
+        longitud_m: layer.longitud_m ?? null,
+        distancia_min_m: layer.distancia_min_m ?? null,
+        version_capa: layer.version_capa || layer.source?.service || null,
+        fecha_consulta: layer.fecha_consulta || layer.source?.accessedAt || null,
+        candidatos_count: layer.candidatos_count ?? layer.matchedCount ?? layer.candidateCount ?? null,
+        aviso: layer.aviso || layer.warning || null,
+      }));
+    if (afeccionesCapas.length) {
+      table(doc, ['CAPA CONSULTADA', 'ESTADO / RESULTADO', 'SOLAPE', 'DISTANCIA MÍNIMA', 'VERSIÓN / CONSULTA'],
+        afeccionesCapas.map(capa => [
+          capa.nombre || 'Capa no identificada',
+          `${estadoEs(capa.estado)} · ${capa.resultado ? resultadoAfeccionEs(capa.resultado) : 'resultado no cuantificado en datos guardados'}`
+            + (capa.candidatos_count == null ? '' : ` · ${pluralEs(capa.candidatos_count, 'candidato')} en la envolvente consultada`),
+          capa.solape_m2 == null ? 'No cuantificado'
+            : `${fmt(capa.solape_m2)} m²${capa.solape_pct == null ? '' : ` (${fmt(capa.solape_pct, 1)} %)`}`
+              + (capa.longitud_m ? ` · ${fmt(capa.longitud_m, 1)} m dentro` : ''),
+          capa.distancia_min_m == null ? 'No calculada (sin candidatos o sin geometría)'
+            : capa.distancia_min_m === 0 ? '0 m (contacto o intersección)'
+            : `${fmt(capa.distancia_min_m, 1)} m`,
+          `${capa.version_capa || 'Versión no indicada por el servicio'} · ${capa.fecha_consulta ? formatEsDateTime(capa.fecha_consulta) : 'fecha de consulta no consta'}`,
+        ]), [135, 140, 80, 72, 72]);
+      paragraph(doc, '«Candidato» es un elemento devuelto por la consulta espacial en el entorno de la parcela; '
+        + 'no es una intersección confirmada sin superficie o longitud de solape y distancia mínima cuantificadas en la tabla.',
+      { size: 8.5, color: COLORS.muted });
+      const resumenAf = protection.resumen_alcance
+        || (list(protection.afecciones).length ? resumenAfecciones(afeccionesCapas).resumen_alcance : null);
+      if (resumenAf) paragraph(doc, `Resumen de alcance: ${resumenAf}`, { size: 8.5 });
+      for (const capa of afeccionesCapas) {
+        if (capa.aviso) paragraph(doc, `${capa.nombre}: ${capa.aviso}`, { size: 8.5, color: COLORS.amber, gap: 0.25 });
+      }
     }
-    if (terrain.source) {
-      doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text(terrain.source.name,48,doc.y,{width:499});
-      doc.moveDown(.2).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${terrain.source.service} · ${terrain.source.status} · ${terrain.source.accessedAt?new Date(terrain.source.accessedAt).toLocaleString('es-ES',{timeZone:'Europe/Madrid'}):'fecha no disponible'} · Licencia ${terrain.source.license||'no indicada'} · ${terrain.source.verticalReference||'referencia vertical no indicada'}`,{width:499});
-    }
-    doc.moveDown(1).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(8).text('LIMITACIONES DE INTERPRETACIÓN');
-    doc.moveDown(.3).fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('La altitud, pendiente y orientación son estadísticas del modelo digital del terreno y dependen de su resolución, fecha y cobertura. Las intersecciones ambientales se basan en las geometrías y versiones de las capas consultadas; no sustituyen informes de afección, consultas sectoriales ni certificaciones de la administración competente. La falta de respuesta de una fuente no debe interpretarse como ausencia de afección.',{width:499,lineGap:3});
+    subTitle(doc, 'Afecciones no comprobadas en este dossier');
+    bullets(doc, list(protection.no_comprobado).length
+      ? list(protection.no_comprobado) : AFECCIONES_NO_COMPROBADAS,
+    { size: 8.5, color: COLORS.muted });
+    paragraph(doc, 'Lo anterior no se ha comprobado salvo que conste expresamente en las capas de la tabla; '
+      + 'su ausencia en este dossier no acredita que no exista la afección.',
+    { size: 8.5, color: COLORS.muted });
+    paragraph(doc, 'La altitud, pendiente y orientación dependen de la resolución, fecha y cobertura del MDT. '
+      + 'Las intersecciones se basan en las geometrías y versiones de las capas consultadas; no sustituyen informes de afección, '
+      + 'consultas sectoriales ni certificaciones de la administración competente. '
+      + 'La falta de respuesta de una fuente no debe interpretarse como ausencia de afección.',
+    { size: 8.5, color: COLORS.muted });
 
-    // Final annex: links to the original publishers and immutable, hash-identified extracts.
-    doc.addPage();
-    sectionTitle(doc, 'Documentación original y anexos de fuente', 'Enlaces oficiales y archivos complementarios conservados para esta finca. La naturaleza de cada elemento se identifica expresamente.');
-    const sourceDocuments = list(data.sourceDocuments);
-    if (sourceDocuments.length) {
-      for (const item of sourceDocuments) {
-        doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text(item.title || item.fileName || 'Documento de fuente', 48, doc.y, { width: 499 });
-        doc.moveDown(0.2).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(7).text(item.documentKind === 'official_original' ? 'ORIGINAL OFICIAL CONSERVADO' : 'EXTRACTO TÉCNICO DERIVADO · NO ES EL ORIGINAL OFICIAL', { width: 499 });
-        doc.moveDown(0.2).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${item.sourceName || 'Fuente no indicada'} · ${item.fileName || 'archivo no disponible'} · ${item.byteLength == null ? 'tamaño no disponible' : `${fmt(item.byteLength)} bytes`}`, { width: 499 });
-        if (item.sha256) doc.moveDown(0.15).text(`SHA-256: ${item.sha256}`, { width: 499, lineBreak: true });
-        if (item.campaign) doc.moveDown(0.15).text(`Campana: ${item.campaign}${item.datasetDate ? ' | Fecha de distribucion: ' + item.datasetDate : ''}`, { width: 499 });
-        if (item.license || item.attribution) doc.moveDown(0.15).text([item.license, item.attribution].filter(Boolean).join(' | '), { width: 499 });
-        if (item.accessedAt) doc.moveDown(0.15).text(`Consulta: ${new Date(item.accessedAt).toLocaleString('es-ES', { timeZone: 'Europe/Madrid' })}`, { width: 499 });
+    subTitle(doc, 'Glosario breve de códigos usados');
+    const glossary = new Set();
+    if (primary.propertyType) glossary.add(`Naturaleza catastral: ${decodeCodeText('nature', primary.propertyType)}.`);
+    for (const item of list(data.subparcels)) {
+      if (item.crop) glossary.add(`Cultivo/clase de subparcela: ${decodeCodeText('sigpacUse', item.crop)}.`);
+      if (item.productiveIntensity != null) {
+        glossary.add(`Intensidad productiva: ${decodeCodeText('intensity', item.productiveIntensity)}.`);
+      }
+    }
+    for (const item of orderedRecintos) {
+      if (item.useCode) glossary.add(`Uso SIGPAC: ${decodeCodeText('sigpacUse', item.useCode)}.`);
+    }
+    for (const layer of layers) {
+      const name = friendlyLayerName(layer.source?.service, null);
+      if (/\((DPH|ZFP|q\d+)\)/.test(name)) glossary.add(`${name}.`);
+    }
+    for (const [codigo, definicion] of Object.entries(protection.glosario || GLOSARIO_AFECCIONES)) {
+      glossary.add(`${codigo}: ${definicion}`);
+    }
+    glossary.add('Estados: Correcto, Parcial, No disponible, No comprobado y No aplica describen el dato, no la finca.');
+    bullets(doc, [...glossary], { size: 8.5, color: COLORS.muted });
+
+    // --- Conclusión del dossier -------------------------------------------
+    sectionTitle(doc, 'Conclusión del dossier',
+      'Síntesis limitada a lo efectivamente comprobado en los datos guardados; no afirma más que las fuentes consultadas.');
+    const confirmed = [];
+    if (list(data.cadastralUnits).length) {
+      confirmed.push(`Identificación catastral guardada: referencia ${reference}`
+        + `${place ? `, ${place}` : ''}`
+        + `${parcelSurfaceM2 != null ? `, superficie de parcela catastral de ${fmt(parcelSurfaceM2)} m²` : ''}`
+        + `${primary.propertyType ? `, naturaleza ${decodeCodeText('nature', primary.propertyType).toLowerCase()}` : ''}.`);
+    }
+    if (list(data.subparcels).length) {
+      confirmed.push(`Subparcelas catastrales: ${list(data.subparcels).map(item =>
+        `${decodeCodeText('sigpacUse', item.crop)}${item.surfaceM2 != null ? `, ${fmt(item.surfaceM2)} m²` : ''}`).join('; ')}. `
+        + 'Es clasificación catastral, no aprovechamiento real observado.');
+    }
+    if (!hasConstructions && list(data.cadastralUnits).length) {
+      confirmed.push('Sin unidades constructivas según Catastro y superficie construida catastral de '
+        + `${builtSurfaceM2 == null ? 'valor no disponible' : `${fmt(builtSurfaceM2)} m²`}; no es la superficie de la parcela.`);
+    }
+    if (orderedRecintos.length) {
+      const principal = orderedRecintos.find(isPrincipal);
+      const faltanConclusion = principal ? [
+        !(principal.uso_sigpac || principal.useCode || principal.useDescription) && 'uso SIGPAC',
+        cultivoDeclaradoTexto(principal) === 'No disponible' && 'cultivo declarado',
+        !campanaIdentificada && 'campaña',
+      ].filter(Boolean) : [];
+      confirmed.push(`SIGPAC: ${pluralEs(orderedRecintos.length, 'recinto')} con geometría${solapeM2De(principal || {}) != null ? ' y solape calculados' : ''} en los datos guardados`
+        + `${principal ? `, con recinto principal ${principal.sigpacReference || principal.reference}` : ''}`
+        + `${campanaTexto ? `, ${campanaTexto}` : ''}`
+        + `${faltanConclusion.length ? `; el servicio no devolvió ${faltanConclusion.join(', ')} (atributos null), que no se atribuyen` : ''}.`);
+    }
+    if (protection.status === 'ok' && !intersections.length && layers.length) {
+      confirmed.push('Sin intersección detectada únicamente en las capas de afecciones enumeradas, con las limitaciones indicadas.');
+    }
+    if (!confirmed.length) confirmed.push('Nada puede darse por confirmado con los datos guardados.');
+    subTitle(doc, 'Confirmado por fuente oficial o dato guardado');
+    bullets(doc, confirmed, { size: 9 });
+
+    const derivados = [];
+    if (geometricM2 != null) {
+      derivados.push(`Superficie geométrica INSPIRE calculada: ${fmt(geometricM2)} m² (área geodésica sobre el contorno guardado; no es la superficie catastral oficial).`);
+    }
+    if (recintoPrincipal && solapeM2De(recintoPrincipal) != null) {
+      derivados.push(`Solape SIGPAC del recinto principal con la parcela: ${solapeTexto(recintoPrincipal, parcelSurfaceM2)} (intersección geométrica calculada; denominador y método en la sección SIGPAC).`);
+    }
+    if (sigpac.cobertura) {
+      derivados.push(`Cobertura SIGPAC calculada: ${fmt(sigpac.cobertura.cobertura_pct, 1)} % de la superficie geométrica de la parcela.`);
+    }
+    if (contraste.aviso) derivados.push(contraste.aviso);
+    if (!derivados.length) derivados.push('Sin cálculos derivados cuantificados en los datos guardados (solapes, cobertura o superficie geométrica no constan calculados).');
+    subTitle(doc, 'Cálculo derivado (no es dato oficial)');
+    bullets(doc, derivados, { size: 9 });
+
+    const notChecked = complete.items
+      .filter(item => item.status !== 'Correcto' && item.status !== 'No aplica')
+      .map(item => `${item.component}: ${item.status.toLowerCase()}. ${item.reason}`);
+    if (geometricM2 == null) notChecked.push('Superficie geométrica INSPIRE: no disponible en los datos guardados, sin contraste frente a la catastral.');
+    if (sigpacSurfaceM2 == null && orderedRecintos.length) {
+      notChecked.push('Superficie y uso SIGPAC del recinto: no disponibles en los datos guardados.');
+    }
+    if (!inspectionDate) {
+      notChecked.push('Inspección: no consta inspección ni visita en los datos del análisis. '
+        + 'No se han comprobado sobre el terreno accesos, suelo, agua, estado ni aprovechamiento real.');
+    }
+    notChecked.push('Titularidad, situación registral, planeamiento y régimen del suelo: no comprobados en este dossier.');
+    subTitle(doc, 'No comprobado o no disponible');
+    bullets(doc, notChecked, { size: 9 });
+
+    subTitle(doc, 'Limitaciones');
+    bullets(doc, [
+      staleData
+        ? `Los datos se consultaron el ${formatEsDate(dates.newest)} y este PDF se generó el ${formatEsDate(generatedAt)}; pueden estar desactualizados.`
+        : 'Las fechas de consulta por fuente son las de la tabla de trazabilidad; generar el PDF no las actualiza.',
+      'Este documento no es certificación catastral, nota simple registral ni tasación homologada, y no contiene valor de mercado.',
+      'Las conclusiones espaciales dependen de la geometría y de las versiones de capa guardadas; la ausencia de respuesta de una fuente no acredita ausencia de afección.',
+      inspectionDate
+        ? `Consta inspección con fecha ${formatEsDate(inspectionDate)}; su alcance es el consignado en el expediente.`
+        : 'Sin inspección constatada, cualquier afirmación sobre la realidad física de la finca queda pendiente de visita.',
+    ], { size: 9 });
+
+    const pending = [];
+    if (!map) pending.push('Recuperar el mapa con ortofoto y contorno, o asumir expresamente un informe sin comprobación visual.');
+    if (complete.items.some(item => item.component === 'SIGPAC' && item.status !== 'Correcto')) {
+      pending.push('Completar SIGPAC: recinto principal, uso, superficie, campaña y solape cuantificado con la parcela.');
+    }
+    if (staleData) pending.push('Actualizar las fuentes antes de usar el dossier para una finalidad actual; la actualización debe crear una versión nueva sin sobrescribir esta.');
+    if (!inspectionDate) pending.push('Realizar y consignar inspección/visita si la finalidad lo requiere, con accesos, estado, agua y aprovechamiento observado.');
+    pending.push('Comprobar planeamiento, clasificación del suelo y afecciones sectoriales no incluidas en las capas consultadas.');
+    if (annexes.documents.some(item => item.sha256 && !isSourceDocumentAccessible(item))) {
+      pending.push('Hacer accesible en el expediente todo anexo citado con huella, o retirar su pretensión de evidencia.');
+    }
+    if (initial.finalidad || initial.estadoCee || initial.estadoConstruccion) {
+      pending.push(`Finalidad declarada: ${initial.finalidad || 'no indicada'}. `
+        + (hasConstructions
+          ? `Estado CEE declarado: ${initial.estadoCee || 'no indicado'} (declaración no verificada documentalmente).`
+          : 'CEE: no aplica según los datos catastrales consultados, al no constar edificación; no acredita inexistencia física de construcción no catastrada.'));
+    }
+    if (plantillaEval.esBorrador) {
+      pending.unshift(`Resolver los bloqueos de plantilla antes de entregar como final: ${plantillaEval.bloqueos.join(' ')}`);
+    }
+    subTitle(doc, 'Comprobaciones pendientes antes de usarlo');
+    bullets(doc, pending, { size: 9 });
+    paragraph(doc, `Cierre de alcance: tipo de salida ${salida.tipoSalidaEtiqueta || salida.tipoSalida}`
+      + `${salida.finalidadEtiqueta || salida.finalidad ? `, finalidad ${salida.finalidadEtiqueta || salida.finalidad}` : ', sin finalidad financiera'}`
+      + `. ${salida.alcance || ''} `
+      + `${salida.cee?.conclusion ? `CEE: ${salida.cee.conclusion} ` : ''}`
+      + `Plantilla ${plantillaEval.titulo} v${plantillaEval.version}, completitud de plantilla ${plantillaEval.etiquetaEstado} `
+      + '(completitud según requisitos, no emisión: no consta como informe emitido). '
+      + 'Este dossier no contiene valor ni panel de adopción.',
+    { size: 8.5, color: COLORS.muted });
+    renderFirma(doc, firma);
+
+    // --- Anexos -------------------------------------------------------------
+    sectionTitle(doc, 'Extractos y anexos de fuente',
+      'Enlaces oficiales y archivos complementarios conservados para esta finca. '
+      + 'Solo se llama «original» a un documento oficial íntegro; el resto son extractos derivados. '
+      + '(Denominación anterior: «Documentación original y anexos de fuente».)');
+    if (annexes.duplicates.length) {
+      paragraph(doc, `Se ha retirado ${pluralEs(annexes.duplicates.length, 'anexo duplicado')} `
+        + `(${annexes.duplicates.map(item => item.reason).join('; ')}). Se conserva una sola copia por fuente y consulta.`,
+      { size: 8.5, color: COLORS.amber });
+    }
+    if (annexes.documents.length) {
+      for (const item of annexes.documents) {
+        ensureSpace(doc, 96);
+        paragraph(doc, item.title || item.fileName || 'Documento de fuente',
+          { size: 9, bold: true, gap: 0.12 });
+        paragraph(doc, item.documentKind === 'official_original'
+          ? 'ORIGINAL OFICIAL CONSERVADO'
+          : 'EXTRACTO TÉCNICO DERIVADO · NO ES EL ORIGINAL OFICIAL',
+        { size: 7.5, bold: true, color: COLORS.amber, gap: 0.12 });
+        paragraph(doc, `${item.sourceName || 'Fuente no indicada'} · ${item.fileName || 'archivo no disponible'}`
+          + ` · ${item.byteLength == null ? 'tamaño no disponible' : `${fmt(item.byteLength, 0)} bytes`}`
+          + `${item.accessedAt ? ` · Consulta: ${formatEsDateTime(item.accessedAt)}` : ' · Fecha de consulta no consta'}`,
+        { size: 8, color: COLORS.muted, gap: 0.12 });
+        if (item.campaign || item.datasetDate) {
+          paragraph(doc, `${item.campaign ? `Campaña: ${item.campaign}` : 'Campaña no consta'}`
+            + `${item.datasetDate ? ` · Fecha de distribución: ${item.datasetDate}` : ''}`,
+          { size: 8, color: COLORS.muted, gap: 0.12 });
+        }
+        paragraph(doc, item.license || item.attribution
+          ? [item.license, item.attribution].filter(Boolean).join(' · ')
+          : 'Licencia/atribución: no consta en los datos guardados (pendiente de verificar); no se afirma licencia libre.',
+        { size: 8, color: COLORS.muted, gap: 0.12 });
+        if (item.sha256 && isSourceDocumentAccessible(item)) {
+          paragraph(doc, `SHA-256: ${item.sha256} (archivo conservado en el centro documental del expediente, `
+            + 'descargable por usuario autorizado; la huella puede verificarse sobre ese archivo).',
+          { size: 7.5, color: COLORS.muted, gap: 0.12 });
+        } else if (item.sha256) {
+          paragraph(doc, 'Huella no citada como evidencia: el archivo no consta accesible desde este PDF ni desde el expediente, '
+            + 'así que su hash no puede verificarse por el lector.',
+          { size: 8, color: COLORS.amber, gap: 0.12 });
+        }
         const sourceLink = item.documentKind === 'official_original' ? item.sourceUrl : item.officialUrl;
-        if (sourceLink) doc.moveDown(0.15).fillColor(COLORS.teal).text(item.documentKind === 'official_original' ? 'Descargar original oficial FEGA' : 'Abrir portal oficial de la fuente', { link: sourceLink, underline: true, width: 499 });
-        doc.moveDown(0.6);
+        if (sourceLink && isLinkAllowedForTerritory(sourceLink, { province: primary.province, reference })) {
+          linkLine(doc, item.documentKind === 'official_original'
+            ? 'Descargar original oficial FEGA (archivo oficial enlazado)'
+            : describeSourceDocumentLink(item), sourceLink);
+        } else if (sourceLink) {
+          paragraph(doc, 'Enlace de fuente omitido: no supera la validación para esta parcela '
+            + '(destino de otra comunidad autónoma, esquema no seguro o enlace con credenciales).',
+          { size: 8, color: COLORS.amber, gap: 0.2 });
+        } else {
+          paragraph(doc, 'Sin enlace oficial asociado en los datos guardados.',
+            { size: 8, color: COLORS.muted, gap: 0.2 });
+        }
+        doc.moveDown(0.35);
       }
     } else {
-      doc.fillColor(COLORS.muted).font('Helvetica').fontSize(8).text('No se ha conservado un extracto SIGPAC descargable para este análisis. Cuando existan recintos con geometría, el centro documental podrá generar un GeoJSON derivado y registrar su huella SHA-256.', { width: 499, lineGap: 3 });
-      doc.moveDown(0.6);
+      paragraph(doc, 'No se ha conservado ningún extracto descargable para este análisis. '
+        + 'Cuando existan recintos con geometría, el centro documental podrá generar un GeoJSON derivado; '
+        + 'su huella solo se citará si el archivo queda accesible en el expediente.',
+      { size: 8.5, color: COLORS.muted });
     }
     for (const warning of list(data.sourceDocumentWarnings)) {
-      doc.fillColor(COLORS.amber).font('Helvetica').fontSize(7).text(warning, { width: 499 });
-      doc.moveDown(0.3);
+      paragraph(doc, warning, { size: 8, color: COLORS.amber, gap: 0.25 });
     }
-    const graphicalPdfLinks = [...new Set(list(data.sigpac?.recintos).map(item => item.sigpacReference).filter(Boolean))]
-      .map(reference => ({ reference, url: buildSigpacGraphicalPdfUrl(reference) }))
+
+    const overlapRecintos = orderedRecintos.filter(item =>
+      isPrincipal(item) || Number(item.overlapM2 ?? item.overlapAreaM2 ?? item.intersectionM2 ?? 0) > 0);
+    const graphicalSource = overlapRecintos.length ? overlapRecintos : orderedRecintos;
+    const graphicalPdfLinks = [...new Set(graphicalSource
+      .map(item => item.sigpacReference || item.reference).filter(Boolean))]
+      .map(recintoReference => ({ reference: recintoReference, url: buildSigpacGraphicalPdfUrl(recintoReference) }))
       .filter(item => item.url);
     if (graphicalPdfLinks.length) {
-      doc.moveDown(0.35).fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text('SALIDAS GRÁFICAS OFICIALES SIGPAC (PDF)', { width: 499 });
-      doc.moveDown(0.15).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text('El servicio del FEGA genera el PDF gráfico y alfanumérico del recinto al abrir cada enlace. El PDF se obtiene directamente del servicio oficial; no es un documento creado por esta plataforma.', { width: 499, lineGap: 2 });
+      subTitle(doc, 'SALIDAS GRÁFICAS OFICIALES SIGPAC (PDF)');
+      paragraph(doc, 'El servicio del FEGA genera el PDF gráfico y alfanumérico del recinto al abrir cada enlace. '
+        + 'El PDF se obtiene directamente del servicio oficial; no es un documento creado por esta plataforma. '
+        + (overlapRecintos.length && overlapRecintos.length < orderedRecintos.length
+          ? 'Solo se enlazan el recinto principal y los recintos con solape cuantificado; los vecinos sin solape demostrado no se enlazan.'
+          : 'El solape de cada recinto no consta cuantificado en los datos guardados.'),
+      { size: 8, color: COLORS.muted });
       for (const item of graphicalPdfLinks.slice(0, 40)) {
-        doc.moveDown(0.12).fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(7).text(`Recinto ${item.reference}`, { width: 499 });
-        doc.fillColor(COLORS.teal).font('Helvetica').fontSize(7).text('Generar / descargar salida gráfica oficial en PDF', { link: item.url, underline: true, width: 499 });
+        ensureSpace(doc, 34);
+        paragraph(doc, `Recinto ${item.reference}`, { size: 8, bold: true, gap: 0.05 });
+        linkLine(doc, 'Generar / descargar salida gráfica oficial en PDF (FEGA, sigpac-hubcloud.es)', item.url);
       }
       if (graphicalPdfLinks.length > 40) {
-        doc.moveDown(0.15).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`Se muestran 40 de ${graphicalPdfLinks.length} recintos. Los restantes pueden consultarse desde el visor SIGPAC.`, { width: 499 });
+        paragraph(doc, `Se muestran 40 de ${fmt(graphicalPdfLinks.length)} recintos. Los restantes pueden consultarse desde el visor SIGPAC nacional.`,
+          { size: 8, color: COLORS.muted });
       }
     }
-    doc.moveDown(0.4).fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(8).text('PORTALES Y DESCARGAS OFICIALES');
-    doc.moveDown(0.3);
-    for (const resource of OFFICIAL_SOURCE_RESOURCES) {
-      doc.fillColor(COLORS.ink).font('Helvetica-Bold').fontSize(7.5).text(`${resource.category} · ${resource.title}`, { width: 499 });
-      doc.moveDown(0.1).fillColor(COLORS.teal).font('Helvetica').fontSize(7).text(resource.url, { link: resource.url, underline: true, width: 499 });
-      doc.moveDown(0.1).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text(`${resource.publisher} · Formatos: ${resource.formats.join(', ')}. ${resource.note}`, { width: 499, lineGap: 1 });
-      doc.moveDown(0.4);
-    }
-    doc.moveDown(0.4).fillColor(COLORS.amber).font('Helvetica-Bold').fontSize(7.5).text('NOTA SOBRE AUTENTICIDAD Y VALIDEZ', { width: 499 });
-    doc.moveDown(0.2).fillColor(COLORS.muted).font('Helvetica').fontSize(7).text('La aplicación no transforma un extracto en documento oficial. Los originales se descargan del organismo emisor cuando este ofrece un fichero individual o un conjunto de datos. SIGPAC publica principalmente cartografía y datos geográficos por campaña; no debe suponerse que exista un PDF oficial individual para cada recinto. La consulta descriptiva y gráfica libre de Catastro no es una certificación. Las certificaciones protegidas solo pueden obtenerse por los canales autorizados.', { width: 499, lineGap: 2 });
 
-    const range = doc.bufferedPageRange();
-    for (let i = 0; i < range.count; i++) {
-      doc.switchToPage(i);
-      drawFooter(doc, i + 1);
+    subTitle(doc, 'PORTALES Y DESCARGAS OFICIALES', 96);
+    paragraph(doc, territory.community
+      ? `Recursos nacionales y de ${territory.community} para una parcela de ${territory.province || primary.province || 'provincia no consta'}; nunca se ofrecen recursos de otra comunidad autónoma. `
+        + 'Cada enlace anuncia si es descarga, visor o portal genérico.'
+      : 'Provincia no consta: se ofrecen solo recursos nacionales. Cada enlace anuncia si es descarga, visor o portal genérico.',
+    { size: 8.5, color: COLORS.muted, gap: 0.25, lineGap: 1.5 });
+    for (const resource of officialResourcesFor({ province: primary.province, reference })) {
+      ensureSpace(doc, 52);
+      paragraph(doc, `${resource.category} · ${resource.title}`, { size: 8.5, bold: true, gap: 0.02, lineGap: 1.5 });
+      linkLine(doc, describeResourceDestination(resource), resource.url, 0.12);
+      paragraph(doc, `${resource.publisher} · Formatos: ${list(resource.formats).join(', ') || 'no indicados'}. ${resource.note || ''}`,
+        { size: 8, color: COLORS.muted, gap: 0.18, lineGap: 1.5 });
     }
+
+    // Nota corta de cierre: se reserva su alto real (~78 pt titular+texto),
+    // no los 124 pt genéricos, para que fluya tras los portales si cabe y no
+    // genere una última página casi vacía solo con esta nota.
+    subTitle(doc, 'Nota sobre autenticidad y validez', 78);
+    paragraph(doc, 'La aplicación no transforma un extracto en documento oficial. Los originales se descargan del organismo emisor '
+      + 'cuando este ofrece un fichero individual o un conjunto de datos. SIGPAC publica principalmente cartografía y datos geográficos '
+      + 'por campaña; no debe suponerse que exista un PDF oficial individual para cada recinto. '
+      + 'La consulta descriptiva y gráfica libre de Catastro no es una certificación. '
+      + 'Las certificaciones protegidas solo pueden obtenerse por los canales autorizados.',
+    { size: 8, color: COLORS.muted });
+
+    stampFooters(doc, `DOSSIER AGRARIO · DATOS Y FUENTES IDENTIFICADOS${informeId ? ` · ${informeId}` : ''}`);
     doc.end();
   });
 }

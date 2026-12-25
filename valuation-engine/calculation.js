@@ -1,3 +1,8 @@
+import { calcularComparacion } from './comparacion.js';
+import { calcularCapitalizacion } from './capitalizacion.js';
+import { calcularCoste } from './coste.js';
+import { adoptarValor, reconciliar } from './reconciliacion.js';
+
 const finitePositive = (value) => Number.isFinite(Number(value)) && Number(value) > 0;
 const finiteNumber = (value) => Number.isFinite(Number(value));
 const nonNegativeNumber = (value) => value !== null && value !== undefined && value !== '' && finiteNumber(value) && Number(value) >= 0;
@@ -110,7 +115,82 @@ export function calculateValuation(input = {}) {
     ? { replacementCostEur: finiteNumber(replacementCost) && replacementCost >= 0 ? round(replacementCost) : 0, improvementsCostEur: finiteNumber(improvementsCost) && improvementsCost >= 0 ? round(improvementsCost) : 0, depreciationPct, indicatedValueEur: round(grossCost * (1 - depreciationPct / 100)) }
     : null;
 
-  return { surfaceM2: finitePositive(surfaceM2) ? surfaceM2 : null, comparison, income, agrarianIncome, cost, computedAt: new Date().toISOString(), rulesVersion: '1.2.0' };
+  // T11-T16 cableados: solo si el expediente aporta los datos nuevos; el
+  // cálculo legacy de arriba no cambia y el valor adoptado sigue manual.
+  const nuevos = {};
+  const intentar = (clave, fn) => {
+    try { nuevos[clave] = fn(); }
+    catch (error) { nuevos[clave] = { estado: 'no_disponible', error: error.message }; }
+  };
+  if (Array.isArray(input.testigos) && input.testigos.length) {
+    intentar('comparacion', () => calcularComparacion({
+      testigos: input.testigos,
+      fechaValoracion: input.fechaValoracion || input.valuationDate || undefined,
+      superficieAdoptada: input.superficieAdoptada
+        || (finitePositive(surfaceM2)
+          ? { m2: surfaceM2, etiqueta: input.etiquetaSuperficie || 'superficie objeto de valoración declarada' }
+          : null),
+      umbralAtipicoPct: input.umbralAtipicoPct,
+    }));
+  }
+  if (input.capitalizacion && typeof input.capitalizacion === 'object') {
+    intentar('capitalizacion', () => calcularCapitalizacion(input.capitalizacion));
+  }
+  const costeEntrada = input.costeDetallado || (Array.isArray(input.elementosCoste)
+    ? { elementos: input.elementosCoste, valorSueloDeclarado: input.valorSueloDeclarado } : null);
+  if (costeEntrada) {
+    intentar('costeDetallado', () => calcularCoste({
+      ...costeEntrada,
+      valorComparacionTotal: costeEntrada.valorComparacionTotal
+        ?? nuevos.comparacion?.valorTotalIndicativo ?? undefined,
+    }));
+  }
+  if (nuevos.comparacion || nuevos.capitalizacion || nuevos.costeDetallado || input.adopcion || input.reconciliacion) {
+    intentar('reconciliacion', () => {
+      const metodos = input.reconciliacion?.metodos || {
+        comparacion: nuevos.comparacion?.valorTotalIndicativo != null
+          ? { estado: 'calculado', valorTotal: nuevos.comparacion.valorTotalIndicativo, superficieM2: finitePositive(surfaceM2) ? surfaceM2 : null, fechaDatos: input.fechaValoracion || input.valuationDate || null, hipotesis: 'Media ponderada de testigos homogeneizados (T12)' }
+          : { estado: 'no_aplica', motivo: input.motivoSinComparacion || 'Sin testigos homogeneizados en el expediente' },
+        capitalizacion: nuevos.capitalizacion?.valor != null
+          ? { estado: nuevos.capitalizacion.estado, valorTotal: nuevos.capitalizacion.valor, superficieM2: finitePositive(surfaceM2) ? surfaceM2 : null, hipotesis: 'Renta neta constante declarada (T14)' }
+          : { estado: 'no_aplica', motivo: input.motivoSinCapitalizacion || nuevos.capitalizacion?.motivoSinValor || 'Sin capitalización calculable en el expediente' },
+        coste: nuevos.costeDetallado?.valorTotal != null
+          ? { estado: nuevos.costeDetallado.estado, valorTotal: nuevos.costeDetallado.valorTotal, superficieM2: finitePositive(surfaceM2) ? surfaceM2 : null, hipotesis: 'Suelo declarado + mejoras depreciadas por elemento (T15)' }
+          : { estado: 'no_aplica', motivo: input.motivoSinCoste || 'Sin coste detallado con suelo declarado en el expediente' },
+      };
+      const adopcion = input.adopcion
+        ? adoptarValor({
+          ...input.adopcion,
+          superficieReferencia: input.adopcion.superficieReferencia
+            || (finitePositive(surfaceM2)
+              ? { m2: surfaceM2, etiqueta: input.etiquetaSuperficie || 'superficie objeto de valoración declarada' }
+              : undefined),
+          metodos,
+        })
+        : (input.reconciliacion?.valorAdoptado || null);
+      return reconciliar({ metodos, valorAdoptado: adopcion, umbralDivergenciaPct: input.umbralDivergenciaPct });
+    });
+  }
+
+  return { surfaceM2: finitePositive(surfaceM2) ? surfaceM2 : null, comparison, income, agrarianIncome, cost, ...nuevos, computedAt: new Date().toISOString(), rulesVersion: '1.2.0' };
 }
 
 function round(value) { return Math.round((value + Number.EPSILON) * 100) / 100; }
+
+// T11–T16 (valoración defendible): librería de cálculo pura re-exportada.
+// El cálculo legacy de arriba no cambia; el valor adoptado sigue siendo manual.
+export {
+  TIPOS_DATO_TESTIGO, VERIFICACIONES_TESTIGO, AGUAS_TESTIGO,
+  normalizarTestigo, validarTestigo, completitudTestigo, mostrarDato,
+  congelarTestigo, congelarTestigos, congelarProfundo,
+} from './testigos.js';
+export {
+  FACTORES_HOMOGENEIZACION, FACTOR_VERIFICACION, FORMULA_PESO, METODO_CUARTILES,
+  factorTemporal, mesesEntre, estadisticas, calcularComparacion, tablaComparacion,
+} from './comparacion.js';
+export { normalizarTasa, calcularCapitalizacion } from './capitalizacion.js';
+export { calcularCoste } from './coste.js';
+export {
+  METODOS_RECONCILIACION, firmaEntradas, firmaMetodos,
+  adoptarValor, revisarAdopcion, reconciliar,
+} from './reconciliacion.js';

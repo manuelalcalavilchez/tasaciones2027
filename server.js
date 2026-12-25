@@ -172,7 +172,7 @@ async function attachSourceDocuments(row, userId) {
      FROM source_documents WHERE analysis_id = $1 ORDER BY created_at DESC`,
     [row.id],
   );
-  return {
+  return withSalidaPayload({
     ...row,
     data: {
       ...(row.data || {}),
@@ -180,19 +180,201 @@ async function attachSourceDocuments(row, userId) {
       sourceDocumentWarnings: warning ? [warning] : [],
       ...(warning ? { sourceDocumentWarning: warning } : {}),
     },
-  };
+  });
 }
 
 const OUT_OF_SCOPE_ANALYSIS_MESSAGE = 'Este análisis histórico está fuera del ámbito agrario y se conserva solo para consulta; no se pueden generar nuevos informes agrarios.';
 
 function requireAuth(req, res, next) {
-  if (!req.session?.user) return res.status(401).json({ detail: 'Autenticación requerida' });
+  if (!req.session?.user) return res.status(401).json({ detail: 'Sesión caducada o no iniciada. Vuelve a iniciar sesión.', code: 'SESION_CADUCADA' });
   next();
 }
 function requireAdmin(req, res, next) {
   if (req.session?.user?.role !== 'admin') return res.status(403).json({ detail: 'Permisos insuficientes' });
   next();
 }
+
+// --- T10: tipo de salida, finalidad y CEE ---------------------------------
+// Espejo servidor de frontend/assets/js/finalidad-sesion.js (la imagen de la
+// API no incluye frontend/). Se guarda en el JSON existente
+// data.initialAssumptions: sin migración y compatible con análisis previos
+// (sin tipoSalida: con finalidad = informe, sin finalidad = dossier).
+// Ningún texto promete conformidad ECO/805/2003 ni tasación homologada.
+const TIPOS_SALIDA = new Set(['dossier_sin_valor', 'informe_valoracion']);
+const FINALIDADES_T10 = new Set(['hipotecaria', 'eco805', 'otra']);
+const ESTADOS_CEE_T10 = new Set(['registrado', 'solicitud', 'no_aportado', 'no_aplica', 'no_comprobado']);
+const FINALIDAD_ETIQUETAS = {
+  hipotecaria: 'Garantía hipotecaria',
+  eco805: 'Otra finalidad ECO (distinta de garantía hipotecaria)',
+  otra: 'Otra finalidad (compraventa, fiscal, judicial, expropiación u otra)',
+};
+const TIPO_SALIDA_ETIQUETAS = {
+  dossier_sin_valor: 'Dossier territorial sin valor',
+  informe_valoracion: 'Informe de valoración por finalidad',
+};
+const ALCANCE_POR_SALIDA = {
+  dossier_sin_valor: 'Dossier territorial sin valor: no contiene valoración, no es una tasación homologada y no se le pide finalidad financiera ni CEE.',
+  hipotecaria: 'Informe de valoración con finalidad de garantía hipotecaria. Elegir esta finalidad no implica conformidad con la Orden ECO/805/2003 ni que sea una tasación homologada.',
+  eco805: 'Informe de valoración para otra finalidad ECO, separada de la garantía hipotecaria. No implica conformidad con la Orden ECO/805/2003 ni que sea una tasación homologada.',
+  otra: 'Informe de valoración para otra finalidad. No implica conformidad con la Orden ECO/805/2003 ni que sea una tasación homologada.',
+};
+const REGLA_CEE = 'Regla CEE: solo se pide cuando hay edificación (catastral, declarada u observada no catastrada) y la finalidad lo hace pertinente (garantía hipotecaria u otra finalidad ECO; en otra finalidad se registra si se aporta, sin bloquear). Sin edificación catastral no se pide. «No aportado», «no aplica» y «no comprobado» son estados distintos.';
+const CONCLUSION_SIN_EDIFICACION = 'Sin edificación catastral según Catastro; CEE no aplicable según los datos consultados';
+
+function derivarTipoSalida(assumptions = {}) {
+  if (TIPOS_SALIDA.has(assumptions.tipoSalida)) return assumptions.tipoSalida;
+  return FINALIDADES_T10.has(assumptions.finalidad) ? 'informe_valoracion' : 'dossier_sin_valor';
+}
+
+function error422(message) { const error = new Error(message); error.status = 422; return error; }
+
+// Valida/guarda tipoSalida+finalidad+CEE sobre normalizeTasacionInputs
+// (pre-tasar.js), que descarta campos nuevos y no conoce finalidad null ni
+// estadoCee «no_comprobado»: se le pasan placeholders y se restaura después.
+function normalizeAssumptionsWithSalida(body = {}) {
+  const source = body.initialAssumptions && typeof body.initialAssumptions === 'object' && !Array.isArray(body.initialAssumptions)
+    ? body.initialAssumptions : {};
+  if (source.tipoSalida != null && source.tipoSalida !== '' && !TIPOS_SALIDA.has(String(source.tipoSalida).trim().toLowerCase())) {
+    throw error422('El tipo de salida no es válido: dossier_sin_valor o informe_valoracion.');
+  }
+  const tipoSalida = derivarTipoSalida({
+    tipoSalida: String(source.tipoSalida || '').trim().toLowerCase() || undefined,
+    finalidad: String(source.finalidad || '').trim().toLowerCase() || undefined,
+  });
+  const manual = source.edificacionObservadaNoCatastrada === true;
+  const nota = String(source.notaEdificacionManual || '').trim().slice(0, 500);
+  let fecha = String(source.fechaCorreccionManual || '').trim();
+  if (fecha && (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(Date.parse(fecha + 'T00:00:00Z')))) {
+    throw error422('La fecha de la corrección manual no es válida.');
+  }
+  if (tipoSalida === 'informe_valoracion') {
+    if (!FINALIDADES_T10.has(String(source.finalidad || '').trim().toLowerCase())) {
+      throw error422('Elige la finalidad del informe de valoración (garantía hipotecaria, otra finalidad ECO u otra finalidad).');
+    }
+    if (source.estadoCee != null && source.estadoCee !== '' && !ESTADOS_CEE_T10.has(String(source.estadoCee).trim().toLowerCase())) {
+      throw error422('El estado del CEE no es válido.');
+    }
+    if (manual && !nota) throw error422('La corrección manual de edificación observada no catastrada requiere una nota.');
+    if (manual && !fecha) fecha = new Date().toISOString().slice(0, 10);
+  }
+  const estadoCee = tipoSalida === 'dossier_sin_valor'
+    ? 'no_aplica'
+    : (String(source.estadoCee || '').trim().toLowerCase() || 'no_aportado');
+  const { tipo_tasacion, initialAssumptions } = normalizeTasacionInputs({
+    ...body,
+    initialAssumptions: {
+      ...source,
+      finalidad: tipoSalida === 'dossier_sin_valor' ? 'otra' : String(source.finalidad).trim().toLowerCase(),
+      estadoCee: estadoCee === 'no_comprobado' ? 'no_aportado' : estadoCee,
+    },
+  });
+  return {
+    tipo_tasacion,
+    initialAssumptions: {
+      ...initialAssumptions,
+      tipoSalida,
+      finalidad: tipoSalida === 'dossier_sin_valor' ? null : String(source.finalidad).trim().toLowerCase(),
+      estadoCee,
+      ...(tipoSalida === 'dossier_sin_valor'
+        ? { ceeFechaRegistro: '', ceeCalificacionEnergia: '', ceeCalificacionEmisiones: '' } : {}),
+      edificacionObservadaNoCatastrada: tipoSalida === 'informe_valoracion' && manual,
+      notaEdificacionManual: tipoSalida === 'informe_valoracion' && manual ? nota : null,
+      fechaCorreccionManual: tipoSalida === 'informe_valoracion' && manual ? fecha : null,
+    },
+  };
+}
+
+// Payload exacto que viaja al generador PDF (render en report.js /
+// valuation-engine/report.js, otro agente): salida { tipoSalida, finalidad,
+// finalidadEtiqueta, tipoSalidaEtiqueta, alcance, regla, cee { estado,
+// estadoDeclarado, aplicable, pedirCee, pendiente, bloquea, conclusion,
+// edificacion { unidadesConstructivas, superficieConstruidaM2,
+// estadoConstruccion, observadaNoCatastrada, notaEdificacionManual,
+// fechaCorreccionManual } } }, además de tipoSalida/finalidad en la raíz.
+function buildSalidaPayload(data = {}) {
+  const a = data?.initialAssumptions && typeof data.initialAssumptions === 'object' ? data.initialAssumptions : {};
+  const tipoSalida = derivarTipoSalida(a);
+  const finalidad = tipoSalida === 'dossier_sin_valor' ? null : (FINALIDADES_T10.has(a.finalidad) ? a.finalidad : null);
+  const estadoConstruccion = String(a.estadoConstruccion || 'desconocido').toLowerCase();
+  const estadoDeclarado = ESTADOS_CEE_T10.has(a.estadoCee) ? a.estadoCee : 'no_aportado';
+  const constructions = Array.isArray(data?.constructions) ? data.constructions : null;
+  const unidades = constructions ? constructions.length : null;
+  const superficies = constructions
+    ? constructions.map(item => Number(item?.surfaceM2)).filter(value => Number.isFinite(value)) : [];
+  const construida = constructions == null ? null
+    : (constructions.length === 0 ? 0 : (superficies.length ? superficies.reduce((sum, v) => sum + v, 0) : null));
+  const manual = a.edificacionObservadaNoCatastrada === true;
+  const nota = manual ? (String(a.notaEdificacionManual || '').trim() || null) : null;
+  const fecha = manual ? (String(a.fechaCorreccionManual || '').trim() || null) : null;
+  const edificacion = {
+    unidadesConstructivas: unidades, superficieConstruidaM2: construida,
+    estadoConstruccion, observadaNoCatastrada: manual,
+    notaEdificacionManual: nota, fechaCorreccionManual: fecha,
+  };
+  const base = {
+    tipoSalida, finalidad,
+    finalidadEtiqueta: finalidad ? FINALIDAD_ETIQUETAS[finalidad] : null,
+    tipoSalidaEtiqueta: TIPO_SALIDA_ETIQUETAS[tipoSalida],
+    alcance: tipoSalida === 'dossier_sin_valor' ? ALCANCE_POR_SALIDA.dossier_sin_valor : (ALCANCE_POR_SALIDA[finalidad] || ALCANCE_POR_SALIDA.otra),
+    regla: REGLA_CEE,
+  };
+  const cee = (estado, pedirCee, pendiente, bloquea, conclusion) => ({
+    estado, estadoDeclarado, aplicable: estado !== 'no_aplica',
+    pedirCee, pendiente, bloquea, conclusion, edificacion,
+  });
+  if (tipoSalida === 'dossier_sin_valor') {
+    return { ...base, cee: cee('no_aplica', false, false, false,
+      'CEE no aplicable a un dossier territorial sin valor; no se pide finalidad financiera ni CEE en esta salida.') };
+  }
+  const hayCatastral = (unidades != null && unidades > 0) || (construida != null && construida > 0);
+  const sinCatastral = unidades === 0 && !(construida != null && construida > 0);
+  const declarada = estadoConstruccion === 'terminado' || estadoConstruccion === 'en_construccion';
+  const hayEdificacion = hayCatastral || manual || declarada;
+  const pertinente = finalidad === 'hipotecaria' || finalidad === 'eco805';
+  if (!hayEdificacion) {
+    if (sinCatastral || estadoConstruccion === 'sin_edificacion') {
+      const pendienteConfirmar = sinCatastral && estadoConstruccion === 'desconocido';
+      return { ...base, cee: cee('no_aplica', false, pendienteConfirmar, false,
+        CONCLUSION_SIN_EDIFICACION + (pendienteConfirmar
+          ? '. Pendiente visible: el estado de edificación está «no determinado»; confirma si existe edificación observada no catastrada.'
+          : '.')) };
+    }
+    return { ...base, cee: cee('no_comprobado', false, true, false,
+      'Edificación no determinada: no puede concluirse «sin edificación». CEE no comprobado; pendiente de comprobación antes de concluir sobre el CEE.') };
+  }
+  const origen = manual && !hayCatastral
+    ? `Edificación observada no catastrada (corrección manual${fecha ? ' de ' + fecha : ''}${nota ? ': ' + nota : ''}). ` : '';
+  if (estadoDeclarado === 'registrado' || estadoDeclarado === 'solicitud') {
+    return { ...base, cee: cee(estadoDeclarado, true, false, false,
+      origen + `CEE declarado como ${estadoDeclarado === 'registrado' ? 'registrado' : 'registrado con solicitud de inscripción'}; declaración pendiente de revisión documental, no verificada por la plataforma.`) };
+  }
+  if (estadoDeclarado === 'no_aplica') {
+    return { ...base, cee: cee('no_comprobado', true, true, pertinente,
+      origen + 'Se declaró «CEE no aplicable» pero consta edificación: estado no comprobado, pendiente de comprobación; «no aplica» no se da por válido con edificación presente.') };
+  }
+  const estado = estadoDeclarado === 'no_comprobado' ? 'no_comprobado' : 'no_aportado';
+  return { ...base, cee: cee(estado, true, true, pertinente,
+    origen + (estado === 'no_comprobado'
+      ? 'Hay edificación y el CEE está no comprobado: pendiente de comprobación.'
+      : 'Hay edificación y el CEE está no aportado: pendiente de aportación.')
+    + (pertinente ? ' La finalidad elegida lo hace pertinente para continuar la valoración.' : ' En esta finalidad se registra si se aporta, sin bloquear.')) };
+}
+
+function withSalidaPayload(analysisRow) {
+  const salida = buildSalidaPayload(analysisRow?.data || {});
+  return {
+    ...analysisRow, tipoSalida: salida.tipoSalida, finalidad: salida.finalidad, salida,
+    data: { ...(analysisRow?.data || {}), salida },
+  };
+}
+function withSalidaValuation(row) {
+  const salida = buildSalidaPayload(row?.analysis_data || {});
+  return {
+    ...row, tipoSalida: salida.tipoSalida, finalidad: salida.finalidad, salida,
+    analysis_data: { ...(row?.analysis_data || {}), salida },
+  };
+}
+
 
 function normalizedUsername(body) {
   const identity = String(body?.email || body?.username || '').trim().toLowerCase();
@@ -239,6 +421,14 @@ app.post('/api/auth/login', async (req, res) => {
   await new Promise((resolve, reject) => req.session.save(err => err ? reject(err) : resolve()));
   await audit(req, 'login', 'session', String(user.id));
   res.json({ ok: true, email: user.username.includes('@') ? user.username : user.username + '@tecnologiaalcala.com' });
+});
+
+app.use('/api', (req, res, next) => {
+  if (req.path === '/auth/logout') return next();
+  if (!req.session?.user) {
+    return res.status(401).json({ detail: 'Sesión caducada o no iniciada. Vuelve a iniciar sesión.', code: 'SESION_CADUCADA' });
+  }
+  next();
 });
 
 app.get('/api/auth/verify', requireAuth, (_req, res) => res.status(204).end());
@@ -415,9 +605,12 @@ app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
             ...cadastralData,
             tipo_tasacion,
             initialAssumptions: {
-              finalidad: 'hipotecaria',
+              tipoSalida: 'dossier_sin_valor',
+              finalidad: null,
               estadoConstruccion: hasBuildings ? 'desconocido' : 'sin_edificacion',
-              estadoCee: 'no_aportado',
+              estadoCee: 'no_aplica',
+              ceeFechaRegistro: '', ceeCalificacionEnergia: '', ceeCalificacionEmisiones: '',
+              edificacionObservadaNoCatastrada: false, notaEdificacionManual: null, fechaCorreccionManual: null,
             },
           };
           const id = randomUUID();
@@ -624,7 +817,7 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
       if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
       if (!isAgrarianAnalysisData(analysis.rows[0].data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
       const documentedAnalysis = await attachSourceDocuments(analysis.rows[0], req.session.user.id);
-      const pdf = await buildCadastralPdf(documentedAnalysis);
+      const pdf = await buildCadastralPdf(documentedAnalysis, { informeId: legacy.rows[0].id });
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(legacy.rows[0].file_name)}"`);
       res.setHeader('Content-Length', String(pdf.length));
@@ -641,7 +834,7 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
       const members = await getLotRows(req, lot.member_analysis_ids);
       if (members.some(member => !isAgrarianAnalysisData(member.data))) return res.status(409).json({ detail: 'Este lote contiene análisis históricos fuera del ámbito agrario; se conserva solo para consulta.' });
       const documentedMembers = await Promise.all(members.map(member => attachSourceDocuments(member, req.session.user.id)));
-      const pdf = await buildLotPdf(lot, documentedMembers);
+      const pdf = await buildLotPdf(lot, documentedMembers, { informeId: report.id });
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
       res.setHeader('Content-Length', String(pdf.length));
@@ -655,7 +848,7 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
       if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
       if (!isAgrarianAnalysisData(analysis.rows[0].data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
       const documentedAnalysis = await attachSourceDocuments(analysis.rows[0], req.session.user.id);
-      const pdf = await buildCadastralPdf(documentedAnalysis);
+      const pdf = await buildCadastralPdf(documentedAnalysis, { informeId: report.id });
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
       res.setHeader('Content-Length', String(pdf.length));
@@ -665,9 +858,9 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
     if (!valuation) return res.status(404).json({ detail: 'La hoja de valoración asociada ya no está disponible.' });
     if (!isAgrarianAnalysisData(valuation.analysis_data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
     const documentedAnalysis = await attachSourceDocuments({ id: valuation.analysis_id, created_by: valuation.analysis_created_by, reference_catastral: valuation.reference_catastral, parcel_reference: valuation.parcel_reference, data: valuation.analysis_data }, req.session.user.id);
-    const documentedValuation = { ...valuation, analysis_data: documentedAnalysis.data };
+    const documentedValuation = withSalidaValuation({ ...valuation, analysis_data: documentedAnalysis.data });
     const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [valuation.id]);
-    const pdf = await buildValuationPdf(documentedValuation, comps.rows);
+    const pdf = await buildValuationPdf(documentedValuation, comps.rows, { informeId: report.id });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
     res.setHeader('Content-Length', String(pdf.length));
@@ -678,7 +871,7 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
 app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
   try {
     const reference = normaliseReference(req.body?.referenceCatastral);
-    const { tipo_tasacion, initialAssumptions } = normalizeTasacionInputs(req.body || {});
+    const { tipo_tasacion, initialAssumptions } = normalizeAssumptionsWithSalida(req.body || {});
     const cadastralData = await fetchCadastralData(reference);
     const data = { ...cadastralData, tipo_tasacion, initialAssumptions };
     const id = randomUUID();
@@ -687,8 +880,8 @@ app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
       'INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7)',
       [id, reference, data.parcelReference, JSON.stringify(data), JSON.stringify(geometry), JSON.stringify(data.sources), req.session.user.id],
     );
-    await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: reference, tipo_tasacion, finalidad: initialAssumptions.finalidad });
-    res.status(201).json({ id, referenceCatastral: reference, parcelReference: data.parcelReference, createdAt: new Date().toISOString(), data: publicAnalysisData(data) });
+    await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: reference, tipo_tasacion, tipoSalida: initialAssumptions.tipoSalida, finalidad: initialAssumptions.finalidad });
+    res.status(201).json({ id, referenceCatastral: reference, parcelReference: data.parcelReference, createdAt: new Date().toISOString(), data: { ...publicAnalysisData(data), salida: buildSalidaPayload(data) } });
   } catch (error) {
     res.status(error.status || 502).json({ detail: error.message || 'No se pudo crear el análisis catastral.' });
   }
@@ -703,7 +896,7 @@ app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
     const row = result.rows[0];
-    res.json({ id: row.id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, createdAt: row.created_at, data: publicAnalysisData(row.data), geometry: row.geometry_geojson, sources: row.source_metadata });
+    res.json({ id: row.id, referenceCatastral: row.reference_catastral, parcelReference: row.parcel_reference, createdAt: row.created_at, data: { ...publicAnalysisData(row.data), salida: buildSalidaPayload(row.data || {}) }, geometry: row.geometry_geojson, sources: row.source_metadata });
   } catch (error) { next(error); }
 });
 
@@ -718,9 +911,9 @@ app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, n
     const row = result.rows[0];
     if (!isAgrarianAnalysisData(row.data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
     const documentedAnalysis = await attachSourceDocuments(row, req.session.user.id);
-    const pdf = await buildCadastralPdf(documentedAnalysis);
-    const fileName = `dossier-catastral-${row.parcel_reference}.pdf`;
     const reportId = randomUUID();
+    const pdf = await buildCadastralPdf(documentedAnalysis, { informeId: reportId });
+    const fileName = `dossier-catastral-${row.parcel_reference}.pdf`;
     await pool.query(
       'INSERT INTO cadastral_reports (id, analysis_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5)',
       [reportId, row.id, req.session.user.id, fileName, pdf.length],
@@ -920,7 +1113,7 @@ app.put('/api/cadastre/analyses/:id/assumptions', requireAuth, async (req, res, 
     if (existing.data?.tipo_tasacion && String(existing.data.tipo_tasacion).toLowerCase() !== 'rural') {
       return res.status(409).json({ detail: 'Este análisis histórico está fuera del ámbito agrario y se conserva solo para consulta.' });
     }
-    const { tipo_tasacion, initialAssumptions } = normalizeTasacionInputs(req.body || {});
+    const { tipo_tasacion, initialAssumptions } = normalizeAssumptionsWithSalida(req.body || {});
     const isAdmin = req.session.user.role === 'admin';
     const query = isAdmin
       ? "UPDATE cadastral_analyses SET data=jsonb_set(jsonb_set(COALESCE(data,'{}'::jsonb),'{tipo_tasacion}',to_jsonb($2::text),TRUE),'{initialAssumptions}',$3::jsonb,TRUE) WHERE id=$1 RETURNING data"
@@ -931,8 +1124,9 @@ app.put('/api/cadastre/analyses/:id/assumptions', requireAuth, async (req, res, 
     const result = await pool.query(query, values);
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
     const data = result.rows[0].data;
-    await audit(req, 'update_valuation_assumptions', 'cadastral_analysis', req.params.id, { tipo_tasacion, finalidad: initialAssumptions.finalidad });
-    res.json({ id: req.params.id, data: publicAnalysisData(data), validation: validatePreTasacion(data) });
+    await audit(req, 'update_valuation_assumptions', 'cadastral_analysis', req.params.id, { tipo_tasacion, tipoSalida: initialAssumptions.tipoSalida, finalidad: initialAssumptions.finalidad });
+    const salida = buildSalidaPayload(data);
+    res.json({ id: req.params.id, data: { ...publicAnalysisData(data), salida }, validation: { ...validatePreTasacion(data), salida } });
   } catch (error) {
     res.status(error.status || 500).json({ detail: error.message || 'No se pudieron guardar las hipótesis de tasación.' });
   }
@@ -944,7 +1138,7 @@ app.get('/api/validations/pre-tasar', requireAuth, async (req, res, next) => {
     if (!analysisId) return res.status(422).json({ detail: 'Indica el identificador del análisis.' });
     const analysis = await getOwnedAnalysis(req, analysisId);
     if (!analysis) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
-    res.json(validatePreTasacion(analysis.data || {}));
+    res.json({ ...validatePreTasacion(analysis.data || {}), salida: buildSalidaPayload(analysis.data || {}) });
   } catch (error) { next(error); }
 });
 
@@ -970,8 +1164,15 @@ app.post('/api/valuations', requireAuth, async (req, res, next) => {
     const analysisId = String(req.body?.analysisId || '');
     const analysis = await getOwnedAnalysis(req, analysisId);
     if (!analysis) return res.status(404).json({ detail: 'Análisis catastral no encontrado o sin permisos.' });
+    const salida = buildSalidaPayload(analysis.data || {});
+    if (salida.tipoSalida === 'dossier_sin_valor') {
+      return res.status(422).json({ detail: 'Este análisis es un dossier territorial sin valor. Para valorar, cambia el tipo de salida a informe de valoración y elige la finalidad en el análisis.', salida });
+    }
     const validation = validatePreTasacion(analysis.data || {});
-    if (!validation.ok) return res.status(422).json({ detail: validation.message, validation });
+    if (!validation.ok) return res.status(422).json({ detail: validation.message, validation: { ...validation, salida } });
+    if (salida.cee.bloquea) {
+      return res.status(422).json({ detail: salida.cee.conclusion, validation: { ...validation, salida } });
+    }
     const existing = await pool.query('SELECT id FROM valuation_cases WHERE analysis_id=$1', [analysisId]);
     if (existing.rowCount) return res.status(409).json({ detail: 'Este análisis ya tiene una hoja de valoración.', id: existing.rows[0].id });
     const id = randomUUID();
@@ -1051,11 +1252,11 @@ app.get('/api/valuations/:id/report.pdf', requireAuth, async (req, res, next) =>
     if (!row) return res.status(404).json({ detail: 'Hoja de valoración no encontrada.' });
     if (!isAgrarianAnalysisData(row.analysis_data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
     const documentedAnalysis = await attachSourceDocuments({ id: row.analysis_id, created_by: row.analysis_created_by, reference_catastral: row.reference_catastral, parcel_reference: row.parcel_reference, data: row.analysis_data }, req.session.user.id);
-    const documentedValuation = { ...row, analysis_data: documentedAnalysis.data };
+    const documentedValuation = withSalidaValuation({ ...row, analysis_data: documentedAnalysis.data });
     const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [row.id]);
-    const pdf = await buildValuationPdf(documentedValuation, comps.rows);
-    const fileName = `valoracion-${row.parcel_reference}.pdf`;
     const reportId = randomUUID();
+    const pdf = await buildValuationPdf(documentedValuation, comps.rows, { informeId: reportId });
+    const fileName = `valoracion-${row.parcel_reference}.pdf`;
     await pool.query(
       'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
       [reportId, 'valuation', row.id, req.session.user.id, fileName, pdf.length],
@@ -1124,6 +1325,12 @@ app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next
 
 app.use('/api', (_req, res) => res.status(404).json({ detail: 'Endpoint no encontrado' }));
 app.use((error, _req, res, _next) => {
+  if (error?.type === 'entity.parse.failed' || error instanceof SyntaxError) {
+    return res.status(400).json({ detail: 'El cuerpo de la petición no es JSON válido.' });
+  }
+  if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) {
+    return res.status(error.status).json({ detail: error.message || 'Petición no válida.' });
+  }
   console.error('API error:', error);
   res.status(500).json({ detail: 'Error interno del servidor' });
 });

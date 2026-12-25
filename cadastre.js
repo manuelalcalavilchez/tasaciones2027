@@ -1,5 +1,8 @@
 import { XMLParser } from 'fast-xml-parser';
 import proj4 from 'proj4';
+import turfArea from '@turf/area';
+import { obtenerMapaParcela } from './mapa-parcela.js';
+import { contrasteSuperficies } from './territorial.js';
 
 const CATASTRO_JSON = 'https://ovc.catastro.meh.es/OVCServWeb/OVCWcfCallejero/COVCCallejero.svc/json/Consulta_DNPRC';
 const CATASTRO_WFS = 'https://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx';
@@ -178,6 +181,35 @@ async function getText(url, timeoutMs = 22000) {
   return response.text();
 }
 
+// T09: superficie geométrica INSPIRE calculada, etiquetada con método.
+export function superficieGeometricaInspire(geometry) {
+  if (!['Polygon', 'MultiPolygon'].includes(geometry?.type)) {
+    return { superficie_m2: null, estado: 'no_disponible', fuente: 'Geometría INSPIRE de parcela (Catastro WFS GetParcel)', metodo: 'Sin geometría poligonal INSPIRE no se calcula superficie geométrica.' };
+  }
+  try {
+    const superficie = Number(turfArea({ type: 'Feature', properties: {}, geometry }).toFixed(1));
+    return { superficie_m2: superficie, estado: 'correcto', fuente: 'Geometría INSPIRE de parcela (Catastro WFS GetParcel)', metodo: 'Área geodésica calculada (@turf/area, WGS84) sobre el contorno INSPIRE; no es la superficie catastral oficial.' };
+  } catch {
+    return { superficie_m2: null, estado: 'no_disponible', fuente: 'Geometría INSPIRE de parcela (Catastro WFS GetParcel)', metodo: 'La geometría INSPIRE no permitió calcular el área.' };
+  }
+}
+
+// T09: contraste catastral / geométrica INSPIRE / SIGPAC principal / solape.
+export function contrasteSuperficiesParcela({ superficieCatastralM2 = null, geometry = null, sigpac = null, fechaConsulta = null } = {}) {
+  const geometrica = superficieGeometricaInspire(geometry);
+  const principal = sigpac?.recinto_principal || null;
+  return {
+    ...contrasteSuperficies({
+      catastralM2: superficieCatastralM2,
+      geometricaInspireM2: geometrica.superficie_m2,
+      sigpacPrincipalM2: principal?.superficie_recinto_m2 ?? null,
+      sigpacSolapeM2: principal?.solape_m2 ?? null,
+      fechaConsulta: fechaConsulta || sigpac?.fecha_consulta || sigpac?.queriedAt || null,
+    }),
+    superficie_geometrica: geometrica,
+  };
+}
+
 export function normaliseReference(input) {
   const reference = String(input || '').toUpperCase().replace(/[\s-]/g, '');
   if (![14, 18, 20].includes(reference.length) || !/^[A-Z0-9]+$/.test(reference) || !/\d/.test(reference)) {
@@ -235,6 +267,7 @@ export async function fetchCadastralData(input) {
   }
 
   const now = new Date().toISOString();
+  const superficieGeometrica = superficieGeometricaInspire(geometry.geometry);
   return {
     referenceInput: reference,
     parcelReference,
@@ -249,6 +282,10 @@ export async function fetchCadastralData(input) {
       areaSource: geometry.areaM2 != null ? 'Catastro INSPIRE WFS GetParcel' : property.landSurfaceM2 != null ? 'Catastro Consulta_DNPRC' : null,
       geometryBeginDate: geometry.beginDate,
       bbox: geometry.bbox || null,
+      superficieGeometricaM2: superficieGeometrica.superficie_m2,
+      superficieGeometricaFuente: superficieGeometrica.superficie_m2 != null ? superficieGeometrica.fuente : null,
+      superficieGeometricaMetodo: superficieGeometrica.superficie_m2 != null ? superficieGeometrica.metodo : null,
+      superficieCatastralM2: property.landSurfaceM2 ?? geometry.areaM2 ?? null,
     }),
     geometry: geometry.geometry,
     warnings: [geometry.warning].filter(Boolean),
@@ -330,7 +367,15 @@ async function fetchWmsMap({ url, layers, version = '1.3.0', geometry, width = 1
 }
 
 export async function fetchPnoaMap(geometry, width = 1100, height = 760) {
-  return fetchWmsMap({ url: PNOA_WMS, layers: 'OI.OrthoimageCoverage', version: '1.3.0', geometry, width, height, transparent: false });
+  const mapa = await obtenerMapaParcela(geometry, { ancho: width, alto: height });
+  if (mapa.estado !== 'correcto') throw new Error(`Ortofoto PNOA no disponible: ${mapa.motivo}`);
+  return { buffer: mapa.buffer, bbox: mapa.bbox, width, height, sourceUrl: PNOA_WMS, layers: mapa.estilo, version: '1.3.0', mapa };
+}
+
+function getPlanningSourceForProvince() {
+  // No hay fuente oficial de planeamiento integrada por provincia: se declara
+  // no disponible en vez de servir otra cartografía como si fuera planeamiento.
+  throw new Error('Planeamiento no comprobado: no hay fuente oficial de planeamiento integrada para esta provincia.');
 }
 
 export async function fetchPlanningMap(geometry, parcelReference, width = 1100, height = 760) {

@@ -1,8 +1,50 @@
+// Sesión caducada (T10/sesión): wrapper global de fetch. Ante un 401 de la
+// API en una página privada limpia el estado local y redirige a login con
+// aviso; nunca en la propia página de login (sin bucle) ni ante el 401 de
+// credenciales de /api/auth/login. Se instala al cargar app.js, antes de
+// los scripts de página (cadastre.js, informes.js, valuaciones.js).
+(function instalarWrapperSesionCaducada() {
+  if (window.__tasacionesFetchWrapper) return;
+  window.__tasacionesFetchWrapper = true;
+  const originalFetch = window.fetch.bind(window);
+  let redirigiendo = false;
+  function limpiarEstadoLocal() {
+    try { sessionStorage.clear(); } catch {}
+    try {
+      Object.keys(localStorage)
+        .filter((key) => /tasaciones|sesion|session|auth|user/i.test(key))
+        .forEach((key) => localStorage.removeItem(key));
+    } catch {}
+    document.querySelectorAll('[data-user-email]').forEach((node) => { node.textContent = ''; });
+  }
+  window.fetch = async (...args) => {
+    const response = await originalFetch(...args);
+    const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
+    const t10 = window.TasacionesT10;
+    const debeRedirigir = t10
+      ? t10.debeRedirigirPor401({ status: response.status, url, pathname: window.location.pathname })
+      : (response.status === 401
+        && window.location.pathname.startsWith('/app/')
+        && !window.location.pathname.endsWith('/app/login.html')
+        && String(url).includes('/api/')
+        && !String(url).includes('/api/auth/login'));
+    if (debeRedirigir && !redirigiendo) {
+      redirigiendo = true;
+      limpiarEstadoLocal();
+      window.location.replace(t10 ? t10.urlLoginCaducada() : '/app/login.html?motivo=sesion-caducada');
+    }
+    return response;
+  };
+})();
+
 document.addEventListener('DOMContentLoaded', () => {
   const loginForm = document.querySelector('[data-login-form]');
   const message = document.querySelector('[data-login-message]');
 
   if (loginForm) {
+    if (message && new URLSearchParams(window.location.search).get('motivo') === 'sesion-caducada') {
+      message.textContent = window.TasacionesT10?.MENSAJE_SESION_CADUCADA || 'Sesión caducada, vuelve a iniciar sesión';
+    }
     fetch('/api/auth/me', { credentials: 'same-origin' }).then((r) => {
       if (r.ok) window.location.replace('/app/dashboard.html');
     }).catch(() => {});
@@ -32,16 +74,24 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   const logoutButton = document.querySelector('[data-logout-button]');
-  if (logoutButton) {
+  const esPaginaPrivada = window.TasacionesT10
+    ? window.TasacionesT10.esPaginaPrivada(window.location.pathname)
+    : (window.location.pathname.startsWith('/app/') && !window.location.pathname.endsWith('/app/login.html'));
+  if (esPaginaPrivada) {
+    // Comprobación de sesión al cargar toda página privada: si caducó, el
+    // wrapper 401 limpia el estado local y redirige a login con aviso, en
+    // vez de pintar la página como conectada con los análisis fallando.
     fetch('/api/auth/me', { credentials: 'same-origin' }).then(async (r) => {
-      if (!r.ok) { window.location.replace('/app/login.html'); return; }
-      const user = await r.json();
+      if (!r.ok) return;
+      const user = await r.json().catch(() => ({}));
       const target = document.querySelector('[data-user-email]');
-      if (target) target.textContent = user.email;
-    }).catch(() => window.location.replace('/app/login.html'));
+      if (target && user.email) target.textContent = user.email;
+    }).catch(() => {});
+  }
+  if (logoutButton) {
     logoutButton.addEventListener('click', async () => {
       logoutButton.disabled = true;
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); } catch {}
       window.location.replace('/app/login.html');
     });
   }
@@ -225,10 +275,7 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const response = await fetch('/api/appraisals', { credentials: 'same-origin' });
         const data = await response.json().catch(() => ({}));
-        if (response.status === 401) {
-          window.location.replace('/app/login.html');
-          return;
-        }
+        if (response.status === 401) return; // sesión caducada: redirige el wrapper global con aviso
         if (!response.ok) throw new Error(data.detail || 'No se pudieron cargar los expedientes');
         const records = Array.isArray(data) ? data : [];
         renderRows(records);

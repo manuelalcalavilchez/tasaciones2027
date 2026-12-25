@@ -1,4 +1,4 @@
-import { geometryBbox, geometriesIntersect } from './territorial.js';
+import { geometryBbox, geometriesIntersect, relacionGeometrica, geometryAreaM2 } from './territorial.js';
 
 const API_BASE = 'https://sigpac-hubcloud.es/ogcapi';
 const USER_AGENT = 'TerritorialAnalysisPlatform/1.0 (+https://tecnologiaalcala.com)';
@@ -6,13 +6,13 @@ const MAX_PAGES = 3;
 const PAGE_SIZE = 1000;
 const MAX_FEATURES = 3000;
 const MAX_BYTES = 8 * 1024 * 1024;
+export const TOLERANCIA_SOLAPE_M2 = 1;
 
 function numberOrNull(value) {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
-
 function firstValue(properties, names) {
   for (const name of names) {
     const value = properties?.[name];
@@ -20,7 +20,6 @@ function firstValue(properties, names) {
   }
   return null;
 }
-
 function sigpacKey(properties = {}) {
   const fields = ['provincia', 'municipio', 'agregado', 'zona', 'poligono', 'parcela', 'recinto'];
   if (fields.some(field => properties[field] === undefined || properties[field] === null)) return null;
@@ -29,7 +28,13 @@ function sigpacKey(properties = {}) {
 
 function normalizeRecinto(feature) {
   const p = feature.properties || {};
-  const area = numberOrNull(firstValue(p, ['superficie', 'area', 'sup_recinto']));
+  const areaOficial = numberOrNull(firstValue(p, ['superficie', 'area', 'sup_recinto']));
+  const areaCalculada = areaOficial == null ? geometryAreaM2(feature.geometry) : null;
+  const pendienteValor = numberOrNull(firstValue(p, ['pendiente_media', 'pendiente']));
+  const pendienteUnidad = firstValue(p, ['pendiente_unidad', 'unidad_pendiente']);
+  const altitudValor = numberOrNull(firstValue(p, ['altitud']));
+  const altitudUnidad = firstValue(p, ['altitud_unidad', 'unidad_altitud']);
+  const campanaRecinto = firstValue(p, ['campana', 'ano_campana', 'exp_ano']);
   return {
     id: feature.id ?? p.dn_pk ?? null,
     sigpacReference: sigpacKey(p),
@@ -40,10 +45,32 @@ function normalizeRecinto(feature) {
     polygonCode: firstValue(p, ['poligono']),
     parcelCode: firstValue(p, ['parcela']),
     recintoCode: firstValue(p, ['recinto']),
-    areaM2: area,
+    // Compatibilidad: areaM2 es la superficie del recinto (oficial si existe;
+    // si no, calculada y etiquetada en superficie_recinto_fuente).
+    areaM2: areaOficial ?? areaCalculada,
+    superficie_recinto_m2: areaOficial ?? areaCalculada,
+    superficie_recinto_oficial_m2: areaOficial,
+    superficie_recinto_fuente: areaOficial != null ? 'atributo oficial SIGPAC' : areaCalculada != null ? 'calculada desde geometría SIGPAC' : null,
+    superficie_recinto_metodo: areaOficial != null ? 'Atributo de superficie devuelto por el servicio SIGPAC.' : areaCalculada != null ? 'Área geodésica calculada (@turf/area, WGS84) desde la geometría del recinto SIGPAC; no es el atributo oficial.' : null,
+    // Uso SIGPAC y cultivo declarado son conceptos distintos: nunca se
+    // rellena uno con el otro. El cultivo se añade al unir declaraciones.
     useCode: firstValue(p, ['uso_sigpac', 'uso']),
-    slopePermille: numberOrNull(firstValue(p, ['pendiente_media'])),
-    altitudeM: numberOrNull(firstValue(p, ['altitud'])),
+    uso_sigpac: firstValue(p, ['uso_sigpac', 'uso']),
+    cultivo_declarado: null,
+    // Campos heredados (compatibilidad): la unidad NO está confirmada por el
+    // servicio; los campos pendiente_*/altitud_* son los autoritativos.
+    slopePermille: pendienteValor,
+    altitudeM: altitudValor,
+    pendiente_valor: pendienteValor,
+    pendiente_unidad: pendienteUnidad ? String(pendienteUnidad) : null,
+    pendiente_estado: pendienteValor == null ? 'no_disponible' : pendienteUnidad ? 'correcto' : 'parcial',
+    pendiente_detalle_tecnico: pendienteValor == null ? 'El servicio no devuelve pendiente para este recinto.' : pendienteUnidad ? `Pendiente ${pendienteValor} ${pendienteUnidad} según el servicio.` : `Pendiente devuelta por el servicio: ${pendienteValor} (unidad no confirmada; no se afirma en el resumen).`,
+    altitud_valor: altitudValor,
+    altitud_unidad: altitudUnidad ? String(altitudUnidad) : null,
+    altitud_m: altitudValor != null && String(altitudUnidad).toLowerCase() === 'm' ? altitudValor : null,
+    altitud_estado: altitudValor == null ? 'no_disponible' : altitudUnidad ? 'correcto' : 'parcial',
+    altitud_detalle_tecnico: altitudValor == null ? 'El servicio no devuelve altitud para este recinto.' : altitudUnidad ? `Altitud ${altitudValor} ${altitudUnidad} según el servicio.` : `Altitud devuelta por el servicio: ${altitudValor} (unidad no confirmada; no se afirma en el resumen).`,
+    campana_recinto: campanaRecinto == null ? null : String(campanaRecinto),
     irrigationCoefficient: numberOrNull(firstValue(p, ['coef_regadio'])),
     pastureEligibilityPct: numberOrNull(firstValue(p, ['subvencionabilidad'])),
     incidents: firstValue(p, ['incidencias']),
@@ -62,12 +89,14 @@ function normalizeCrop(feature) {
     declaredAreaM2: declaredArea === null ? null : Number((declaredArea * 100).toFixed(2)),
     exploitationSystem: firstValue(p, ['parc_sistexp']),
     productCode: firstValue(p, ['parc_producto']),
+    cultivo_declarado: firstValue(p, ['parc_producto']),
     secondaryProductCode: firstValue(p, ['cultsecun_producto']),
     cropOrUseIndicator: firstValue(p, ['parc_indcultapro']),
     exploitationType: firstValue(p, ['tipo_aprovecha']),
     requestedAidCodes: firstValue(p, ['parc_ayudasol']),
     pdrAidCodes: firstValue(p, ['pdr_rec']),
     campaignYear: firstValue(p, ['exp_ano']),
+    campana: firstValue(p, ['exp_ano']) == null ? null : String(firstValue(p, ['exp_ano'])),
     campaignProvinceCode: firstValue(p, ['exp_provincia']),
   };
 }
@@ -121,36 +150,178 @@ function sourceRecord(collection, status, accessedAt, warning = null) {
     licenseUrl: 'https://datos.gob.es/es/catalogo/e0dat0002-recintos-del-sistema-de-informacion-geografica-de-parcelas-agricolas-sigpac-espana',
     attribution: 'Datos SIGPAC publicados por FEGA; endpoint técnico consultado: sigpac-hubcloud.es. Verificar atribución y licencia en la distribución oficial.',
     coverage: 'Cobertura nacional; escala de referencia 1:5.000.',
-    datasetDate: 'La colección OGC API declara extensión temporal desde 2011-11-11 sin fecha final y no publica un campo updated; campaña vigente según el servicio.',
+    datasetDate: 'La colección OGC API no identifica la campaña exacta en sus metadatos; la campaña se toma por elemento (exp_ano) cuando el servicio la devuelve y, si no, consta como «campaña no identificada por el servicio».',
     accessedAt,
     status,
     warning,
   };
 }
 
-export function normalizeSigpacFeatures(recintoFeatures, cropFeatures, parcelGeometry) {
-  const recintos = recintoFeatures
-    .filter(feature => feature.geometry && geometriesIntersect(parcelGeometry, feature.geometry))
-    .map(normalizeRecinto);
-  const keys = new Set(recintos.map(item => item.sigpacReference).filter(Boolean));
-  const cropDeclarations = cropFeatures
-    .filter(feature => {
-      const key = sigpacKey(feature.properties || {});
-      const spatialMatch = feature.geometry && geometriesIntersect(parcelGeometry, feature.geometry);
-      return (key && keys.has(key)) || spatialMatch;
-    })
-    .map(normalizeCrop);
+function resumenCandidato(recinto) {
+  // Sin uso/cultivo/geometría: un vecino descartado no se presenta como de la parcela.
+  return {
+    sigpacReference: recinto.sigpacReference,
+    clasificacion: recinto.clasificacion,
+    solape_m2: recinto.solape_m2,
+    solape_pct: recinto.solape_pct,
+    distancia_min_m: recinto.distancia_min_m,
+    detalle_tecnico: recinto.detalle_tecnico,
+  };
+}
+
+function enriquecerAtributos(recinto, cropDeclarations, fechaConsulta) {
+  const cultivos = [...new Set(cropDeclarations.map(c => c.cultivo_declarado).filter(Boolean).map(String))];
+  const campanas = [...new Set([
+    ...cropDeclarations.map(c => c.campana).filter(Boolean),
+    ...(recinto.campana_recinto ? [recinto.campana_recinto] : []),
+  ])];
+  const campana = campanas.length === 1 ? campanas[0] : null;
+  const atributos_estado = {
+    uso_sigpac: recinto.uso_sigpac ? 'correcto' : 'no_disponible',
+    cultivo_declarado: cultivos.length ? 'correcto' : 'no_disponible',
+    superficie_recinto: recinto.superficie_recinto_m2 != null ? 'correcto' : 'no_disponible',
+    campana: campana ? 'correcto' : 'no_disponible',
+    pendiente: recinto.pendiente_estado,
+    altitud: recinto.altitud_estado,
+  };
+  const esencialesOk = atributos_estado.uso_sigpac === 'correcto'
+    && atributos_estado.superficie_recinto === 'correcto'
+    && atributos_estado.campana === 'correcto';
+  return {
+    ...recinto,
+    cropDeclarations,
+    cultivo_declarado: cultivos.length ? cultivos.join(', ') : null,
+    cultivos_declarados: cultivos,
+    campana,
+    campanas,
+    campana_etiqueta: campana ? `Campaña ${campana}` : campanas.length > 1 ? `Campañas declaradas: ${campanas.join(', ')}` : 'campaña no identificada por el servicio',
+    fecha_consulta: fechaConsulta,
+    atributos_estado,
+    estado_atributos: esencialesOk ? 'correcto' : 'parcial',
+    atributos_faltantes: Object.entries(atributos_estado).filter(([, v]) => v !== 'correcto').map(([k]) => k),
+  };
+}
+
+// T05+T06: separa candidatos bbox / tocantes (solape 0) / residuales por
+// tolerancia / intersecciones con área positiva / recinto principal.
+export function analyzeSigpacFeatures(recintoFeatures = [], cropFeatures = [], parcelGeometry, { toleranciaM2 = TOLERANCIA_SOLAPE_M2, fechaConsulta = new Date().toISOString() } = {}) {
+  const areaParcela = geometryAreaM2(parcelGeometry);
+  const avisos = [];
+  if (!areaParcela) {
+    return {
+      estado: 'no_disponible', fecha_consulta: fechaConsulta, tolerancia_m2: toleranciaM2,
+      superficie_parcela_geometrica_m2: null, candidatos: [], candidatos_count: 0,
+      recintos: [], recintos_intersectados: [], tocantes: [], residuales: [], descartados: [],
+      recinto_principal: null, cobertura: null,
+      campana: null, campana_etiqueta: 'campaña no identificada por el servicio',
+      avisos: ['Sin geometría parcelaria válida no se puede calcular el solape SIGPAC.'],
+    };
+  }
+  const evaluados = recintoFeatures.map(feature => {
+    const recinto = normalizeRecinto(feature);
+    const relacion = relacionGeometrica(parcelGeometry, feature.geometry, { toleranciaM2 });
+    return {
+      ...recinto,
+      clasificacion: relacion.clasificacion,
+      solape_m2: relacion.solape_m2,
+      solape_pct: relacion.solape_pct,
+      distancia_min_m: relacion.distancia_min_m,
+      toca_borde: relacion.toca_borde,
+      interseccion_geometria: relacion.interseccion_geometria,
+      detalle_tecnico: relacion.detalle,
+      metodo_solape: relacion.metodo,
+      tolerancia_m2: toleranciaM2,
+      es_principal: false,
+    };
+  });
+  const intersectados = evaluados
+    .filter(r => r.clasificacion === 'interseccion')
+    .sort((a, b) => b.solape_m2 - a.solape_m2);
+  const residuales = evaluados.filter(r => r.clasificacion === 'residual_tolerancia').sort((a, b) => b.solape_m2 - a.solape_m2);
+  const tocantes = evaluados.filter(r => r.clasificacion === 'tocante_borde');
+  const descartados = evaluados.filter(r => ['candidato_sin_contacto', 'proximo'].includes(r.clasificacion));
+  const noCalculables = evaluados.filter(r => r.clasificacion === 'no_calculable');
+  if (noCalculables.length) avisos.push(`${noCalculables.length} candidato(s) SIGPAC con geometría no calculable: su solape no se ha podido determinar.`);
+
+  // Declaraciones solo por identidad SIGPAC de recintos intersectados
+  // (o del residual único principal); nunca por proximidad de un vecino.
+  const clavesValidas = new Set([...intersectados, ...(intersectados.length === 0 && residuales.length === 1 ? residuales : [])].map(r => r.sigpacReference).filter(Boolean));
   const cropsByRecinto = new Map();
-  for (const crop of cropDeclarations) {
-    if (!crop.sigpacReference) continue;
+  for (const feature of cropFeatures) {
+    const crop = normalizeCrop(feature);
+    if (!crop.sigpacReference || !clavesValidas.has(crop.sigpacReference)) continue;
     const items = cropsByRecinto.get(crop.sigpacReference) || [];
     items.push(crop);
     cropsByRecinto.set(crop.sigpacReference, items);
   }
-  return recintos.map(recinto => ({
-    ...recinto,
-    cropDeclarations: recinto.sigpacReference ? (cropsByRecinto.get(recinto.sigpacReference) || []) : [],
-  }));
+  const conAtributos = (recinto, orden) => ({
+    ...enriquecerAtributos(recinto, recinto.sigpacReference ? (cropsByRecinto.get(recinto.sigpacReference) || []) : [], fechaConsulta),
+    orden_solape: orden,
+  });
+  const recintos = intersectados.map((r, i) => conAtributos(r, i + 1));
+  const residualesConAtributos = residuales.map((r, i) => conAtributos(r, recintos.length + i + 1));
+
+  let principal = recintos[0] || null;
+  let principalEsResidual = false;
+  if (!principal && residualesConAtributos.length === 1) {
+    principal = residualesConAtributos[0];
+    principalEsResidual = true;
+    avisos.push('El único solape SIGPAC es residual por tolerancia (≤1 m²); se señala como principal solo a título técnico y no acredita cobertura de la parcela.');
+  }
+  if (principal) principal.es_principal = true;
+
+  const solapeTotal = Number([...intersectados, ...residuales].reduce((s, r) => s + (r.solape_m2 || 0), 0).toFixed(2));
+  const sumaSupera = solapeTotal > areaParcela + toleranciaM2;
+  if (sumaSupera) avisos.push(`La suma de solapes SIGPAC (${solapeTotal} m²) supera la superficie geométrica de la parcela (${areaParcela} m²): hay solapes entre recintos o geometrías inconsistentes. No se ha normalizado.`);
+  const cobertura = {
+    superficie_parcela_geometrica_m2: areaParcela,
+    solape_total_m2: solapeTotal,
+    cobertura_pct: Number((100 * solapeTotal / areaParcela).toFixed(2)),
+    superficie_no_cubierta_m2: sumaSupera ? null : Number(Math.max(0, areaParcela - solapeTotal).toFixed(2)),
+    superficie_no_cubierta_nota: sumaSupera ? 'No calculable de forma fiable porque la suma de solapes supera el área de la parcela.' : 'Superficie geométrica de la parcela no cubierta por recintos SIGPAC intersectados.',
+    suma_supera_area_parcela: sumaSupera,
+    tolerancia_m2: toleranciaM2,
+    metodo: 'solape_m2 = área geodésica (parcela INSPIRE ∩ recinto SIGPAC); solape_pct = 100 × solape_m2 / superficie geométrica de la parcela.',
+  };
+  const campana = principal?.campana ?? null;
+  const estado = noCalculables.length || sumaSupera || (principal && principal.estado_atributos !== 'correcto') ? 'parcial' : 'correcto';
+  return {
+    estado,
+    fecha_consulta: fechaConsulta,
+    tolerancia_m2: toleranciaM2,
+    superficie_parcela_geometrica_m2: areaParcela,
+    candidatos: evaluados.map(resumenCandidato),
+    candidatos_count: evaluados.length,
+    recintos,
+    recintos_intersectados: recintos,
+    residuales: residualesConAtributos.map(resumenCandidato),
+    tocantes: tocantes.map(resumenCandidato),
+    descartados: descartados.map(resumenCandidato),
+    no_calculables: noCalculables.map(resumenCandidato),
+    recinto_principal: principal ? {
+      sigpacReference: principal.sigpacReference,
+      solape_m2: principal.solape_m2,
+      solape_pct: principal.solape_pct,
+      uso_sigpac: principal.uso_sigpac,
+      cultivo_declarado: principal.cultivo_declarado,
+      superficie_recinto_m2: principal.superficie_recinto_m2,
+      superficie_recinto_fuente: principal.superficie_recinto_fuente,
+      campana: principal.campana,
+      campana_etiqueta: principal.campana_etiqueta,
+      es_residual_tolerancia: principalEsResidual,
+      estado_atributos: principal.estado_atributos,
+    } : null,
+    cobertura,
+    campana,
+    campana_etiqueta: principal?.campana_etiqueta || 'campaña no identificada por el servicio',
+    avisos,
+  };
+}
+
+// Compatibilidad: devuelve solo recintos intersectados (área positiva),
+// ordenados por solape descendente, ya enriquecidos.
+export function normalizeSigpacFeatures(recintoFeatures, cropFeatures, parcelGeometry, opciones = {}) {
+  return analyzeSigpacFeatures(recintoFeatures, cropFeatures, parcelGeometry, opciones).recintos;
 }
 
 export async function fetchSigpacAnalysis(parcelGeometry) {
@@ -168,30 +339,51 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
   ];
   if (!recintoResult && !cropResult) {
     return {
-      status: 'unavailable', queriedAt: accessedAt, recintos: [], recintosCount: 0,
+      status: 'unavailable', estado: 'no_disponible', queriedAt: accessedAt, fecha_consulta: accessedAt,
+      recintos: [], recintosCount: 0, candidatos_count: 0, tocantes: [], descartados: [], residuales: [],
+      recinto_principal: null, cobertura: null,
+      campana: null, campana_etiqueta: 'campaña no identificada por el servicio',
       cropDeclarationsCount: 0, sources, warnings: sources.map(source => source.warning),
     };
   }
-  const recintos = normalizeSigpacFeatures(
+  const analisis = analyzeSigpacFeatures(
     recintoResult?.features || [],
     cropResult?.features || [],
     parcelGeometry,
+    { fechaConsulta: accessedAt },
   );
   const truncated = Boolean(recintoResult?.truncated || cropResult?.truncated);
-  const status = !recintoResult || !cropResult || truncated ? 'partial' : 'ok';
-  const warnings = [];
+  const parcial = !recintoResult || !cropResult || truncated || analisis.estado !== 'correcto';
+  const status = parcial ? 'partial' : 'ok';
+  const warnings = [...analisis.avisos];
   if (!recintoResult) warnings.push(`No se han podido consultar los recintos SIGPAC: ${sources[0].warning}`);
   if (!cropResult) warnings.push(`No se han podido consultar los cultivos declarados: ${sources[1].warning}`);
   if (truncated) warnings.push('La consulta SIGPAC ha alcanzado el límite de páginas o elementos; los resultados pueden estar incompletos.');
   if (recintoResult?.numberMatched !== null && recintoResult?.numberMatched !== undefined && recintoResult.numberMatched > recintoResult.features.length) warnings.push('La colección de recintos contiene más candidatos que los recuperados.');
   if (cropResult?.numberMatched !== null && cropResult?.numberMatched !== undefined && cropResult.numberMatched > cropResult.features.length) warnings.push('La colección de cultivos declarados contiene más candidatos que los recuperados.');
+  if (analisis.recinto_principal && analisis.recinto_principal.estado_atributos !== 'correcto') {
+    warnings.push('El recinto SIGPAC principal tiene atributos esenciales no disponibles en el servicio consultado (uso, superficie o campaña); estado parcial por atributo en atributos_estado.');
+  }
   return {
     status,
+    estado: parcial ? 'parcial' : 'correcto',
     queriedAt: accessedAt,
-    campaign: 'Campaña vigente publicada por el FEGA en la colección OGC API; la fecha/campaña exacta se conserva por elemento cuando el proveedor la facilita.',
-    recintosCount: recintos.length,
-    cropDeclarationsCount: recintos.reduce((total, item) => total + item.cropDeclarations.length, 0),
-    recintos,
+    fecha_consulta: accessedAt,
+    campaign: analisis.campana_etiqueta,
+    campana: analisis.campana,
+    campana_etiqueta: analisis.campana_etiqueta,
+    tolerancia_m2: analisis.tolerancia_m2,
+    superficie_parcela_geometrica_m2: analisis.superficie_parcela_geometrica_m2,
+    candidatos_count: analisis.candidatos_count,
+    candidatos: analisis.candidatos,
+    tocantes: analisis.tocantes,
+    descartados: analisis.descartados,
+    residuales: analisis.residuales,
+    recinto_principal: analisis.recinto_principal,
+    cobertura: analisis.cobertura,
+    recintosCount: analisis.recintos.length,
+    cropDeclarationsCount: analisis.recintos.reduce((total, item) => total + item.cropDeclarations.length, 0),
+    recintos: analisis.recintos,
     sources,
     warnings,
     limits: { maxPagesPerCollection: MAX_PAGES, pageSize: PAGE_SIZE, maxFeaturesPerCollection: MAX_FEATURES },

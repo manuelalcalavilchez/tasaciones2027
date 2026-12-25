@@ -19,6 +19,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentAnalysisId = null;
   let preTasacionRequest = 0;
   let currentLotId = null;
+  let currentConstructionsCount = null;
+  let currentBuiltSurfaceM2 = null;
   const selectedAnalysisIds = new Set();
 
   const number = (value) => value == null ? '—' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(Number(value));
@@ -317,7 +319,7 @@ document.addEventListener('DOMContentLoaded', () => {
         notice.hidden = false;
         notice.innerHTML = `<strong>${esc(validation.message || 'No se puede continuar con la valoración.')}</strong><ul>${validation.blocked.map(item => `<li>${esc(item)}</li>`).join('')}</ul>`;
       }
-      statusNode.textContent = [validation.cee?.verification, validation.cee?.validUntil ? `Vigencia máxima calculada hasta ${validation.cee.validUntil}.` : null, validation.message].filter(Boolean).join(' ');
+      statusNode.textContent = [validation.salida?.cee?.conclusion, validation.cee?.verification, validation.cee?.validUntil ? `Vigencia máxima calculada hasta ${validation.cee.validUntil}.` : null, validation.message].filter(Boolean).join(' ');
       statusNode.className = validation.ok ? 'analysis-status success' : 'analysis-status error';
     } catch (error) {
       if (request !== preTasacionRequest) return;
@@ -326,20 +328,78 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  // T10: tipo de salida (dossier sin valor vs informe por finalidad) y
+  // decisión CEE condicional. La lógica pura vive en finalidad-sesion.js.
+  function salidaFormValues() {
+    return {
+      tipoSalida: document.querySelector('#tasacion-tipo-salida')?.value || 'dossier_sin_valor',
+      finalidad: document.querySelector('#tasacion-finalidad')?.value || null,
+      estadoConstruccion: document.querySelector('#tasacion-estado-construccion')?.value || 'desconocido',
+      estadoCee: document.querySelector('#tasacion-cee')?.value || 'no_aportado',
+      edificacionObservadaNoCatastrada: document.querySelector('#tasacion-edificacion-manual')?.checked === true,
+      notaEdificacionManual: document.querySelector('#tasacion-edificacion-manual-nota')?.value || '',
+      fechaCorreccionManual: document.querySelector('#tasacion-edificacion-manual-fecha')?.value || '',
+    };
+  }
+
+  function decisionCeeActual() {
+    if (!window.TasacionesT10) return null;
+    return window.TasacionesT10.decidirCee({
+      ...salidaFormValues(),
+      unidadesConstructivas: currentConstructionsCount,
+      superficieConstruidaM2: currentBuiltSurfaceM2,
+    });
+  }
+
+  function applySalidaVisibility() {
+    const values = salidaFormValues();
+    const informe = values.tipoSalida === 'informe_valoracion';
+    const decision = decisionCeeActual();
+    const mostrarCee = informe && Boolean(decision?.pedirCee);
+    const mostrarManual = informe && currentConstructionsCount === 0;
+    const toggle = (selector, show) => { const node = document.querySelector(selector); if (node) node.hidden = !show; };
+    // Dossier sin valor: no se pide finalidad financiera ni CEE.
+    toggle('#tasacion-finalidad-wrap', informe);
+    toggle('#tasacion-estado-construccion-wrap', informe);
+    toggle('#tasacion-cee-wrap', mostrarCee);
+    toggle('#tasacion-cee-fecha-wrap', mostrarCee);
+    toggle('#tasacion-cee-energia-wrap', mostrarCee);
+    toggle('#tasacion-cee-emisiones-wrap', mostrarCee);
+    toggle('#tasacion-edificacion-manual-wrap', mostrarManual);
+    toggle('#tasacion-edificacion-manual-nota-wrap', mostrarManual && values.edificacionObservadaNoCatastrada);
+    toggle('#tasacion-edificacion-manual-fecha-wrap', mostrarManual && values.edificacionObservadaNoCatastrada);
+    toggle('#cee-regla', informe);
+    if (informe && decision?.estado === 'no_aplica') {
+      const ceeSelect = document.querySelector('#tasacion-cee');
+      if (ceeSelect) ceeSelect.value = 'no_aplica';
+    }
+    const alcanceNode = document.querySelector('#salida-alcance');
+    if (alcanceNode) alcanceNode.textContent = decision?.alcance || '';
+    const conclusionNode = document.querySelector('#cee-conclusion');
+    if (conclusionNode) conclusionNode.textContent = informe ? (decision?.conclusion || '') : '';
+    return decision;
+  }
+
   function renderTasacionAssumptionsSummary() {
-    const tipo = 'rural';
-    const finalidad = document.querySelector('#tasacion-finalidad').selectedOptions[0]?.textContent || 'No indicada';
+    const decision = applySalidaVisibility();
+    const summaryNode = document.querySelector('#tasacion-assumptions-summary');
+    if (!summaryNode) return;
+    if (!decision || decision.tipoSalida === 'dossier_sin_valor') {
+      summaryNode.textContent = 'Tipo: Agrario · Salida: Dossier territorial sin valor · Sin finalidad financiera · CEE no aplicable a esta salida';
+      return;
+    }
     const estado = document.querySelector('#tasacion-estado-construccion').selectedOptions[0]?.textContent || 'No indicado';
-    const cee = document.querySelector('#tasacion-cee').selectedOptions[0]?.textContent || 'No indicado';
     const fecha = document.querySelector('#tasacion-cee-fecha').value;
     const calificacionEnergia = document.querySelector('#tasacion-cee-calificacion-energia').value;
     const calificacionEmisiones = document.querySelector('#tasacion-cee-calificacion-emisiones').value;
-    const ceeDetails = [cee, fecha ? `registro ${fecha}` : null, calificacionEnergia ? `consumo ${calificacionEnergia}` : null, calificacionEmisiones ? `emisiones ${calificacionEmisiones}` : null].filter(Boolean).join(' · ');
-    document.querySelector('#tasacion-assumptions-summary').textContent = [
+    const ceeDetails = [decision.estado, fecha ? `registro ${fecha}` : null, calificacionEnergia ? `consumo ${calificacionEnergia}` : null, calificacionEmisiones ? `emisiones ${calificacionEmisiones}` : null].filter(Boolean).join(' · ');
+    summaryNode.textContent = [
       'Tipo: Agrario',
-      `Finalidad: ${finalidad}`,
+      `Salida: ${decision.tipoSalidaEtiqueta}`,
+      `Finalidad: ${decision.finalidadEtiqueta || 'No indicada'}`,
       `Edificación: ${estado}`,
-      `CEE (declaración pendiente de revisión documental): ${ceeDetails}`,
+      `CEE: ${ceeDetails}`,
+      decision.conclusion,
     ].join(' · ');
   }
 
@@ -354,15 +414,28 @@ document.addEventListener('DOMContentLoaded', () => {
     const units = Array.isArray(data.cadastralUnits) ? data.cadastralUnits : [];
     const hasBuildings = (data.constructions || []).length > 0 || units.some(unit => Number(unit.yearBuilt) > 0);
     const initialAssumptions = data.initialAssumptions || {};
+    const cadastralConstructions = Array.isArray(data.constructions) ? data.constructions : [];
+    currentConstructionsCount = cadastralConstructions.length;
+    const knownBuiltSurfaces = cadastralConstructions.map((item) => Number(item.surfaceM2)).filter((value) => Number.isFinite(value));
+    currentBuiltSurfaceM2 = cadastralConstructions.length === 0 ? 0
+      : (knownBuiltSurfaces.length ? knownBuiltSurfaces.reduce((sum, value) => sum + value, 0) : null);
+    // Compatibilidad: análisis existentes sin tipoSalida pero con finalidad
+    // se abren como informe; sin finalidad, como dossier sin valor.
+    document.querySelector('#tasacion-tipo-salida').value = window.TasacionesT10
+      ? window.TasacionesT10.derivarTipoSalida(initialAssumptions)
+      : (initialAssumptions.tipoSalida || (initialAssumptions.finalidad ? 'informe_valoracion' : 'dossier_sin_valor'));
     document.querySelector('#tasacion-finalidad').value = initialAssumptions.finalidad || 'hipotecaria';
     document.querySelector('#tasacion-estado-construccion').value = initialAssumptions.estadoConstruccion || (hasBuildings ? 'desconocido' : 'sin_edificacion');
     document.querySelector('#tasacion-cee').value = initialAssumptions.estadoCee || 'no_aportado';
     document.querySelector('#tasacion-cee-fecha').value = initialAssumptions.ceeFechaRegistro || '';
     document.querySelector('#tasacion-cee-calificacion-energia').value = initialAssumptions.ceeCalificacionEnergia || initialAssumptions.ceeCalificacion || '';
     document.querySelector('#tasacion-cee-calificacion-emisiones').value = initialAssumptions.ceeCalificacionEmisiones || initialAssumptions.ceeCalificacion || '';
+    document.querySelector('#tasacion-edificacion-manual').checked = initialAssumptions.edificacionObservadaNoCatastrada === true;
+    document.querySelector('#tasacion-edificacion-manual-nota').value = initialAssumptions.notaEdificacionManual || '';
+    document.querySelector('#tasacion-edificacion-manual-fecha').value = initialAssumptions.fechaCorreccionManual || '';
     renderTasacionAssumptionsSummary();
     if (outOfScope) document.querySelector('#tasacion-assumptions-summary').textContent = `Análisis histórico ${String(data.tipo_tasacion).toLowerCase()} · fuera del ámbito agrario · solo consulta`;
-    for (const selector of ['#tasacion-finalidad','#tasacion-estado-construccion','#tasacion-cee','#tasacion-cee-fecha','#tasacion-cee-calificacion-energia','#tasacion-cee-calificacion-emisiones']) document.querySelector(selector).disabled = outOfScope;
+    for (const selector of ['#tasacion-tipo-salida','#tasacion-finalidad','#tasacion-estado-construccion','#tasacion-cee','#tasacion-cee-fecha','#tasacion-cee-calificacion-energia','#tasacion-cee-calificacion-emisiones','#tasacion-edificacion-manual','#tasacion-edificacion-manual-nota','#tasacion-edificacion-manual-fecha']) document.querySelector(selector).disabled = outOfScope;
     const outOfScopeNotice = document.querySelector('#pre-tasar-blocked-notice');
     outOfScopeNotice.hidden = !outOfScope;
     if (outOfScope) outOfScopeNotice.textContent = `Análisis histórico ${String(data.tipo_tasacion).toLowerCase()}: queda fuera del ámbito de tasación agraria y se conserva solo para consulta. No se pueden actualizar sus hipótesis, ejecutar nuevos cruces agrarios ni generar un dossier agrario.`;
@@ -485,6 +558,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  for (const selector of ['#tasacion-tipo-salida', '#tasacion-finalidad', '#tasacion-estado-construccion', '#tasacion-cee', '#tasacion-edificacion-manual']) {
+    document.querySelector(selector)?.addEventListener('change', () => { applySalidaVisibility(); renderTasacionAssumptionsSummary(); });
+  }
+  applySalidaVisibility();
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     button.disabled = true;
@@ -498,12 +576,16 @@ document.addEventListener('DOMContentLoaded', () => {
           referenceCatastral: form.elements.referenceCatastral.value,
           tipo_tasacion: 'rural',
           initialAssumptions: {
-            finalidad: document.querySelector('#tasacion-finalidad').value,
+            tipoSalida: document.querySelector('#tasacion-tipo-salida').value,
+            finalidad: document.querySelector('#tasacion-tipo-salida').value === 'dossier_sin_valor' ? null : document.querySelector('#tasacion-finalidad').value,
             estadoConstruccion: document.querySelector('#tasacion-estado-construccion').value,
             estadoCee: document.querySelector('#tasacion-cee').value,
             ceeFechaRegistro: document.querySelector('#tasacion-cee-fecha').value,
             ceeCalificacionEnergia: document.querySelector('#tasacion-cee-calificacion-energia').value,
             ceeCalificacionEmisiones: document.querySelector('#tasacion-cee-calificacion-emisiones').value,
+            edificacionObservadaNoCatastrada: document.querySelector('#tasacion-edificacion-manual').checked,
+            notaEdificacionManual: document.querySelector('#tasacion-edificacion-manual-nota').value,
+            fechaCorreccionManual: document.querySelector('#tasacion-edificacion-manual-fecha').value,
           },
         }),
       });
@@ -532,12 +614,16 @@ document.addEventListener('DOMContentLoaded', () => {
         body: JSON.stringify({
           tipo_tasacion: 'rural',
           initialAssumptions: {
-            finalidad: document.querySelector('#tasacion-finalidad').value,
+            tipoSalida: document.querySelector('#tasacion-tipo-salida').value,
+            finalidad: document.querySelector('#tasacion-tipo-salida').value === 'dossier_sin_valor' ? null : document.querySelector('#tasacion-finalidad').value,
             estadoConstruccion: document.querySelector('#tasacion-estado-construccion').value,
             estadoCee: document.querySelector('#tasacion-cee').value,
             ceeFechaRegistro: document.querySelector('#tasacion-cee-fecha').value,
             ceeCalificacionEnergia: document.querySelector('#tasacion-cee-calificacion-energia').value,
             ceeCalificacionEmisiones: document.querySelector('#tasacion-cee-calificacion-emisiones').value,
+            edificacionObservadaNoCatastrada: document.querySelector('#tasacion-edificacion-manual').checked,
+            notaEdificacionManual: document.querySelector('#tasacion-edificacion-manual-nota').value,
+            fechaCorreccionManual: document.querySelector('#tasacion-edificacion-manual-fecha').value,
           },
         }),
       });
