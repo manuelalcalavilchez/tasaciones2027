@@ -279,6 +279,13 @@ document.addEventListener('DOMContentLoaded', () => {
     button.disabled=!currentGeometry;
   }
 
+  const sigpacEstado = estado => ({ok:'Correcto',correcto:'Correcto',partial:'Parcial',parcial:'Parcial',unavailable:'No disponible',no_disponible:'No disponible',not_consulted:'No comprobado',no_comprobado:'No comprobado'})[estado] || 'No comprobado';
+  const sigpacSuperficie = item => {
+    const m2 = item.superficie_recinto_m2 ?? item.areaM2;
+    return m2 == null ? 'No disponible' : `${number(m2)} m² · ${item.superficie_recinto_fuente || 'origen no registrado'}`;
+  };
+  const sigpacMedida = (valor, unidad) => valor == null ? 'No disponible' : unidad ? `${number(valor)} ${unidad}` : `${number(valor)} (unidad no confirmada)`;
+
   function renderSigpac(sigpac) {
     const host = document.querySelector('#sigpac-summary');
     const status = document.querySelector('#sigpac-status');
@@ -289,23 +296,30 @@ document.addEventListener('DOMContentLoaded', () => {
       button.disabled = !currentGeometry;
       return;
     }
-    const recintos = Array.isArray(sigpac.recintos) ? sigpac.recintos : [];
+    const guardados = Array.isArray(sigpac.recintos) ? sigpac.recintos : [];
+    // Los datos históricos sin clasificación/solape no se anuncian como
+    // intersección confirmada. Hay que volver a consultar para comprobarlos.
+    const recintos = guardados.filter(item => item.clasificacion === 'interseccion' && Number(item.solape_m2) > 0);
     const rows = recintos.map(item => {
       const cropText = (item.cropDeclarations || []).map(crop => [
         crop.productCode ? `Producto ${crop.productCode}` : null,
         crop.secondaryProductCode ? `Secundario ${crop.secondaryProductCode}` : null,
         crop.exploitationSystem === 'R' ? 'Regadío' : crop.exploitationSystem === 'S' ? 'Secano' : null,
         crop.declaredAreaM2 == null ? null : `${number(crop.declaredAreaM2)} m² declarados`,
-      ].filter(Boolean).join(' · ')).join('<br>');
-      return `<tr><td><strong>${esc(item.sigpacReference || item.id || '—')}</strong></td><td>${esc(item.useCode || '—')}</td><td>${item.areaM2 == null ? '—' : `${number(item.areaM2)} m²`}</td><td>${item.slopePermille == null ? '—' : `${number(item.slopePermille)} ‰`}</td><td>${item.altitudeM == null ? '—' : `${number(item.altitudeM)} m`}</td><td>${cropText || 'Sin declaración asociada recuperada'}</td></tr>`;
+        crop.campaignYear || crop.campana ? `Campaña de declaración ${crop.campaignYear || crop.campana}` : null,
+      ].filter(Boolean).join(' · ')).map(esc).join('<br>');
+      const ref = item.sigpacReference || item.id || 'No disponible';
+      return `<tr><td><strong>${esc(ref)}</strong>${item.es_principal ? '<br><small>Recinto principal</small>' : ''}</td><td>${esc(item.uso_sigpac || item.useCode || 'No disponible')}</td><td>${esc(sigpacSuperficie(item))}</td><td>${esc(`${number(item.solape_m2)} m² (${number(item.solape_pct)} %)`)}</td><td>${esc(sigpacMedida(item.pendiente_valor ?? item.slopePermille,item.pendiente_unidad))}</td><td>${esc(sigpacMedida(item.altitud_valor ?? item.altitudeM,item.altitud_unidad))}</td><td>${cropText || 'No disponible (sin declaración recuperada)'}</td></tr>`;
     }).join('');
-    host.innerHTML = `<div class="territorial-stats"><article><span>Recintos intersectados</span><strong>${number(sigpac.recintosCount || 0)}</strong></article><article><span>Declaraciones de cultivo</span><strong>${number(sigpac.cropDeclarationsCount || 0)}</strong></article><article><span>Estado de consulta</span><strong>${esc(sigpac.status || '—')}</strong></article></div>
-      ${rows ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Referencia SIGPAC</th><th>Uso</th><th>Superficie oficial del recinto</th><th>Pendiente media</th><th>Altitud media</th><th>Cultivo declarado</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No se han detectado recintos intersectados en los datos recuperados.</p>'}
-      <p class="muted">Las superficies del recinto son las publicadas por SIGPAC y corresponden al recinto completo, no a la porción de intersección con la parcela catastral. La superficie de cultivo declarado se conserva separada. Los códigos de producto y uso no se traducen sin un catálogo oficial de campaña.</p>
+    const estado = guardados.some(item => !item.clasificacion || item.solape_m2 == null) ? 'Parcial · resultados históricos sin solape verificado' : sigpacEstado(sigpac.estado || sigpac.status);
+    host.innerHTML = `<div class="territorial-stats"><article><span>Recintos intersectados (área positiva)</span><strong>${number(recintos.length)}</strong></article><article><span>Declaraciones de cultivo</span><strong>${number(sigpac.cropDeclarationsCount ?? recintos.reduce((total,item) => total + (item.cropDeclarations || []).length, 0))}</strong></article><article><span>Estado de consulta</span><strong>${esc(estado)}</strong></article></div>
+      <p class="muted">Campaña: ${esc(sigpac.campana_etiqueta || 'No identificada por el servicio')} · Candidatos evaluados: ${esc(sigpac.candidatos_count ?? 'No consta')}</p>
+      ${rows ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Referencia SIGPAC</th><th>Uso SIGPAC</th><th>Superficie del recinto y fuente</th><th>Solape con la parcela</th><th>Pendiente media</th><th>Altitud media</th><th>Cultivo declarado</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No constan intersecciones verificadas en los datos guardados. Si la fuente no respondió o el análisis es histórico, vuelva a consultar: no equivale a ausencia de recintos.</p>'}
+      <p class="muted">Se distingue la superficie oficial o calculada del recinto completo y su superficie de solape geométrico con la parcela. No se asigna a un vecino el uso de esta parcela. El cultivo declarado y el uso son datos distintos.</p>
       ${(sigpac.warnings || []).map(warning => `<p class="notice">${esc(warning)}</p>`).join('')}
       <div class="territorial-sources">${(sigpac.sources || []).map(source => renderSourceLine(source, true)).join('')}</div>`;
     host.hidden = false;
-    status.textContent = sigpac.queriedAt ? `Consulta SIGPAC: ${new Date(sigpac.queriedAt).toLocaleString('es-ES')} · ${esc(sigpac.status)}` : 'Resultado SIGPAC guardado.';
+    status.textContent = sigpac.queriedAt ? `Consulta SIGPAC: ${new Date(sigpac.queriedAt).toLocaleString('es-ES')} · ${estado}` : 'Resultado SIGPAC guardado.';
     button.disabled = !currentGeometry;
   }
 
@@ -541,7 +555,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try{
       const response=await fetch(`/api/cadastre/analyses/${encodeURIComponent(currentAnalysisId)}/territorial`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});
       const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||'No se pudo completar el análisis territorial.');
-      renderTerritorial(data);status.textContent+= ' · Resultados guardados en el expediente.';
+      renderTerritorial(data);status.textContent+= ' · Nueva versión guardada; se conserva la anterior.';
     }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
   });
 
@@ -559,7 +573,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!response.ok) throw new Error(data.detail || 'No se pudo completar la consulta SIGPAC.');
       renderSigpac(data);
       await loadPreTasacion(currentAnalysisId, data.warnings || []);
-      status.textContent += ' · Resultado guardado en el expediente y validación actualizada.';
+      status.textContent += ' · Nueva versión guardada; se conserva la anterior. Validación actualizada.';
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -759,7 +773,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#lot-result-geometry').textContent = lot.geometry?.type || 'No disponible';
     const membersHost = document.querySelector('#lot-members-summary');
     if (lot.type === 'sigpac' && lot.data?.recintos?.length) {
-      membersHost.innerHTML = `<h3>Recintos incluidos en el lote</h3><div class="table-scroll"><table class="data-table"><thead><tr><th>Referencia SIGPAC</th><th>Uso</th><th>Superficie oficial</th><th>Pendiente</th><th>Altitud</th></tr></thead><tbody>${lot.data.recintos.map(item => `<tr><td>${esc(item.sigpacReference || item.id || '—')}</td><td>${esc(item.useCode || '—')}</td><td>${item.areaM2 == null ? '—' : `${number(item.areaM2)} m²`}</td><td>${item.slopePermille == null ? '—' : `${number(item.slopePermille)} ‰`}</td><td>${item.altitudeM == null ? '—' : `${number(item.altitudeM)} m`}</td></tr>`).join('')}</tbody></table></div>`;
+      membersHost.innerHTML = `<h3>Recintos incluidos en el lote</h3><div class="table-scroll"><table class="data-table"><thead><tr><th>Referencia SIGPAC</th><th>Uso</th><th>Superficie del recinto y fuente</th><th>Pendiente</th><th>Altitud</th></tr></thead><tbody>${lot.data.recintos.map(item => `<tr><td>${esc(item.sigpacReference || item.id || '—')}</td><td>${esc(item.useCode || '—')}</td><td>${esc(sigpacSuperficie(item))}</td><td>${esc(sigpacMedida(item.pendiente_valor ?? item.slopePermille,item.pendiente_unidad))}</td><td>${esc(sigpacMedida(item.altitud_valor ?? item.altitudeM,item.altitud_unidad))}</td></tr>`).join('')}</tbody></table></div>`;
     } else {
       membersHost.innerHTML = `<h3>Referencias catastrales incluidas</h3><p class="muted">${(lot.data?.sourceReferences || []).map(esc).join(' · ') || 'No hay referencias disponibles.'}</p>`;
     }

@@ -19,7 +19,7 @@ import { generarAceptacion, construirFixtureValoracion } from '../scripts/acepta
 const GENERATED_AT = '2026-12-25T02:36:00.000Z';
 // Parcela cuadrada ~40x40 m y recinto que la cubre + vecino que solo toca.
 const parcela = { type: 'Polygon', coordinates: [[[-4.2600, 41.5500], [-4.2595, 41.5500], [-4.2595, 41.5504], [-4.2600, 41.5504], [-4.2600, 41.5500]]] };
-const recinto561 = { type: 'Feature', properties: { provincia: 47, municipio: 173, agregado: 0, zona: 0, poligono: 19, parcela: 561, recinto: 1, uso_sigpac: 'MB', superficie: 1700 }, geometry: parcela };
+const recinto561 = { type: 'Feature', properties: { provincia: 47, municipio: 173, agregado: 0, zona: 0, poligono: 19, parcela: 561, recinto: 1, uso_sigpac: 'MB', superficie: 1700, campana: 2026 }, geometry: parcela };
 const vecino563 = { type: 'Feature', properties: { provincia: 47, municipio: 173, agregado: 0, zona: 0, poligono: 19, parcela: 563, recinto: 1, uso_sigpac: 'TA', superficie: 9000 }, geometry: { type: 'Polygon', coordinates: [[[-4.2595, 41.5500], [-4.2590, 41.5500], [-4.2590, 41.5504], [-4.2595, 41.5504], [-4.2595, 41.5500]]] } };
 const cultivo561 = { type: 'Feature', properties: { provincia: 47, municipio: 173, agregado: 0, zona: 0, poligono: 19, parcela: 561, recinto: 1, parc_producto: 'MB', exp_ano: 2026 }, geometry: parcela };
 

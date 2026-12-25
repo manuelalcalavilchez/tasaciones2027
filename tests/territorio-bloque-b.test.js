@@ -96,11 +96,12 @@ test('T06 uso SIGPAC y cultivo declarado separados, campaña exacta y fecha de c
   const item = r.recintos[0];
   assert.equal(item.uso_sigpac, 'FY');
   assert.equal(item.cultivo_declarado, 'OL');
-  assert.equal(item.campana, '2025');
-  assert.equal(item.campana_etiqueta, 'Campaña 2025');
+  assert.equal(item.campana, null);
+  assert.deepEqual(item.campanas_declaradas, ['2025']);
+  assert.equal(item.campana_etiqueta, 'campaña no identificada por el servicio');
   assert.equal(item.fecha_consulta, '2026-12-25T00:00:00.000Z');
   assert.equal(item.superficie_recinto_fuente, 'atributo oficial SIGPAC');
-  assert.equal(item.estado_atributos, 'correcto');
+  assert.equal(item.estado_atributos, 'parcial');
   // Pendiente/altitud sin unidad confirmada: parcial + detalle técnico, no afirmadas.
   assert.equal(item.pendiente_unidad, null);
   assert.equal(item.pendiente_estado, 'parcial');

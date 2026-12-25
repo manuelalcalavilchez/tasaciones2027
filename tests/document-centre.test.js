@@ -145,9 +145,9 @@ test('agrarian lot PDFs are generated from owned member analyses and registered 
     read('server.js'), read('report.js'), read('frontend/app/informes.html'), read('frontend/assets/js/informes.js'),
   ]);
   assert.match(server, /app\.get\('\/api\/cadastre\/lots\/:id\/report\.pdf', requireAuth/);
-  assert.match(server, /buildLotPdf\(lot, documentedMembers\)/);
+  assert.match(server, /buildLotPdf\(lot, documentedMembers, \{ informeId: reportId \}\)/);
   assert.match(server, /members\.map\(member => attachSourceDocuments\(member, req\.session\.user\.id\)\)/);
-  assert.match(server, /\[reportId, 'lot', lot\.id/);
+  assert.match(server, /archivarReporteDb\(pool, \{ id: reportId, tipo: 'lot', entidad: lot\.id/);
   assert.match(server, /LEFT JOIN cadastral_lots l ON r\.report_type = 'lot'/);
   assert.match(report, /export async function buildLotPdf/);
   assert.match(report, /Composición del lote agrario/);

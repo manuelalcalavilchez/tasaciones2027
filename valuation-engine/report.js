@@ -142,6 +142,7 @@ function stampFooters(doc, label) {
 }
 function renderFirma(doc, firma) {
   const bloque = bloqueFirma(firma);
+  ensureSpace(doc, 155); // la firma completa en una página
   heading(doc, bloque.titulo);
   paragraph(doc, bloque.nota, { size: 8, color: C.muted, gap: 0.3 });
   for (const linea of bloque.lineas) paragraph(doc, linea, { size: 9, gap: 0.35 });
@@ -426,9 +427,15 @@ export async function buildValuationPdf(row, comparables = [], options = {}) {
           `${fmt(fila.precioUnitario)} €/m²`,
           ajustesTexto(fila),
           `${fmt(fila.precioUnitarioAjustado)} €/m²`,
-          `${fila.pesoPct == null ? '—' : `${fmt(fila.pesoPct, 1)} %`} · ${fila.estado.charAt(0).toUpperCase()}${fila.estado.slice(1)}`,
+          `${fila.pesoPct == null ? '—' : `${fmt(fila.pesoPct, 1)} %`} · ${fila.incluido ? (fila.atipico ? 'Atípico (incluido)' : 'Incluido') : 'Excluido (ver motivo)'}`,
         ]), [40, 140, 78, 62, 62, 68, 49],
         { emptyText: 'Sin testigos válidos registrados: comparación no comprobada, sin testigos inventados.' });
+      // Una justificación larga no debe crear una columna de una palabra por
+      // línea: se muestra completa, por identificador, junto a la tabla.
+      for (const fila of tabla.excluidos) {
+        paragraph(doc, `Excluido: ${fila.id} · ${fila.motivoExclusion || 'Motivo no consignado'}`,
+          { size: 8.5, color: C.amber, gap: 0.25 });
+      }
       // Justificación de cada coeficiente distinto de 1, visible junto a la tabla
       // (el motor ya la exige; aquí no puede quedar oculta tras el ajuste).
       const justificacionesAjustes = tabla.filas.flatMap(fila => [
@@ -650,6 +657,7 @@ export async function buildValuationPdf(row, comparables = [], options = {}) {
       }), [135, 72, 75, 65, 68, 42, 42],
       { emptyText: calc.comparacion ? 'Sin comparables de la hoja clásica; la comparación homogeneizada consta en la sección de testigos.' : 'No se han incorporado comparables: el método de comparación queda no comprobado.' });
 
+    ensureSpace(doc, 125); // titular junto a la primera hipótesis
     heading(doc, 'Hipótesis, trazabilidad y revisión');
     const notes = [
       ['Cultivos y aprovechamientos', data.cultivationNotes

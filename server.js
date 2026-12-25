@@ -9,6 +9,7 @@ import { fetchCadastralData, normaliseReference } from './cadastre.js';
 import { buildCadastralPdf, buildLotPdf } from './report.js';
 import { buildValuationPdf } from './valuation-engine/report.js';
 import { safeDownloadName } from './download-name.js';
+import { archivarReporteDb, leerReporteDb, versionarFuenteAnalisis } from './archivo-reportes-db.js';
 import { calculateValuation } from './valuation-engine/calculation.js';
 import { normalizeCropBudgets } from './valuation-engine/agrarian-income.js';
 import { analyzeTerritorialContext } from './territorial.js';
@@ -99,6 +100,8 @@ async function migrate() {
 
     const schema = fs.readFileSync('/app/schema.sql', 'utf8');
     await migrationClient.query(schema);
+    // La migración solo se ejecuta al arrancar esta versión autorizada.
+    await migrationClient.query(fs.readFileSync('/app/20261225_informes_emitidos.sql', 'utf8'));
 
     const adminPassword = readSecret('INITIAL_ADMIN_PASSWORD_FILE', 'INITIAL_ADMIN_PASSWORD');
     const adminUsername = process.env.INITIAL_ADMIN_USER || 'admin';
@@ -885,64 +888,21 @@ app.get('/api/reports/:id/download', requireAuth, async (req, res, next) => {
         isAdmin ? [req.params.id] : [req.params.id, req.session.user.id],
       );
       if (!legacy.rowCount) return res.status(404).json({ detail: 'Informe no encontrado o sin permisos.' });
-      const analysis = await pool.query(
-        isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
-        isAdmin ? [legacy.rows[0].entity_id] : [legacy.rows[0].entity_id, req.session.user.id],
-      );
-      if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
-      if (!isAgrarianAnalysisData(analysis.rows[0].data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
-      const documentedAnalysis = await attachSourceDocuments(analysis.rows[0], req.session.user.id);
-      const pdf = await buildCadastralPdf(documentedAnalysis, { informeId: legacy.rows[0].id });
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(legacy.rows[0].file_name)}"`);
-      res.setHeader('Content-Length', String(pdf.length));
-      return res.send(pdf);
+      // No existían bytes históricos: no regenerar con el id antiguo y
+      // presentarlos como el original. Se conserva el registro y análisis.
+      return res.status(409).json({ detail: 'Informe histórico sin PDF original archivado. Genere un nuevo informe desde su análisis; el registro anterior se conserva.', code: 'LEGACY_REPORT_NOT_ARCHIVED' });
     }
     const report = result.rows[0];
     if (DOSSIER_ONLY && report.report_type === 'valuation') {
       return res.status(422).json({ detail: DOSSIER_ONLY_MESSAGE, code: 'DOSSIER_ONLY' });
     }
-    if (report.report_type === 'lot') {
-      const lotResult = await pool.query(
-        isAdmin ? 'SELECT * FROM cadastral_lots WHERE id = $1' : 'SELECT * FROM cadastral_lots WHERE id = $1 AND created_by = $2',
-        isAdmin ? [report.entity_id] : [report.entity_id, req.session.user.id],
-      );
-      if (!lotResult.rowCount) return res.status(404).json({ detail: 'El lote agrario asociado ya no está disponible.' });
-      const lot = lotResult.rows[0];
-      const members = await getLotRows(req, lot.member_analysis_ids);
-      if (members.some(member => !isAgrarianAnalysisData(member.data))) return res.status(409).json({ detail: 'Este lote contiene análisis históricos fuera del ámbito agrario; se conserva solo para consulta.' });
-      const documentedMembers = await Promise.all(members.map(member => attachSourceDocuments(member, req.session.user.id)));
-      const pdf = await buildLotPdf(lot, documentedMembers, { informeId: report.id });
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
-      res.setHeader('Content-Length', String(pdf.length));
-      return res.send(pdf);
-    }
-    if (report.report_type === 'cadastral') {
-      const analysis = await pool.query(
-        isAdmin ? 'SELECT * FROM cadastral_analyses WHERE id = $1' : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2',
-        isAdmin ? [report.entity_id] : [report.entity_id, req.session.user.id],
-      );
-      if (!analysis.rowCount) return res.status(404).json({ detail: 'El análisis asociado ya no está disponible.' });
-      if (!isAgrarianAnalysisData(analysis.rows[0].data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
-      const documentedAnalysis = await attachSourceDocuments(analysis.rows[0], req.session.user.id);
-      const pdf = await buildCadastralPdf(documentedAnalysis, { informeId: report.id });
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
-      res.setHeader('Content-Length', String(pdf.length));
-      return res.send(pdf);
-    }
-    const valuation = await getValuationCase(req, report.entity_id);
-    if (!valuation) return res.status(404).json({ detail: 'La hoja de valoración asociada ya no está disponible.' });
-    if (!isAgrarianAnalysisData(valuation.analysis_data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
-    const documentedAnalysis = await attachSourceDocuments({ id: valuation.analysis_id, created_by: valuation.analysis_created_by, reference_catastral: valuation.reference_catastral, parcel_reference: valuation.parcel_reference, data: valuation.analysis_data }, req.session.user.id);
-    const documentedValuation = withSalidaValuation({ ...valuation, analysis_data: documentedAnalysis.data });
-    const comps = await pool.query('SELECT source, source_url, transaction_date, municipality, surface_m2, price_eur, adjustment_pct, verified FROM valuation_comparables WHERE valuation_id=$1 ORDER BY created_at', [valuation.id]);
-    const pdf = await buildValuationPdf(documentedValuation, comps.rows, { informeId: report.id });
+    const archivo = await leerReporteDb(pool, report.id, req.session.user.id, isAdmin);
+    if (!archivo) return res.status(409).json({ detail: 'Informe histórico sin PDF original archivado. Genere un nuevo informe desde su expediente; no se reconstruirá el original con datos distintos.', code: 'LEGACY_REPORT_NOT_ARCHIVED' });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(report.file_name)}"`);
-    res.setHeader('Content-Length', String(pdf.length));
-    return res.send(pdf);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(archivo.fileName)}"`);
+    res.setHeader('Content-Length', String(archivo.pdf.length));
+    res.setHeader('X-Content-SHA256', archivo.hashSha256);
+    return res.send(archivo.pdf);
   } catch (error) { next(error); }
 });
 
@@ -951,7 +911,7 @@ app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
     const reference = normaliseReference(req.body?.referenceCatastral);
     const { tipo_tasacion, initialAssumptions } = normalizeAssumptionsWithSalida(req.body || {});
     const cadastralData = await fetchCadastralData(reference);
-    const data = { ...cadastralData, tipo_tasacion, initialAssumptions };
+    const data = { ...cadastralData, tipo_tasacion, initialAssumptions, dataVersion: randomUUID() };
     const id = randomUUID();
     const geometry = data.geometry || null;
     await pool.query(
@@ -992,14 +952,11 @@ app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, n
     const reportId = randomUUID();
     const pdf = await buildCadastralPdf(documentedAnalysis, { informeId: reportId });
     const fileName = `dossier-catastral-${row.parcel_reference}.pdf`;
-    await pool.query(
-      'INSERT INTO cadastral_reports (id, analysis_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5)',
-      [reportId, row.id, req.session.user.id, fileName, pdf.length],
-    );
-    await pool.query(
-      'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
-      [reportId, 'cadastral', row.id, req.session.user.id, fileName, pdf.length],
-    );
+    const archivo = await archivarReporteDb(pool, { id: reportId, tipo: 'cadastral', entidad: row.id,
+      usuario: req.session.user.id, fileName, pdf, tipoSalida: 'dossier_sin_valor',
+      versionDatos: documentedAnalysis.data?.dataVersion ?? null,
+      snapshot: { analysisId: row.id, data: publicAnalysisData(documentedAnalysis.data), geometry: row.geometry_geojson, createdAt: row.created_at } });
+    res.setHeader('X-Content-SHA256', archivo.hashSha256);
     await audit(req, 'generate_pdf', 'cadastral_analysis', row.id, { reportId, fileName, byteLength: pdf.length });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
@@ -1134,13 +1091,14 @@ app.get('/api/cadastre/lots/:id/report.pdf', requireAuth, async (req, res, next)
     const members = await getLotRows(req, lot.member_analysis_ids);
     if (members.some(member => !isAgrarianAnalysisData(member.data))) return res.status(409).json({ detail: 'Este lote contiene análisis históricos fuera del ámbito agrario; se conserva solo para consulta.' });
     const documentedMembers = await Promise.all(members.map(member => attachSourceDocuments(member, req.session.user.id)));
-    const pdf = await buildLotPdf(lot, documentedMembers);
-    const fileName = `informe-lote-agrario-${safeDownloadName(lot.name, 'lote').replace(/\.pdf$/i, '')}.pdf`;
     const reportId = randomUUID();
-    await pool.query(
-      'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
-      [reportId, 'lot', lot.id, req.session.user.id, fileName, pdf.length],
-    );
+    const pdf = await buildLotPdf(lot, documentedMembers, { informeId: reportId });
+    const fileName = `informe-lote-agrario-${safeDownloadName(lot.name, 'lote').replace(/\.pdf$/i, '')}.pdf`;
+    const archivo = await archivarReporteDb(pool, { id: reportId, tipo: 'lot', entidad: lot.id,
+      usuario: req.session.user.id, fileName, pdf, tipoSalida: 'dossier_sin_valor',
+      versionDatos: lot.data?.dataVersion ?? null,
+      snapshot: { lot: { id: lot.id, data: publicAnalysisData(lot.data), geometry: lot.geometry_geojson }, members: documentedMembers.map(member => ({ id: member.id, data: publicAnalysisData(member.data), geometry: member.geometry_geojson })) } });
+    res.setHeader('X-Content-SHA256', archivo.hashSha256);
     await audit(req, 'generate_pdf', 'cadastral_lot', lot.id, { reportId, fileName, byteLength: pdf.length, memberCount: members.length });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
@@ -1335,10 +1293,14 @@ app.get('/api/valuations/:id/report.pdf', requireAuth, dossierOnlyBlock, async (
     const reportId = randomUUID();
     const pdf = await buildValuationPdf(documentedValuation, comps.rows, { informeId: reportId });
     const fileName = `valoracion-${row.parcel_reference}.pdf`;
-    await pool.query(
-      'INSERT INTO generated_reports (id, report_type, entity_id, generated_by, file_name, byte_length) VALUES ($1, $2, $3, $4, $5, $6)',
-      [reportId, 'valuation', row.id, req.session.user.id, fileName, pdf.length],
-    );
+    const archivo = await archivarReporteDb(pool, { id: reportId, tipo: 'valuation', entidad: row.id,
+      usuario: req.session.user.id, fileName, pdf, tipoSalida: 'informe_valoracion',
+      versionDatos: documentedAnalysis.data?.dataVersion ?? null,
+      finalidad: documentedValuation.analysis_data?.salida?.finalidad ?? null,
+      fechaValoracion: row.valuation_date ?? null,
+      snapshot: { analysisId: row.analysis_id, analysisData: publicAnalysisData(documentedAnalysis.data),
+        valuation: { id: row.id, data: row.data, calculations: row.calculations, adopted_value_eur: row.adopted_value_eur, valuation_date: row.valuation_date }, comparables: comps.rows } });
+    res.setHeader('X-Content-SHA256', archivo.hashSha256);
     await audit(req, 'generate_pdf', 'valuation_case', row.id, { reportId, fileName, byteLength: pdf.length });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
@@ -1360,13 +1322,13 @@ app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res,
     const geometry = row.geometry_geojson || row.data?.geometry;
     if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para estudiar el relieve y las afecciones.' });
     const territorial = await analyzeTerritorialContext(geometry);
-    await pool.query("UPDATE cadastral_analyses SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{territorial}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(territorial)]);
+    const actualizado = await versionarFuenteAnalisis(pool, { id: row.id, usuario: req.session.user.id, isAdmin, componente: 'territorial', datos: territorial });
     await audit(req, 'analyze_territorial_context', 'cadastral_analysis', row.id, {
       terrainStatus: territorial.terrain?.status,
       protectedAreasStatus: territorial.protectedAreas?.status,
       protectedIntersectionCount: territorial.protectedAreas?.intersections?.length || 0,
     });
-    res.json(territorial);
+    res.json({ ...territorial, dataVersion: actualizado.data.dataVersion });
   } catch (error) { next(error); }
 });
 
@@ -1384,8 +1346,7 @@ app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next
     const geometry = row.geometry_geojson || row.data?.geometry;
     if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para consultar SIGPAC.' });
     const sigpac = await fetchSigpacAnalysis(geometry);
-    await pool.query("UPDATE cadastral_analyses SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{sigpac}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(sigpac)]);
-    const updatedRow = { ...row, data: { ...(row.data || {}), sigpac } };
+    const updatedRow = await versionarFuenteAnalisis(pool, { id: row.id, usuario: req.session.user.id, isAdmin, componente: 'sigpac', datos: sigpac });
     let sourceDocument = null;
     let sourceDocumentWarning = null;
     try { sourceDocument = await registerSigpacExtract(updatedRow, req.session.user.id); }
@@ -1397,7 +1358,7 @@ app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next
       sourceDocumentId: sourceDocument?.id || null,
       sourceDocumentWarning,
     });
-    res.json({ ...sigpac, sourceDocument, sourceDocumentWarning });
+    res.json({ ...sigpac, sourceDocument, sourceDocumentWarning, dataVersion: updatedRow.data.dataVersion });
   } catch (error) { next(error); }
 });
 

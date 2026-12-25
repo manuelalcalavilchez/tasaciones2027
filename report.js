@@ -235,7 +235,7 @@ const estadoEs = (value) => ESTADO_ES[String(value || '').toLowerCase()] || stat
 const RESULTADO_AFECCION_ES = {
   interseccion_detectada: 'Intersección detectada',
   sin_interseccion_en_capa_comprobada: 'Sin intersección detectada en esta capa',
-  contacto_residual_por_tolerancia: 'Contacto residual por tolerancia (≤1 m²)',
+  contacto_residual_por_tolerancia: 'Contacto residual por tolerancia (hasta 1 m²)',
   contacto_en_borde_sin_solape: 'Contacto en borde, sin solape',
   elemento_proximo_sin_interseccion: 'Elemento próximo, sin intersección',
   no_comprobado_por_fallo_de_capa: 'No comprobado por fallo de la capa',
@@ -267,6 +267,7 @@ function salidaDe(data, analysis = {}) {
 
 function renderFirma(doc, firma) {
   const bloque = bloqueFirma(firma);
+  ensureSpace(doc, 150); // la firma no se parte entre páginas
   subTitle(doc, bloque.titulo);
   paragraph(doc, bloque.nota, { size: 8, color: COLORS.muted, gap: 0.3 });
   for (const linea of bloque.lineas) paragraph(doc, linea, { size: 9, gap: 0.35 });
@@ -387,9 +388,7 @@ function completeness(data, { geometry, map, annexes }) {
   const cultivoSigpacRef = recintoRef?.cultivo_declarado
     || (list(recintoRef?.cropDeclarations).length ? 'declarado' : null);
   const campanaSigpacRef = sigpac.campana || recintoRef?.campana
-    || recintoRef?.campana_recinto
-    || list(recintoRef?.cropDeclarations)
-      .map(crop => crop.campaignYear || crop.campana).find(Boolean) || null;
+    || recintoRef?.campana_recinto || null;
   const superficieRecintoRef = recintoRef ? superficieRecintoM2(recintoRef) : null;
   const solapeRecintoRef = recintoRef ? solapeM2De(recintoRef) : null;
   const faltanSigpac = [
@@ -833,6 +832,7 @@ export async function buildCadastralPdf(analysis, options = {}) {
       { emptyText: 'No constan subparcelas en los datos guardados: queda como no comprobado en esta generación, no como ausencia acreditada.' });
 
     // --- Mapa y trazabilidad ----------------------------------------------
+    if (map) ensureSpace(doc, 440); // titular + ortofoto, juntos
     sectionTitle(doc, 'Contexto cartográfico',
       'Geometría parcelaria INSPIRE y ortofotografía PNOA cuando el servicio está disponible.');
     if (map) {
@@ -918,15 +918,8 @@ export async function buildCadastralPdf(analysis, options = {}) {
       && otro.clasificacion === item.clasificacion) === index);
     const campaign = sigpac.campana_etiqueta || sigpac.campaign
       || (sigpac.campana ? `Campaña ${sigpac.campana}` : null)
-      || recintoPrincipal?.campana_etiqueta
-      || [...new Set(orderedRecintos.flatMap(item => [
-        ...(item.campana ? [`Campaña ${item.campana}`] : []),
-        ...list(item.cropDeclarations).map(crop => crop.campaignYear ? `Campaña ${crop.campaignYear}` : null),
-      ].filter(Boolean)))].join(', ')
-      || null;
-    const campanaIdentificada = Boolean(sigpac.campana || recintoPrincipal?.campana
-      || orderedRecintos.some(item => item.campana
-        || list(item.cropDeclarations).some(crop => crop.campaignYear || crop.campana)));
+      || recintoPrincipal?.campana_etiqueta || null;
+    const campanaIdentificada = Boolean(sigpac.campana || recintoPrincipal?.campana || recintoPrincipal?.campana_recinto);
     const campanaTexto = !campanaIdentificada ? null
       : /^campaña/i.test(String(campaign || '')) ? campaign : `Campaña ${campaign}`;
     const sigpacFecha = sigpac.fecha_consulta || sigpac.queriedAt || null;
@@ -958,7 +951,8 @@ export async function buildCadastralPdf(analysis, options = {}) {
         + `· Cultivo declarado: ${cultivoDeclaradoTexto(recintoPrincipal)} `
         + `· Superficie del recinto: ${superficieRecintoM2(recintoPrincipal) == null ? 'No disponible' : `${fmt(superficieRecintoM2(recintoPrincipal))} m² (${recintoPrincipal.superficie_recinto_fuente || principalInfo.superficie_recinto_fuente || 'fuente no etiquetada en datos guardados'})`} `
         + `· ${campaign || 'campaña no identificada por el servicio'}`
-        + `${principalInfo.es_residual_tolerancia ? ' · Principal solo residual por tolerancia (≤1 m²): no acredita cobertura.' : ''}`,
+        + (recintoPrincipal.atributos_recinfo ? ' · Atributos ampliados por consulta oficial FEGA por código completo (recinfo).' : '')
+        + `${principalInfo.es_residual_tolerancia ? ' · Principal solo residual por tolerancia (hasta 1 m²): no acredita cobertura.' : ''}`,
       { tone: 'pale' });
     } else if (orderedRecintos.length) {
       paragraph(doc, 'No se ha identificado recinto principal por mayor solape positivo en los datos guardados; '
@@ -1009,11 +1003,11 @@ export async function buildCadastralPdf(analysis, options = {}) {
         descartadosTecnicos.map(item => [
           item.sigpacReference || item.reference || 'No disponible',
           { candidato_sin_contacto: 'Candidato sin contacto', proximo: 'Próximo sin intersección',
-            tocante_borde: 'Tocante en borde (solape 0)', residual_tolerancia: 'Residual por tolerancia (≤1 m²)',
+            tocante_borde: 'Tocante en borde (solape 0)', residual_tolerancia: 'Residual por tolerancia (hasta 1 m²)',
             no_calculable: 'No calculable' }[item.clasificacion] || safe(item.clasificacion, 'Sin clasificar'),
           item.solape_m2 == null ? 'Sin solape positivo' : `${fmt(item.solape_m2)} m²`,
           item.distancia_min_m == null ? 'No consta' : `${fmt(item.distancia_min_m, 1)} m`,
-          item.detalle_tecnico || item.detalle || '—',
+          String(item.detalle_tecnico || item.detalle || '—').replaceAll('≤', 'hasta ').replaceAll('≥', 'al menos '),
         ]), [120, 110, 80, 80, 109]);
     }
     subTitle(doc, 'ALCANCE DE LA INFORMACIÓN AGRARIA');
@@ -1188,6 +1182,7 @@ export async function buildCadastralPdf(analysis, options = {}) {
     bullets(doc, [...glossary], { size: 8.5, color: COLORS.muted });
 
     // --- Conclusión del dossier -------------------------------------------
+    ensureSpace(doc, 198); // titular y la primera observación
     sectionTitle(doc, 'Conclusión del dossier',
       'Síntesis limitada a lo efectivamente comprobado en los datos guardados; no afirma más que las fuentes consultadas.');
     const confirmed = [];
@@ -1366,7 +1361,7 @@ export async function buildCadastralPdf(analysis, options = {}) {
     }
 
     const overlapRecintos = orderedRecintos.filter(item =>
-      isPrincipal(item) || Number(item.overlapM2 ?? item.overlapAreaM2 ?? item.intersectionM2 ?? 0) > 0);
+      isPrincipal(item) || Number(solapeM2De(item) ?? 0) > 0);
     const graphicalSource = overlapRecintos.length ? overlapRecintos : orderedRecintos;
     const graphicalPdfLinks = [...new Set(graphicalSource
       .map(item => item.sigpacReference || item.reference).filter(Boolean))]
@@ -1391,30 +1386,41 @@ export async function buildCadastralPdf(analysis, options = {}) {
       }
     }
 
+    const recursosOficiales = officialResourcesFor({ province: primary.province, reference });
+    const introPortales = territory.community
+      ? `Recursos nacionales y de ${territory.community} para una parcela de ${territory.province || primary.province || 'provincia no consta'}; nunca se ofrecen recursos de otra comunidad autónoma. Cada enlace anuncia si es descarga, visor o portal genérico.`
+      : 'Provincia no consta: se ofrecen solo recursos nacionales. Cada enlace anuncia si es descarga, visor o portal genérico.';
+    const notaAutenticidad = 'La aplicación no transforma un extracto en documento oficial. Los originales se descargan del organismo emisor '
+      + 'cuando este ofrece un fichero individual o un conjunto de datos. SIGPAC publica principalmente cartografía y datos geográficos '
+      + 'por campaña; no debe suponerse que exista un PDF oficial individual para cada recinto. '
+      + 'La consulta descriptiva y gráfica libre de Catastro no es una certificación. '
+      + 'Las certificaciones protegidas solo pueden obtenerse por los canales autorizados.';
+    // Evitar partir una lista corta de portales y dejar una nota o un enlace
+    // aislados en la última página. Se mide el texto real, sin suprimirlo ni
+    // reducir tipografía; si el bloque completo es mayor de una página, fluye.
+    const medir = (text, size, bold = false, lineGap = 1.5) => {
+      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size);
+      return doc.heightOfString(text, { width: CONTENT_WIDTH, lineGap });
+    };
+    const medirPortales = 42 + medir(introPortales, 8.5) + 10
+      + recursosOficiales.reduce((sum, resource) => sum
+        + medir(`${resource.category} · ${resource.title}`, 8.5, true)
+        + medir(describeResourceDestination(resource), 8.5, false, 2)
+        + medir(`${resource.publisher} · Formatos: ${list(resource.formats).join(', ') || 'no indicados'}. ${resource.note || ''}`, 8)
+        + 7, 0)
+      + 36 + medir(notaAutenticidad, 8, false, 3);
+    if (medirPortales <= CONTENT_BOTTOM - MARGIN && doc.y > MARGIN + 100) ensureSpace(doc, medirPortales);
     subTitle(doc, 'PORTALES Y DESCARGAS OFICIALES', 96);
-    paragraph(doc, territory.community
-      ? `Recursos nacionales y de ${territory.community} para una parcela de ${territory.province || primary.province || 'provincia no consta'}; nunca se ofrecen recursos de otra comunidad autónoma. `
-        + 'Cada enlace anuncia si es descarga, visor o portal genérico.'
-      : 'Provincia no consta: se ofrecen solo recursos nacionales. Cada enlace anuncia si es descarga, visor o portal genérico.',
-    { size: 8.5, color: COLORS.muted, gap: 0.25, lineGap: 1.5 });
-    for (const resource of officialResourcesFor({ province: primary.province, reference })) {
+    paragraph(doc, introPortales, { size: 8.5, color: COLORS.muted, gap: 0.25, lineGap: 1.5 });
+    for (const resource of recursosOficiales) {
       ensureSpace(doc, 52);
       paragraph(doc, `${resource.category} · ${resource.title}`, { size: 8.5, bold: true, gap: 0.02, lineGap: 1.5 });
       linkLine(doc, describeResourceDestination(resource), resource.url, 0.12);
       paragraph(doc, `${resource.publisher} · Formatos: ${list(resource.formats).join(', ') || 'no indicados'}. ${resource.note || ''}`,
         { size: 8, color: COLORS.muted, gap: 0.18, lineGap: 1.5 });
     }
-
-    // Nota corta de cierre: se reserva su alto real (~78 pt titular+texto),
-    // no los 124 pt genéricos, para que fluya tras los portales si cabe y no
-    // genere una última página casi vacía solo con esta nota.
     subTitle(doc, 'Nota sobre autenticidad y validez', 78);
-    paragraph(doc, 'La aplicación no transforma un extracto en documento oficial. Los originales se descargan del organismo emisor '
-      + 'cuando este ofrece un fichero individual o un conjunto de datos. SIGPAC publica principalmente cartografía y datos geográficos '
-      + 'por campaña; no debe suponerse que exista un PDF oficial individual para cada recinto. '
-      + 'La consulta descriptiva y gráfica libre de Catastro no es una certificación. '
-      + 'Las certificaciones protegidas solo pueden obtenerse por los canales autorizados.',
-    { size: 8, color: COLORS.muted });
+    paragraph(doc, notaAutenticidad, { size: 8, color: COLORS.muted });
 
     stampFooters(doc, `DOSSIER AGRARIO · DATOS Y FUENTES IDENTIFICADOS${informeId ? ` · ${informeId}` : ''}`);
     doc.end();

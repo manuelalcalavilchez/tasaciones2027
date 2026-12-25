@@ -173,14 +173,17 @@ test('finalidad y tipoSalida viajan al generador PDF en todos los caminos', () =
   assert.match(server, /function buildSalidaPayload\(data = \{\}, dossierOnly = DOSSIER_ONLY\)/);
   assert.match(server, /function withSalidaPayload\(analysisRow, dossierOnly = DOSSIER_ONLY\) \{[\s\S]*?tipoSalida: salida\.tipoSalida, finalidad: salida\.finalidad, salida,/);
   assert.match(server, /function withSalidaValuation\(row, dossierOnly = DOSSIER_ONLY\) \{[\s\S]*?tipoSalida: salida\.tipoSalida, finalidad: salida\.finalidad, salida,/);
-  // attachSourceDocuments envuelve con salida: lo reciben buildCadastralPdf
-  // (x3) y cada miembro de buildLotPdf (x2); la valoración se envuelve al
-  // construir documentedValuation (x2).
+  // Los tres generadores reciben la salida. El endpoint de descarga ya
+  // no genera PDF: recupera los bytes archivados y conserva la finalidad.
   assert.match(server, /return withSalidaPayload\(\{\s*\.\.\.row,/);
-  assert.equal((server.match(/buildCadastralPdf\(documentedAnalysis, \{ informeId: [^}]+\}\)/g) || []).length, 3);
-  assert.equal((server.match(/buildLotPdf\(lot, documentedMembers(?:, \{ informeId: [^}]+\})?\)/g) || []).length, 2);
-  assert.equal((server.match(/const documentedValuation = withSalidaValuation\(/g) || []).length, 2);
-  assert.equal((server.match(/buildValuationPdf\(documentedValuation, comps\.rows, \{ informeId: [^}]+\}\)/g) || []).length, 2);
+  assert.equal((server.match(/buildCadastralPdf\(documentedAnalysis, \{ informeId: [^}]+\}\)/g) || []).length, 1);
+  assert.equal((server.match(/buildLotPdf\(lot, documentedMembers, \{ informeId: [^}]+\}\)/g) || []).length, 1);
+  assert.equal((server.match(/const documentedValuation = withSalidaValuation\(/g) || []).length, 1);
+  assert.equal((server.match(/buildValuationPdf\(documentedValuation, comps\.rows, \{ informeId: [^}]+\}\)/g) || []).length, 1);
+  const download = server.split("app.get('/api/reports/:id/download'")[1].split("app.post('/api/cadastre/analyses'")[0];
+  assert.match(download, /leerReporteDb\(pool, report.id, req.session.user.id, isAdmin\)/);
+  assert.doesNotMatch(download, /build(?:Cadastral|Lot|Valuation)Pdf/);
+  assert.match(download, /LEGACY_REPORT_NOT_ARCHIVED/);
   // Persistencia en el JSON existente, sin migración.
   assert.match(server, /function normalizeAssumptionsWithSalida/);
   assert.match(server, /normalizeAssumptionsWithSalida\(req\.body \|\| \{\}\)/);

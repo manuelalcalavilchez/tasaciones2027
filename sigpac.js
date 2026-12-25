@@ -6,6 +6,11 @@ const MAX_PAGES = 3;
 const PAGE_SIZE = 1000;
 const MAX_FEATURES = 3000;
 const MAX_BYTES = 8 * 1024 * 1024;
+const RECINFO_BASE = 'https://sigpac-hubcloud.es/servicioconsultassigpac/query/recinfo/';
+const RECINFO_DOC = 'https://sigpac-hubcloud.es/html/csp/consultas/codigoSigPac.html';
+const MAX_RECINFO = 12;
+const RECINFO_CONCURRENCY = 4;
+const RECINFO_TIMEOUT_MS = 6000;
 export const TOLERANCIA_SOLAPE_M2 = 1;
 
 function numberOrNull(value) {
@@ -28,13 +33,16 @@ function sigpacKey(properties = {}) {
 
 function normalizeRecinto(feature) {
   const p = feature.properties || {};
-  const areaOficial = numberOrNull(firstValue(p, ['superficie', 'area', 'sup_recinto']));
+  const recinfo = feature.recinfo || null;
+  const areaOgc = numberOrNull(firstValue(p, ['superficie', 'area', 'sup_recinto']));
+  const areaOficial = areaOgc ?? recinfo?.superficie_m2 ?? null;
+  const useCode = firstValue(p, ['uso_sigpac', 'uso']) ?? recinfo?.uso_sigpac ?? null;
   const areaCalculada = areaOficial == null ? geometryAreaM2(feature.geometry) : null;
   const pendienteValor = numberOrNull(firstValue(p, ['pendiente_media', 'pendiente']));
   const pendienteUnidad = firstValue(p, ['pendiente_unidad', 'unidad_pendiente']);
   const altitudValor = numberOrNull(firstValue(p, ['altitud']));
   const altitudUnidad = firstValue(p, ['altitud_unidad', 'unidad_altitud']);
-  const campanaRecinto = firstValue(p, ['campana', 'ano_campana', 'exp_ano']);
+  const campanaRecinto = firstValue(p, ['campana', 'ano_campana', 'exp_ano']) ?? recinfo?.campana ?? null;
   return {
     id: feature.id ?? p.dn_pk ?? null,
     sigpacReference: sigpacKey(p),
@@ -50,12 +58,16 @@ function normalizeRecinto(feature) {
     areaM2: areaOficial ?? areaCalculada,
     superficie_recinto_m2: areaOficial ?? areaCalculada,
     superficie_recinto_oficial_m2: areaOficial,
-    superficie_recinto_fuente: areaOficial != null ? 'atributo oficial SIGPAC' : areaCalculada != null ? 'calculada desde geometría SIGPAC' : null,
-    superficie_recinto_metodo: areaOficial != null ? 'Atributo de superficie devuelto por el servicio SIGPAC.' : areaCalculada != null ? 'Área geodésica calculada (@turf/area, WGS84) desde la geometría del recinto SIGPAC; no es el atributo oficial.' : null,
+    superficie_recinto_fuente: areaOficial != null ? areaOgc == null ? 'atributo oficial SIGPAC (recinfo; ha a m²)' : 'atributo oficial SIGPAC' : areaCalculada != null ? 'calculada desde geometría SIGPAC' : null,
+    superficie_recinto_metodo: areaOficial != null ? areaOgc == null ? 'Atributo recinfo en hectáreas multiplicado por 10.000; no altera el solape geométrico.' : 'Atributo de superficie devuelto por el servicio SIGPAC.' : areaCalculada != null ? 'Área geodésica calculada (@turf/area, WGS84) desde la geometría del recinto SIGPAC; no es el atributo oficial.' : null,
     // Uso SIGPAC y cultivo declarado son conceptos distintos: nunca se
     // rellena uno con el otro. El cultivo se añade al unir declaraciones.
-    useCode: firstValue(p, ['uso_sigpac', 'uso']),
-    uso_sigpac: firstValue(p, ['uso_sigpac', 'uso']),
+    useCode,
+    uso_sigpac: useCode,
+    atributos_recinfo: recinfo ? { url: recinfo.url, fecha_consulta: recinfo.fecha_consulta,
+      superficie_ha: recinfo.superficie_ha, uso_sigpac: recinfo.uso_sigpac,
+      campana: recinfo.campana, metodo: 'Consulta oficial por identidad completa de recinto' } : null,
+    campana_recinto_alcance: recinfo ? 'Campaña vigente según el catálogo del servicio de consultas; año no inferido.' : null,
     cultivo_declarado: null,
     // Campos heredados (compatibilidad): la unidad NO está confirmada por el
     // servicio; los campos pendiente_*/altitud_* son los autoritativos.
@@ -101,10 +113,10 @@ function normalizeCrop(feature) {
   };
 }
 
-async function getJson(url) {
+async function getJson(url, timeoutMs = 25000) {
   const response = await fetch(url, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'application/geo+json, application/json' },
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`SIGPAC HTTP ${response.status}`);
   const declaredLength = Number(response.headers.get('content-length'));
@@ -157,6 +169,62 @@ function sourceRecord(collection, status, accessedAt, warning = null) {
   };
 }
 
+// El servicio OGC abreviado puede no publicar el uso ni la superficie.
+ // El servicio oficial recinfo devuelve hectáreas, no m²; nunca reutilizar
+ // su geometría ni cambiar la relación espacial ya calculada con OGC.
+export function normalizarRecinfo(rows, expectedKey, fechaConsulta) {
+  if (!/^\d+(?:\/\d+){6}$/.test(expectedKey || '') || !Array.isArray(rows) || rows.length !== 1) return null;
+  const row = rows[0];
+  if (!row || sigpacKey(row) !== expectedKey) return null;
+  const ha = numberOrNull(row.superficie);
+  const surfaceM2 = ha != null && ha > 0 && Number.isFinite(ha * 10000) ? Number((ha * 10000).toFixed(4)) : null;
+  const uso = typeof row.uso_sigpac === 'string' && /^[A-Z0-9]{2,3}$/.test(row.uso_sigpac) ? row.uso_sigpac : null;
+  const year = firstValue(row, ['campana', 'ano_campana']);
+  const campana = /^\d{4}$/.test(String(year ?? '')) ? String(year) : null;
+  if (surfaceM2 == null && !uso && !campana) return null;
+  return { url: RECINFO_BASE + expectedKey + '.json', fecha_consulta: fechaConsulta,
+    superficie_ha: surfaceM2 != null ? ha : null, superficie_m2: surfaceM2, uso_sigpac: uso, campana };
+}
+
+async function recuperarRecinfo(recinto, get = getJson) {
+  const clave = recinto.sigpacReference;
+  if (!/^\d+(?:\/\d+){6}$/.test(clave || '')) return null;
+  const fechaConsulta = new Date().toISOString();
+  const url = RECINFO_BASE + clave + '.json';
+  const base = { ...sourceRecord('recintos', 'partial', fechaConsulta),
+    name: 'FEGA — Servicio de Consultas SIGPAC',
+    service: 'Recinfo por código completo de recinto ' + clave,
+    url, datasetDate: 'Campaña vigente según catálogo FEGA; el año solo se registra si viene explícitamente en la respuesta.',
+    license: 'CC BY 4.0 según catálogo de servicios SIGPAC', licenseStatus: 'conditions',
+    licenseUrl: 'https://sigpac-hubcloud.es/html/csp/descServicio.html',
+    attribution: 'FEGA / SIGPAC — consulta por código, ' + RECINFO_DOC };
+  try {
+    const record = normalizarRecinfo(await get(url, RECINFO_TIMEOUT_MS), clave, fechaConsulta);
+    return { clave, record, source: { ...base, status: record ? 'ok' : 'partial',
+      warning: record ? null : 'Respuesta vacía, ambigua, sin atributos utilizables o identidad no coincidente.' } };
+  } catch (error) {
+    return { clave, record: null, source: { ...base, status: 'unavailable', warning: 'Consulta recinfo no disponible.' } };
+  }
+}
+
+export async function completarRecintosRecinfo(features, analisis, get = getJson) {
+  // Se consultan únicamente recintos con intersección positiva significativa,
+  // ordenados por solape. No se consultan candidatos, tocantes ni residuales.
+  const needed = analisis.recintos.filter(r => r.clasificacion === 'interseccion'
+    && r.sigpacReference && (!r.uso_sigpac || r.superficie_recinto_oficial_m2 == null));
+  const distinct = [...new Map(needed.map(r => [r.sigpacReference, r])).values()];
+  const requested = distinct.slice(0, MAX_RECINFO);
+  const responses = [];
+  for (let i = 0; i < requested.length; i += RECINFO_CONCURRENCY) {
+    responses.push(...await Promise.all(requested.slice(i, i + RECINFO_CONCURRENCY).map(r => recuperarRecinfo(r, get))));
+  }
+  const valid = responses.filter(Boolean);
+  const byKey = new Map(valid.filter(r => r.record).map(r => [r.clave, r.record]));
+  return { features: features.map(f => byKey.has(sigpacKey(f.properties))
+      ? { ...f, recinfo: byKey.get(sigpacKey(f.properties)) } : f),
+    sources: valid.map(r => r.source), skipped: distinct.length - requested.length };
+}
+
 function resumenCandidato(recinto) {
   // Sin uso/cultivo/geometría: un vecino descartado no se presenta como de la parcela.
   return {
@@ -171,11 +239,11 @@ function resumenCandidato(recinto) {
 
 function enriquecerAtributos(recinto, cropDeclarations, fechaConsulta) {
   const cultivos = [...new Set(cropDeclarations.map(c => c.cultivo_declarado).filter(Boolean).map(String))];
-  const campanas = [...new Set([
-    ...cropDeclarations.map(c => c.campana).filter(Boolean),
-    ...(recinto.campana_recinto ? [recinto.campana_recinto] : []),
-  ])];
-  const campana = campanas.length === 1 ? campanas[0] : null;
+  // La campaña publicada para cultivo declarado puede ser anterior a la
+  // del recinto. No trasladar un año de declaración al recinto.
+  const campanasDeclaradas = [...new Set(cropDeclarations.map(c => c.campana).filter(Boolean))];
+  const campana = recinto.campana_recinto ?? null;
+  const campanas = campana ? [campana] : [];
   const atributos_estado = {
     uso_sigpac: recinto.uso_sigpac ? 'correcto' : 'no_disponible',
     cultivo_declarado: cultivos.length ? 'correcto' : 'no_disponible',
@@ -194,7 +262,8 @@ function enriquecerAtributos(recinto, cropDeclarations, fechaConsulta) {
     cultivos_declarados: cultivos,
     campana,
     campanas,
-    campana_etiqueta: campana ? `Campaña ${campana}` : campanas.length > 1 ? `Campañas declaradas: ${campanas.join(', ')}` : 'campaña no identificada por el servicio',
+    campanas_declaradas: campanasDeclaradas,
+    campana_etiqueta: campana ? `Campaña ${campana}` : 'campaña no identificada por el servicio',
     fecha_consulta: fechaConsulta,
     atributos_estado,
     estado_atributos: esencialesOk ? 'correcto' : 'parcial',
@@ -346,16 +415,28 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
       cropDeclarationsCount: 0, sources, warnings: sources.map(source => source.warning),
     };
   }
-  const analisis = analyzeSigpacFeatures(
-    recintoResult?.features || [],
-    cropResult?.features || [],
-    parcelGeometry,
-    { fechaConsulta: accessedAt },
-  );
+  const originalFeatures = recintoResult?.features || [];
+  const cropFeatures = cropResult?.features || [];
+  let analisis = analyzeSigpacFeatures(originalFeatures, cropFeatures, parcelGeometry, { fechaConsulta: accessedAt });
+  const supplement = await completarRecintosRecinfo(originalFeatures, analisis);
+  if (supplement.sources.length) {
+    // Una sola fila en la trazabilidad general; cada consulta con su URL,
+    // fecha y resultado completos se conserva aparte para auditoría.
+    const allGood = supplement.sources.every(source => source.status === 'ok');
+    const allFailed = supplement.sources.every(source => source.status === 'unavailable');
+    sources.push({ ...supplement.sources[0],
+      service: 'Recinfo por código de recinto (' + supplement.sources.length + ' consultas)',
+      url: RECINFO_DOC, accessTimes: supplement.sources.map(source => source.accessedAt),
+      status: allGood ? 'ok' : allFailed ? 'unavailable' : 'partial',
+      warning: allGood ? null : 'Hay consultas de atributos no disponibles o parciales.' });
+    analisis = analyzeSigpacFeatures(supplement.features, cropFeatures, parcelGeometry, { fechaConsulta: accessedAt });
+  }
   const truncated = Boolean(recintoResult?.truncated || cropResult?.truncated);
   const parcial = !recintoResult || !cropResult || truncated || analisis.estado !== 'correcto';
   const status = parcial ? 'partial' : 'ok';
   const warnings = [...analisis.avisos];
+  if (supplement.skipped) warnings.push('Límite de consultas de atributos recinfo alcanzado; algunos recintos conservan atributos parciales.');
+  if (supplement.sources.some(source => source.status !== 'ok')) warnings.push('Alguna consulta oficial de atributos por código no devolvió datos utilizables; no se han inventado.');
   if (!recintoResult) warnings.push(`No se han podido consultar los recintos SIGPAC: ${sources[0].warning}`);
   if (!cropResult) warnings.push(`No se han podido consultar los cultivos declarados: ${sources[1].warning}`);
   if (truncated) warnings.push('La consulta SIGPAC ha alcanzado el límite de páginas o elementos; los resultados pueden estar incompletos.');
@@ -384,6 +465,7 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
     recintosCount: analisis.recintos.length,
     cropDeclarationsCount: analisis.recintos.reduce((total, item) => total + item.cropDeclarations.length, 0),
     recintos: analisis.recintos,
+    recinfo_consultas: supplement.sources,
     sources,
     warnings,
     limits: { maxPagesPerCollection: MAX_PAGES, pageSize: PAGE_SIZE, maxFeaturesPerCollection: MAX_FEATURES },

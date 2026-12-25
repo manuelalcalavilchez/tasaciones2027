@@ -249,7 +249,7 @@ export async function generarAceptacion({ directorioSalida, vivo = true } = {}) 
       id: informeDossierId, referencia: REFERENCIA_CONTROL, tipoSalida: 'dossier_sin_valor',
       finalidad: null, versionDatos: analysis.data.dataVersion,
       versionPlantilla: PLANTILLAS_VERSION, plantilla: 'dossier_sin_valor',
-      estado: /BORRADOR \/ INCOMPLETO/.test(verDossier.text) ? 'borrador' : 'emitido',
+      estado: 'borrador',
     },
     snapshot: { estadoServicios, principalSigpac: principal || null, contraste: analysis.data.contrasteSuperficies },
   });
@@ -275,7 +275,7 @@ export async function generarAceptacion({ directorioSalida, vivo = true } = {}) 
       finalidad: 'otra', versionDatos: 'fixture-prueba-v1',
       versionPlantilla: PLANTILLAS_VERSION, plantilla: 'informe_valoracion',
       fechaValoracion: row.valuation_date,
-      estado: /BORRADOR \/ INCOMPLETO/.test(verFixture.text) ? 'borrador' : 'emitido',
+      estado: 'borrador',
     },
     snapshot: { calculations },
   });
