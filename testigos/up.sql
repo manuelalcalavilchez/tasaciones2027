@@ -48,4 +48,18 @@ CREATE TRIGGER fijo BEFORE UPDATE ON testigos.dato FOR EACH ROW EXECUTE FUNCTION
 CREATE TRIGGER fijo BEFORE UPDATE ON testigos.sesion FOR EACH ROW EXECUTE FUNCTION testigos.fijo();
 CREATE TRIGGER fijo BEFORE UPDATE ON testigos.decision FOR EACH ROW EXECUTE FUNCTION testigos.fijo();
 CREATE TRIGGER fijo BEFORE UPDATE ON testigos.anexo FOR EACH ROW EXECUTE FUNCTION testigos.fijo();
+-- El planificador no necesita acceso a los datos brutos ni DELETE arbitrario.
+CREATE FUNCTION testigos.purgar_vencidos() RETURNS void LANGUAGE plpgsql
+ SECURITY DEFINER SET search_path = pg_catalog AS $$
+BEGIN
+ DELETE FROM testigos.sesion s WHERE s.purgar <= now()
+   OR EXISTS (
+    SELECT FROM testigos.licencia l
+    WHERE s.contenido->'licencias' ? l.id
+      AND (l.conservar_hasta <= now() OR NOT l.almacenar OR NOT l.auditoria)
+   );
+ DELETE FROM testigos.dato d USING testigos.licencia l
+ WHERE d.licencia=l.id AND (l.conservar_hasta<=now() OR NOT l.almacenar OR NOT l.auditoria);
+END $$;
+REVOKE ALL ON FUNCTION testigos.purgar_vencidos() FROM PUBLIC;
 COMMIT;
