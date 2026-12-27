@@ -13,6 +13,212 @@ const RECINFO_CONCURRENCY = 4;
 const RECINFO_TIMEOUT_MS = 6000;
 export const TOLERANCIA_SOLAPE_M2 = 1;
 
+const FEGA_ATOM_URL = 'https://www.fega.gob.es/atom/es.fega.sigpac.xml';
+const FEGA_RECINTOS_MODEL_URL = 'https://sigpac-hubcloud.es/html/sdsigpac/modelos/recintos-SIGPAC.html';
+const FEGA_CROPS_MODEL_URL = 'https://sigpac-hubcloud.es/html/sdsigpac/modelos/cultivos-declarados-SIGPAC.html';
+const FEGA_MVT_DOC_URL = 'https://sigpac-hubcloud.es/html/mvt/descServicio.html';
+const MVT_BASE = 'https://sigpac-hubcloud.es/mvt';
+const MVT_ZOOM = 15;
+const MAX_MVT_TILES = 12;
+const MVT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const mvtTileCache = new Map();
+const mvtTileInFlight = new Map();
+const FEGA_METADATA_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+let fegaCampaignMetadataCache = null;
+let fegaCampaignMetadataCacheExpiresAt = 0;
+let fegaCampaignMetadataInFlight = null;
+export function parseFegaCampaignFeed(xml) {
+  const feedUpdated = xml.match(/<updated>\s*([^<]+)\s*<\/updated>/i)?.[1]?.trim() || null;
+  const datasets = {};
+  for (const match of xml.matchAll(/<entry>([\s\S]*?)<\/entry>/gi)) {
+    const entry = match[1];
+    const title = entry.match(/<title>\s*([^<]+)\s*<\/title>/i)?.[1]?.trim() || '';
+    const updatedAt = entry.match(/<updated>\s*([^<]+)\s*<\/updated>/i)?.[1]?.trim() || null;
+    const enclosure = entry.match(/<link\b(?=[^>]*\brel=["']enclosure["'])[^>]*\bhref=["']([^"']+)["'][^>]*\/?\s*>/i)?.[1] || null;
+    const recinto = title.match(/Recintos SIGPAC de (\d{4})/i);
+    const crops = title.match(/Cultivo declarado SIGC de (\d{4})/i);
+    if (recinto) {
+      const year = Number(recinto[1]);
+      if (!datasets.recintos || year > datasets.recintos.campaignYear) datasets.recintos = { campaignYear: year, updatedAt, feedUrl: enclosure || ('https://www.fega.gob.es/atom/es.fega.sigpac.rec.' + year + '.xml') };
+    }
+    if (crops) {
+      const year = Number(crops[1]);
+      if (!datasets.cultivoDeclarado || year > datasets.cultivoDeclarado.campaignYear) datasets.cultivoDeclarado = { campaignYear: year, updatedAt, feedUrl: enclosure || ('https://www.fega.gob.es/atom/es.fega.sigpac.cd.' + year + '.xml') };
+    }
+  }
+  return { feedUrl: FEGA_ATOM_URL, feedUpdated, datasets, license: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/', attribution: 'Fondo Español de Garantía Agraria (FEGA) — autor y propietario de la información.' };
+}
+
+export function parseFegaDatasetFeed(xml) {
+  const updatedAt = xml.match(/<updated>\s*([^<]+)\s*<\/updated>/i)?.[1]?.trim() || null;
+  for (const match of xml.matchAll(/<link\b([^>]*)\/?\s*>/gi)) {
+    const attrs = match[1];
+    const rel = attrs.match(/\brel=["']([^"']+)["']/i)?.[1] || '';
+    const type = attrs.match(/\btype=["']([^"']+)["']/i)?.[1] || '';
+    const href = attrs.match(/\bhref=["']([^"']+)["']/i)?.[1] || null;
+    if (rel === 'enclosure' && type.toLowerCase().includes('geopackage') && href) return { updatedAt, downloadIndexUrl: href, format: 'GeoPackage ZIP' };
+  }
+  return { updatedAt, downloadIndexUrl: null, format: null };
+}
+
+async function fetchFegaDatasetFeed(dataset) {
+  const feed = new URL(dataset.feedUrl);
+  if(feed.origin!=='https://www.fega.gob.es' || !feed.pathname.startsWith('/atom/')) throw Error('Distribución FEGA no reconocida');
+  const response = await fetch(dataset.feedUrl, {redirect:'error', headers: { 'User-Agent': USER_AGENT, Accept: 'application/atom+xml, application/xml, text/xml' }, signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error('FEGA dataset feed HTTP ' + response.status);
+  const xml = await response.text();
+  if (Buffer.byteLength(xml, 'utf8') > MAX_BYTES || !/<feed\b/i.test(xml)) throw new Error('El feed de distribución FEGA no es válido.');
+  return { ...dataset, ...parseFegaDatasetFeed(xml) };
+}
+
+async function loadFegaCampaignMetadata() {
+  const response = await fetch(FEGA_ATOM_URL, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/atom+xml, application/xml, text/xml' }, signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error('FEGA Atom HTTP ' + response.status);
+  const xml = await response.text();
+  if (Buffer.byteLength(xml, 'utf8') > MAX_BYTES || !/<feed\b/i.test(xml)) throw new Error('El catálogo Atom de FEGA no ha devuelto un feed válido.');
+  const metadata = parseFegaCampaignFeed(xml);
+  if (!metadata.datasets.recintos || !metadata.datasets.cultivoDeclarado) throw new Error('El catálogo FEGA no identifica ambas campañas SIGPAC.');
+  const datasets = await Promise.all([
+    fetchFegaDatasetFeed(metadata.datasets.recintos),
+    fetchFegaDatasetFeed(metadata.datasets.cultivoDeclarado),
+  ]);
+  return { ...metadata, datasets: { recintos: datasets[0], cultivoDeclarado: datasets[1] } };
+}
+
+async function fetchFegaCampaignMetadata() {
+  if (fegaCampaignMetadataCache && Date.now() < fegaCampaignMetadataCacheExpiresAt) return fegaCampaignMetadataCache;
+  if (fegaCampaignMetadataInFlight) return fegaCampaignMetadataInFlight;
+  fegaCampaignMetadataInFlight = loadFegaCampaignMetadata();
+  try {
+    fegaCampaignMetadataCache = await fegaCampaignMetadataInFlight;
+    fegaCampaignMetadataCacheExpiresAt = Date.now() + FEGA_METADATA_CACHE_TTL_MS;
+    return fegaCampaignMetadataCache;
+  } finally {
+    fegaCampaignMetadataInFlight = null;
+  }
+}
+
+function clearFegaCampaignMetadataCache() {
+  fegaCampaignMetadataCache = null;
+  fegaCampaignMetadataCacheExpiresAt = 0;
+  fegaCampaignMetadataInFlight = null;
+}
+
+function lonLatToMvtTile(lon, lat, zoom = MVT_ZOOM) {
+  const n = 2 ** zoom;
+  const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+  const radians = clampedLat * Math.PI / 180;
+  const x = Math.floor((lon + 180) / 360 * n);
+  const y = Math.floor((1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2 * n);
+  return { x: Math.max(0, Math.min(n - 1, x)), y: Math.max(0, Math.min(n - 1, y)) };
+}
+
+async function fetchMvtTile(z, x, y) {
+  const key = z + '/' + x + '/' + y;
+  const cached = mvtTileCache.get(key);
+  if (cached && Date.now() < cached.expiresAt) return cached.properties;
+  if (mvtTileInFlight.has(key)) return mvtTileInFlight.get(key);
+  const request = (async () => {
+    const url = MVT_BASE + '/recinto@3857@geojson/' + z + '/' + x + '/' + y + '.geojson';
+    const response = await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/geo+json, application/json' },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) throw new Error('SIGPAC MVT HTTP ' + response.status + ' en tile ' + key);
+    const text = await response.text();
+    if (Buffer.byteLength(text, 'utf8') > MAX_BYTES) throw new Error('Tile SIGPAC MVT demasiado grande: ' + key);
+    const payload = JSON.parse(text);
+    if (!Array.isArray(payload.features)) throw new Error('Tile SIGPAC MVT sin colección de entidades: ' + key);
+    const properties = payload.features.map(feature => feature?.properties || {}).filter(item => Object.keys(item).length);
+    if(mvtTileCache.size>=48) mvtTileCache.delete(mvtTileCache.keys().next().value);
+    mvtTileCache.set(key, { properties, expiresAt: Date.now() + MVT_CACHE_TTL_MS });
+    while (mvtTileCache.size > 512) mvtTileCache.delete(mvtTileCache.keys().next().value);
+    return properties;
+  })();
+  mvtTileInFlight.set(key, request);
+  try {
+    return await request;
+  } finally {
+    mvtTileInFlight.delete(key);
+  }
+}
+
+async function fetchMvtRecintoAttributes(parcelGeometry) {
+  const bbox = geometryBbox(parcelGeometry);
+  const northWest = lonLatToMvtTile(bbox[0], bbox[3]);
+  const southEast = lonLatToMvtTile(bbox[2], bbox[1]);
+  const padding = 0;
+  const tileLimit = 2 ** MVT_ZOOM - 1;
+  const minX = Math.max(0, Math.min(northWest.x, southEast.x) - padding);
+  const maxX = Math.min(tileLimit, Math.max(northWest.x, southEast.x) + padding);
+  const minY = Math.max(0, Math.min(northWest.y, southEast.y) - padding);
+  const maxY = Math.min(tileLimit, Math.max(northWest.y, southEast.y) + padding);
+  const tileCount=(maxX-minX+1)*(maxY-minY+1);
+  if(tileCount>MAX_MVT_TILES) return {status:'partial',attributes:new Map(),tileCount,warning:'Extensión superior al límite de consulta MVT.'};
+  const tiles = [];
+  for (let x = minX; x <= maxX; x += 1) for (let y = minY; y <= maxY; y += 1) tiles.push({ x, y });
+  if (!tiles.length || tiles.length > MAX_MVT_TILES) {
+    return { status: 'partial', attributes: new Map(), tileCount: tiles.length, warning: 'La extensión requiere ' + tiles.length + ' tiles MVT; el máximo permitido es ' + MAX_MVT_TILES + '.' };
+  }
+  const results = await Promise.allSettled(tiles.map(tile => fetchMvtTile(MVT_ZOOM, tile.x, tile.y)));
+  const attributes = new Map();
+  const failures = [];
+  for (let index = 0; index < results.length; index += 1) {
+    const result = results[index];
+    if (result.status === 'rejected') {
+      failures.push(result.reason?.message || 'Error MVT desconocido');
+      continue;
+    }
+    for (const properties of result.value) {
+      const key = sigpacKey(properties);
+      if (!key) continue;
+      attributes.set(key, {
+        uso_sigpac: firstValue(properties, ['uso_sigpac']),
+        pendiente_media: firstValue(properties, ['pendiente_media']),
+        altitud: firstValue(properties, ['altitud']),
+        coef_regadio: firstValue(properties, ['coef_regadio']),
+        incidencias: firstValue(properties, ['incidencias']),
+        region: firstValue(properties, ['region']),
+      });
+    }
+  }
+  return {
+    status: failures.length ? 'partial' : 'ok',
+    attributes,
+    tileCount: tiles.length,
+    matchedFeatureCount: attributes.size,
+    warning: failures.length ? failures.join('; ') : null,
+  };
+}
+
+function clearSigpacMvtCache() {
+  mvtTileCache.clear();
+  mvtTileInFlight.clear();
+}
+
+function mvtSourceRecord(status, accessedAt, campaignMetadata, warning = null) {
+  const dataset = campaignMetadata?.datasets?.recintos;
+  return {
+    name: 'SIGPAC — atributos de recintos MVT',
+    service: 'MVT GeoJSON tiles · enriquecimiento de uso, pendiente, altitud y regadío',
+    url: MVT_BASE + '/recinto@3857@geojson/{z}/{x}/{y}.geojson',
+    officialPublisher: 'Fondo Español de Garantía Agraria (FEGA)',
+    officialFeedUrl: FEGA_ATOM_URL,
+    officialDatasetFeedUrl: dataset?.feedUrl || null,
+    modelUrl: FEGA_RECINTOS_MODEL_URL,
+    documentationUrl: FEGA_MVT_DOC_URL,
+    campaignYear: dataset?.campaignYear ?? null,
+    license: campaignMetadata?.license || null,
+    licenseStatus: campaignMetadata ? 'confirmed_official_fega_atom_feed' : 'unverified',
+    licenseUrl: campaignMetadata?.licenseUrl || FEGA_ATOM_URL,
+    attribution: campaignMetadata?.attribution || 'Atribución FEGA pendiente de verificar.',
+    accessedAt,
+    status,
+    warning,
+  };
+}
+
+
 function numberOrNull(value) {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
@@ -34,7 +240,7 @@ function sigpacKey(properties = {}) {
 function normalizeRecinto(feature) {
   const p = feature.properties || {};
   const recinfo = feature.recinfo || null;
-  const areaOgc = numberOrNull(firstValue(p, ['superficie', 'area', 'sup_recinto']));
+  const areaOgc = numberOrNull(firstValue(p, ['superficie', 'area', 'sup_recinto', 'dn_surface']));
   const areaOficial = areaOgc ?? recinfo?.superficie_m2 ?? null;
   const useCode = firstValue(p, ['uso_sigpac', 'uso']) ?? recinfo?.uso_sigpac ?? null;
   const areaCalculada = areaOficial == null ? geometryAreaM2(feature.geometry) : null;
@@ -84,7 +290,7 @@ function normalizeRecinto(feature) {
     altitud_detalle_tecnico: altitudValor == null ? 'El servicio no devuelve altitud para este recinto.' : altitudUnidad ? `Altitud ${altitudValor} ${altitudUnidad} según el servicio.` : `Altitud devuelta por el servicio: ${altitudValor} (unidad no confirmada; no se afirma en el resumen).`,
     campana_recinto: campanaRecinto == null ? null : String(campanaRecinto),
     irrigationCoefficient: numberOrNull(firstValue(p, ['coef_regadio'])),
-    pastureEligibilityPct: numberOrNull(firstValue(p, ['subvencionabilidad'])),
+    pastureEligibilityPct: numberOrNull(firstValue(p, ['subvencionabilidad', 'csp'])),
     incidents: firstValue(p, ['incidencias']),
     regionCode: firstValue(p, ['region']),
     geometry: feature.geometry || null,
@@ -399,6 +605,7 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
   const collections = await Promise.allSettled([
     fetchCollection('recintos', bbox),
     fetchCollection('cultivo_declarado', bbox),
+    fetchFegaCampaignMetadata(),
   ]);
   const recintoResult = collections[0].status === 'fulfilled' ? collections[0].value : null;
   const cropResult = collections[1].status === 'fulfilled' ? collections[1].value : null;
@@ -415,7 +622,23 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
       cropDeclarationsCount: 0, sources, warnings: sources.map(source => source.warning),
     };
   }
-  const originalFeatures = recintoResult?.features || [];
+  const campaignMetadata=collections[2].value ?? null;
+  let originalFeatures = recintoResult?.features || [];
+  // Complementar solo atributos ausentes. La campaña del catálogo no acredita la de una finca.
+  if(originalFeatures.some(f=>!firstValue(f.properties||{},['uso_sigpac','uso']))){
+    const tiles=await fetchMvtRecintoAttributes(parcelGeometry).catch(()=>null);
+    sources.push(mvtSourceRecord(tiles?.status||'unavailable',accessedAt,campaignMetadata,tiles?.warning));
+    originalFeatures=originalFeatures.map(feature=>{
+      const properties={...feature.properties};
+      const attrs=tiles?.attributes.get(sigpacKey(properties));
+      if(!attrs) return feature;
+      for(const [key,value] of Object.entries(attrs)){
+        if(value==null || properties[key]!=null || (key==='uso_sigpac' && properties.uso)) continue;
+        properties[key]=value;
+      }
+      return {...feature,properties};
+    });
+  }
   const cropFeatures = cropResult?.features || [];
   let analisis = analyzeSigpacFeatures(originalFeatures, cropFeatures, parcelGeometry, { fechaConsulta: accessedAt });
   const supplement = await completarRecintosRecinfo(originalFeatures, analisis);
@@ -450,6 +673,11 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
     estado: parcial ? 'parcial' : 'correcto',
     queriedAt: accessedAt,
     fecha_consulta: accessedAt,
+    campaignMetadata,
+    agrarianCoverageStatus: !analisis.recintos.length ? 'partial' :
+      analisis.recintos.some(item=>!item.useCode)?'unverified':
+      analisis.recintos.every(item=>item.useCode==='ZU')?'urban_only':
+      analisis.recintos.some(item=>item.useCode==='ZU')?'mixed':'covered',
     campaign: analisis.campana_etiqueta,
     campana: analisis.campana,
     campana_etiqueta: analisis.campana_etiqueta,
@@ -472,4 +700,4 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
   };
 }
 
-export const sigpacInternals = { sigpacKey, normalizeRecinto, normalizeCrop };
+export const sigpacInternals = { fetchFegaCampaignMetadata, clearFegaCampaignMetadataCache, clearSigpacMvtCache, fetchMvtRecintoAttributes, parseFegaCampaignFeed, parseFegaDatasetFeed, sigpacKey, normalizeRecinto, normalizeCrop };

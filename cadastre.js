@@ -390,3 +390,11 @@ export const CARTOGRAPHIC_SOURCES = {
   ignRaster: { url: IGN_RASTER_WMS, layer: 'mtn_rasterizado', version: '1.3.0' },
   catastro: { url: CATASTRO_WMS, layer: 'Catastro', version: '1.1.1' },
 };
+
+export async function fetchIgnRasterMap(geometry, width = 1100, height = 760) {
+  return fetchWmsMap({ url: IGN_RASTER_WMS, layers: 'mtn_rasterizado', version: '1.3.0', geometry, width, height, transparent: false });
+}
+
+export async function fetchCadastralMap(geometry, width = 1100, height = 760) {
+  return fetchWmsMap({ url: CATASTRO_WMS, layers: 'Catastro', version: '1.1.1', geometry, width, height, transparent: false });
+}
