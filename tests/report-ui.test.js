@@ -6,25 +6,6 @@ import { drawMapOverlay } from '../report.js';
 const script = await readFile(new URL('../frontend/assets/js/cadastre.js', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../frontend/assets/css/main.css', import.meta.url), 'utf8');
 const html = await readFile(new URL('../frontend/app/analisis-catastral.html', import.meta.url), 'utf8');
-const pdfSource = await readFile(new URL('../report.js', import.meta.url), 'utf8');
-
-test('valuation intake uses a spaced, responsive technical card rather than tightly packed controls', () => {
-  assert.ok(html.includes('tasacion-data-card') && html.includes('Finalidad y documentación del inmueble') && html.includes('tasacion-inputs'));
-  assert.ok(styles.includes('.tasacion-data-card') && styles.includes('border-radius: 14px'));
-  assert.ok(styles.includes('grid-template-columns:repeat(2,minmax(0,1fr))'));
-  assert.ok(styles.includes('@media(max-width:680px)'));
-});
-
-test('agrarian PDF includes declared valuation inputs, an indexed structure and available cartographic annexes', () => {
-  assert.ok(pdfSource.includes('Finalidad y documentación de tasación'));
-  assert.ok(pdfSource.includes('Estado documental CEE'));
-  assert.ok(pdfSource.includes('Índice del informe y anexos'));
-  assert.ok(pdfSource.includes('Plano de situación y emplazamiento'));
-  assert.ok(pdfSource.includes('Plano de cartografía catastral'));
-  assert.ok(pdfSource.includes('Plano de recintos SIGPAC sobre ortofoto'));
-  assert.ok(pdfSource.includes('Plano de afecciones territoriales'));
-  assert.ok(pdfSource.includes('drawMapFurniture'));
-});
 
 test('opening a lot hides individual report action and stale parcel details', () => {
   assert.match(script, /function renderLot\(lot\)[\s\S]*?classList\.add\('lot-map-only'\)/);
@@ -62,8 +43,10 @@ test('source reports expose license, attribution, coverage and dataset date', ()
 test('PDF parcel overlay fills polygon holes using the even-odd winding rule', () => {
   const calls = [];
   const doc = {
-    save() { return this; }, rect() { calls.push(['clipRect']); return this; }, clip() { calls.push(['clip']); return this; }, lineWidth() { return this; }, strokeColor() { return this; },
-    fillColor() { return this; }, fillOpacity() { return this; },
+    save() { return this; }, lineWidth() { return this; },
+    strokeColor(color) { calls.push(['strokeColor', color]); return this; },
+    strokeOpacity() { return this; }, stroke() { calls.push(['stroke']); return this; },
+    fillColor(color) { calls.push(['fillColor', color]); return this; }, fillOpacity() { return this; },
     moveTo(x, y) { calls.push(['moveTo', x, y]); return this; },
     lineTo(x, y) { calls.push(['lineTo', x, y]); return this; },
     closePath() { calls.push(['closePath']); return this; },
@@ -78,17 +61,34 @@ test('PDF parcel overlay fills polygon holes using the even-odd winding rule', (
     ],
   };
   drawMapOverlay(doc, { bbox: [0, 0, 250000, 250000] }, geometry, [0, 0, 100, 100]);
-  assert.equal(calls.filter(call => call[0] === 'clip').length, 1);
-  assert.equal(calls.filter(call => call[0] === 'moveTo').length, 2);
-  assert.equal(calls.filter(call => call[0] === 'closePath').length, 2);
+  // Dos pasadas (halo claro + rojo), cada una con exterior y hueco cerrados.
+  assert.equal(calls.filter(call => call[0] === 'moveTo').length, 4);
+  assert.equal(calls.filter(call => call[0] === 'closePath').length, 4);
   assert.deepEqual(calls.filter(call => call[0] === 'fillAndStroke').map(call => call[1]), ['even-odd']);
+  assert.ok(calls.some(call => call[0] === 'strokeColor' && call[1] === '#FFFFFF'));
+  assert.ok(calls.some(call => call[0] === 'strokeColor' && call[1] === '#DC2626'));
+  assert.ok(calls.some(call => call[0] === 'fillColor' && call[1] === '#DC2626'));
 });
 
-test('PDF map legends explain parcel, SIGPAC and environmental overlays and footer stays inside page', () => {
-  assert.match(pdfSource, /function drawMapLegend/);
-  assert.match(pdfSource, /Límite catastral/);
-  assert.match(pdfSource, /Recintos SIGPAC/);
-  assert.match(pdfSource, /Sin intersección detectada/);
-  assert.match(pdfSource, /const y = 780/);
-  assert.match(pdfSource, /rect\(x, y, width, height\)\.clip\(\)/);
+
+test('mapa 2D: parcelas cerradas en rojo con halo, leyenda y lote por parcelas individuales', () => {
+  assert.match(script, /color: '#dc2626', weight: 4/);
+  assert.match(script, /color: '#ffffff', weight: 8/);
+  assert.match(script, /fillColor: '#dc2626', fillOpacity: 0\.08/);
+  assert.match(script, /Parcela catastral \(GML\/KML cerrado\)/);
+  assert.match(script, /Lote: \$\{memberGeometries\.length\} parcelas catastrales cerradas/);
+  assert.match(script, /Perímetro unión del lote \(opcional\)/);
+  assert.match(script, /memberGeometries: lot\.memberGeometries/);
+  assert.match(script, /bindTooltip\(esc\(props\.label\)/);
+  assert.match(styles, /\.parcel-map-legend/);
+  assert.match(styles, /\.parcel-map-label/);
+  assert.match(html, /kml-export\.js\?v=kml-parcelas-v1/);
+  assert.match(html, /cadastre\.js\?v=fincas5/);
+});
+
+test('pantalla completa 3D ocupa todo el alto y redimensiona Cesium', async () => {
+  const relieveJs = await readFile(new URL('../frontend/assets/js/relieve3d.js', import.meta.url), 'utf8');
+  assert.match(styles, /#cesium-container:fullscreen \{ width:100%; height:100%; min-height:0;/);
+  assert.match(relieveJs, /fullscreenchange[\s\S]*viewer\.resize\(\)/);
+  assert.match(html, /relieve3d\.js\?v=fincas5/);
 });

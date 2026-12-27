@@ -54,7 +54,6 @@ CREATE TABLE IF NOT EXISTS cadastral_analyses (
   geometry_geojson JSONB,
   source_metadata JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_by BIGINT REFERENCES app_users(id),
-  session_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE cadastral_analyses ADD COLUMN IF NOT EXISTS session_id TEXT;

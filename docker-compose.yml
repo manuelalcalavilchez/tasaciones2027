@@ -31,6 +31,7 @@ services:
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
       SESSION_SECRET: ${SESSION_SECRET:?Define SESSION_SECRET}
       SOURCE_DOCUMENTS_DIR: /app/data/source-documents
+      TASACIONES_DOSSIER_ONLY: "1"
     volumes:
       - source_documents:/app/data/source-documents
     depends_on:
@@ -40,7 +41,7 @@ services:
       default: {}
       easypanel:
         aliases:
-          - bbdd-tasaciones2027-api
+          - bbdd-tasaciones2027-api-app
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s

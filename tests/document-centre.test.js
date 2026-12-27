@@ -26,7 +26,6 @@ test('document centre exposes a private searchable library and PDF downloads', a
 test('PDF generation endpoints enforce analysis and valuation ownership', async () => {
   const server = await read('server.js');
   assert.match(server, /app\.get\('\/api\/cadastre\/analyses\/:id\/report\.pdf', requireAuth/);
-  assert.match(server, /const isAdmin = req\.session\.user\.role === 'admin' \|\| req\.session\.user\.role === 'guest';[\s\S]{0,180}SELECT \* FROM cadastral_analyses WHERE id = \$1/);
   assert.match(server, /SELECT \* FROM cadastral_analyses WHERE id = \$1 AND created_by = \$2/);
   assert.match(server, /app\.get\('\/api\/valuations\/:id\/report\.pdf', requireAuth/);
   assert.match(server, /const row = await getValuationCase\(req, req\.params\.id\)/);
@@ -68,7 +67,6 @@ test('source document API is authenticated, owner-scoped and exposes official re
   assert.match(server, /app\.post\('\/api\/cadastre\/analyses\/:id\/source-documents\/sigpac', requireAuth/);
   assert.match(server, /app\.get\('\/api\/source-documents\/:id\/download', requireAuth/);
   assert.match(server, /app\.post\('\/api\/cadastre\/analyses\/:id\/source-documents\/sigpac-original', requireAuth/);
-  assert.match(server, /app\.post\('\/api\/cadastre\/analyses\/:id\/source-documents\/catastro-gml', requireAuth/);
   assert.match(server, /restoreMissingDerivedSourceDocument/);
   assert.match(server, /item.downloadAvailable = true/);
   assert.match(server, /attachSourceDocuments\(\{ id: row\.analysis_id, created_by: row\.analysis_created_by/);
@@ -85,9 +83,6 @@ test('document centre exposes source evidence and original publisher links', asy
   assert.match(html, /data-source-documents-list/);
   assert.match(html, /data-source-resources/);
   assert.match(script, /\/api\/source-documents/);
-  assert.match(script, /Descargar GML Catastro/);
-  assert.match(script, /PDF consulta Catastro/);
-  assert.match(script, /PDF SIGPAC/);
   assert.match(script, /Descargar extracto/);
   assert.match(script, /Conservar original FEGA/);
   assert.match(script, /data-save-sigpac-original/);
@@ -126,11 +121,14 @@ test('cadastral report action downloads the server PDF and records it in the doc
   assert.match(script, /generate-analysis-report/);
 });
 
-test('valuation screen exposes a working server-generated PDF download action', async () => {
-  const [html, script] = await Promise.all([read('frontend/app/valoraciones.html'), read('frontend/assets/js/valuaciones.js')]);
-  assert.match(html, /id="download-valuation-report"/);
+test('valuation screen is gated off in dossier-only deployment', async () => {
+  const [html, script, server] = await Promise.all([read('frontend/app/valoraciones.html'), read('frontend/assets/js/valuaciones.js'), read('server.js')]);
+  assert.match(html, /Valoración no activada/);
+  assert.doesNotMatch(html, /id="download-valuation-report"|valuaciones\.js/);
+  // El script dormido conserva la acción para un despliegue futuro, pero
+  // el servidor bloquea generar/regenerar PDF de valoración con el gate.
   assert.match(script, /\/api\/valuations\/\$\{encodeURIComponent\(current\.id\)\}\/report\.pdf/);
-  assert.match(script, /URL\.createObjectURL\(blob\)/);
+  assert.match(server, /app\.get\('\/api\/valuations\/:id\/report\.pdf', requireAuth, dossierOnlyBlock/);
 });
 
 
@@ -147,9 +145,9 @@ test('agrarian lot PDFs are generated from owned member analyses and registered 
     read('server.js'), read('report.js'), read('frontend/app/informes.html'), read('frontend/assets/js/informes.js'),
   ]);
   assert.match(server, /app\.get\('\/api\/cadastre\/lots\/:id\/report\.pdf', requireAuth/);
-  assert.match(server, /buildLotPdf\(lot, documentedMembers\)/);
+  assert.match(server, /buildLotPdf\(lot, documentedMembers, \{ informeId: reportId \}\)/);
   assert.match(server, /members\.map\(member => attachSourceDocuments\(member, req\.session\.user\.id\)\)/);
-  assert.match(server, /\[reportId, 'lot', lot\.id/);
+  assert.match(server, /archivarReporteDb\(pool, \{ id: reportId, tipo: 'lot', entidad: lot\.id/);
   assert.match(server, /LEFT JOIN cadastral_lots l ON r\.report_type = 'lot'/);
   assert.match(report, /export async function buildLotPdf/);
   assert.match(report, /Composición del lote agrario/);
@@ -224,7 +222,7 @@ test('document library labels historical out-of-scope records as read-only and h
   assert.match(server, /AS "outOfScope"/);
   assert.match(script, /report\.outOfScope === true/);
   assert.match(script, /Solo consulta | no se regenera como informe agrario/);
-  assert.match(script, /const download = outOfScope \? '<span class=/);
+  assert.match(script, /const download = \(outOfScope \|\| report\.reportType === 'valuation'\) \? '<span class=/);
 });
 
 

@@ -47,7 +47,7 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#market-stat-count').textContent = rows.length + ' registros';
     body.innerHTML = rows.map(r => {
       const source = sources.find(s => s.code === r.sourceCode);
-      const url = source?.documentUrl || source?.baseUrl || sourceUrl;
+      const url = [source?.documentUrl,source?.baseUrl,sourceUrl].find(value=>/^https:\/\//i.test(value||''));
       return '<tr><td><strong>' + esc(r.cropName || 'Sin denominación') + '</strong></td><td>' + esc(r.cropGroup) + '</td><td class="market-price">' + euroHa(r.priceEurHa) + '</td><td>' + (r.indexValue == null ? '—' : money(r.indexValue,2)) + '</td><td>' + (r.variationPct == null ? '—' : money(r.variationPct,2) + ' %') + '</td><td>' + esc(r.datasetYear) + ' / ' + esc(r.baseYear ?? '—') + '</td><td><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(r.sourceName || r.sourceCode || 'Fuente') + ' ↗</a></td></tr>';
     }).join('');
   }

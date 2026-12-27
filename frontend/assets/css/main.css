@@ -284,7 +284,36 @@ footer small { margin-left:12px; color:#97a199; }
   .source-map { min-height:340px; height:55vh; }
   .source-row-actions { flex-direction:column; align-items:stretch; }
 }
-/* Agrarian market explorer */
+
+/* T13: la tabla de testigos no debe ensanchar la página; el scroll
+   horizontal vive dentro de .table-scroll, también en móvil. */
+.app-shell > *, .app-main, #valuation-editor, .panel { min-width: 0; }
+
+/* Relieve 3D (CesiumJS bajo demanda) */
+.map-mode-toggle { display:flex; gap:6px; flex-wrap:wrap; width:100%; justify-content:flex-end; }
+.relief-3d { margin-top:14px; min-width:0; }
+.parcel-map-legend { max-width:min(320px, calc(100vw - 90px)); padding:8px 10px; border:1px solid rgba(153,27,27,.35); border-radius:9px; background:rgba(255,255,255,.94); box-shadow:0 4px 18px rgba(15,35,40,.16); color:#172a35; font-size:12px; line-height:1.35; }
+.parcel-map-legend strong { display:block; font-size:12.5px; }
+.parcel-map-legend small { display:block; margin-top:2px; color:#4e5d66; }
+.parcel-map-legend-swatch { display:inline-block; width:18px; height:0; margin-right:7px; border-top:4px solid #dc2626; box-shadow:0 0 0 2px #fff; vertical-align:middle; }
+.parcel-map-label { padding:1px 5px; border:1px solid rgba(153,27,27,.55); border-radius:999px; background:rgba(255,255,255,.92); box-shadow:none; color:#991b1b; font-size:11px; font-weight:800; }
+.parcel-map-label::before { display:none; }
+#cesium-container { position:relative; width:100%; height:min(68vh,620px); min-height:420px; overflow:hidden; border:1px solid var(--border, #dce4e5); border-radius:12px; background:#0b1620; }
+#cesium-container:fullscreen { width:100%; height:100%; min-height:0; border:0; border-radius:0; background:#0b1620; }
+#cesium-container:-webkit-full-screen { width:100%; height:100%; min-height:0; border:0; border-radius:0; background:#0b1620; }
+#cesium-container .cesium-viewer,
+#cesium-container .cesium-viewer-cesiumWidgetContainer,
+#cesium-container .cesium-widget,
+#cesium-container canvas { width:100%; height:100%; }
+#cesium-container .cesium-viewer-bottom { font-size:10px; }
+.relief-3d .notice { margin:10px 0; }
+@media (max-width: 760px) {
+  #cesium-container { height:56vh; min-height:340px; border-radius:8px; }
+  .map-mode-toggle { width:100%; justify-content:stretch; }
+  .map-mode-toggle .button { flex:1 1 0; }
+}
+
+
 .market-page { max-width: 1680px; }
 .market-live-status { color:var(--muted); font-size:11px; }
 .market-live-status.is-error { color:#a13d35; }
@@ -374,3 +403,4 @@ footer small { margin-left:12px; color:#97a199; }
 #article49-validation h4{margin:12px 0 4px}#article49-validation ul{margin:4px 0;padding-left:22px}
 .rural-result-card{border:1px solid #9fc8c3!important;background:#f1f8f7!important}
 @media(max-width:680px){.rural-article49-panel{padding:14px}.rural-article49-panel .app-form-grid{grid-template-columns:1fr}.rural-article49-panel .data-table{min-width:780px}}
+.sidebar [hidden]{display:none!important}

@@ -4,44 +4,44 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Informes y documentos | Análisis territorial</title>
-  <link rel="stylesheet" href="/assets/css/main.css?v=sigpac-source-map-v2">
+  <link rel="stylesheet" href="/assets/css/main.css?v=fuentes-v3">
   <link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
-</head>
+<link rel="stylesheet" href="/assets/css/fincas.css"></head>
 <body>
 <div class="app-shell">
   <aside class="sidebar">
     <a class="brand" href="/">ANÁLISIS TERRITORIAL</a>
-    <a class="item" href="/app/dashboard.html">Resumen</a>
+
     <a class="item" href="/app/analisis-catastral.html">Fincas rústicas</a>
-    <a class="item" href="/app/valoraciones.html">Tasaciones agrarias</a><a class="item" href="/app/mercado-agrario.html">Mercado agrario</a>
+
+
     <a class="item active" href="/app/informes.html">Informes</a>
     <a class="item" href="/">Web pública ↗</a>
-  </aside>
+  <a hidden data-market-link class="item" href="/app/mercado-agrario.html">Mercado agrario</a></aside>
   <main class="app-main" data-reports-page>
     <div class="app-top">
       <div><p class="eyebrow">DOCUMENTACIÓN · HISTORIAL · TRAZABILIDAD</p><h1>Informes</h1>
-        <p class="muted">Genera informes desde cada análisis y descárgalos directamente. No se conserva un expediente ni una copia permanente del PDF.</p></div>
+        <p class="muted">Centro documental de dossiers territoriales, informes de lotes y evidencias cartográficas.</p></div>
       <div class="app-user"><span class="muted" data-user-email></span><button class="button" type="button" data-logout-button>Cerrar sesión</button></div>
     </div>
     <section class="report-stats" aria-label="Resumen de documentos">
       <article class="stat"><span>Documentos registrados</span><strong data-report-stat="total">—</strong><small>Histórico disponible</small></article>
       <article class="stat"><span>Dossiers agrarios</span><strong data-report-stat="cadastral">—</strong><small>Identificación y territorio</small></article>
       <article class="stat"><span>Informes de lotes</span><strong data-report-stat="lot">—</strong><small>Conjuntos de parcelas / recintos</small></article>
-      <article class="stat"><span>Hojas de tasación agraria</span><strong data-report-stat="valuation">—</strong><small>Datos y métodos económicos</small></article>
       <article class="stat"><span>Último documento</span><strong data-report-stat="latest">—</strong><small>Fecha de generación</small></article>
     </section>
     <section class="panel">
-      <div class="list-heading"><div><h2>Informes generados</h2><p class="muted" data-reports-count>Consultando documentos…</p></div><button class="button" type="button" data-reports-refresh>Actualizar</button></div>
+      <div class="list-heading"><div><h2>Biblioteca de informes</h2><p class="muted" data-reports-count>Consultando documentos…</p></div><button class="button" type="button" data-reports-refresh>Actualizar</button></div>
       <div class="report-filters">
         <label>Buscar por referencia, municipio o archivo<input type="search" data-report-search placeholder="Ej. referencia catastral o Almería"></label>
-        <label>Tipo de documento<select data-report-type><option value="all">Todos los documentos</option><option value="cadastral">Dossier agrario</option><option value="lot">Informe de lote agrario</option><option value="valuation">Hoja de tasación agraria</option></select></label>
+        <label>Tipo de documento<select data-report-type><option value="all">Todos los documentos</option><option value="cadastral">Dossier agrario</option><option value="lot">Informe de lote agrario</option></select></label>
       </div>
       <p class="analysis-status" data-reports-message role="status" aria-live="polite"></p>
       <div class="table-wrap"><table class="data-table report-table">
         <thead><tr><th>Documento</th><th>Referencia / nombre de lote</th><th>Municipio</th><th>Generado</th><th>Tamaño</th><th>Acción</th></tr></thead>
         <tbody data-reports-list><tr><td colspan="6" class="table-empty">Cargando documentos…</td></tr></tbody>
       </table></div>
-      <p class="muted page-footnote">Los PDF se generan bajo demanda para su descarga. El historial documental anterior se ha vaciado; no son certificaciones administrativas ni tasaciones homologadas.</p>
+      <p class="muted page-footnote">Los PDF se regeneran desde el análisis de origen. No son certificaciones administrativas ni tasaciones homologadas.</p>
     </section>
     <section class="panel">
       <div class="list-heading"><div><h2>Documentación de fuentes</h2><p class="muted" data-source-documents-message>Originales oficiales y extractos derivados, con procedencia e integridad diferenciadas.</p></div><button class="button" type="button" data-source-documents-refresh>Actualizar</button></div>
@@ -49,7 +49,7 @@
         <thead><tr><th>Documento / naturaleza</th><th>Finca / referencia</th><th>Fuente y campaña</th><th>Consulta</th><th>Integridad</th><th>Acción</th></tr></thead>
         <tbody data-source-documents-list><tr><td colspan="6" class="table-empty">Cargando documentación de fuentes…</td></tr></tbody>
       </table></div>
-      <p class="page-footnote muted">Desde cada análisis puedes conservar el GML oficial INSPIRE de Catastro, abrir la consulta descriptiva y gráfica pública en PDF y generar las salidas gráficas oficiales SIGPAC por recinto. También puedes conservar el paquete municipal oficial FEGA en ZIP (GPKG/SHP). La consulta PDF libre de Catastro no es una certificación; las certificaciones oficiales con datos protegidos requieren legitimación y acceso autorizado. Los GeoJSON son extractos derivados, no originales.</p>
+      <p class="page-footnote muted">Un original solo se identifica como tal cuando se conserva el fichero publicado por el organismo. Los GeoJSON de análisis son extractos derivados y no sustituyen al conjunto oficial ni a una certificación.</p>
     </section>
     <section class="panel source-map-panel" data-source-map-panel>
       <div class="list-heading"><div><p class="eyebrow">VISOR GEOGRÁFICO</p><h2>Recintos sobre ortofoto PNOA</h2><p class="muted">Visualiza los GeoJSON conservados sobre la ortofotografía oficial del IGN. Selecciona un recinto para consultar sus atributos.</p></div></div>
@@ -67,14 +67,13 @@
       <h2>Generar nuevos documentos</h2>
       <div class="report-help-grid">
         <article><span class="eyebrow">01 · DOSSIER TERRITORIAL</span><h3>Análisis de finca rústica</h3><p class="muted">Incluye identificación, descripción, cartografía disponible, relieve, afecciones y fuentes consultadas.</p><a class="button primary" href="/app/analisis-catastral.html">Ir a análisis agrario</a></article>
-        <article><span class="eyebrow">02 · DOCUMENTACIÓN ECONÓMICA</span><h3>Hoja de tasación agraria</h3><p class="muted">Documenta datos aportados, comparables, métodos calculados, hipótesis y valor adoptado manualmente.</p><a class="button primary" href="/app/valoraciones.html">Ir a valoraciones</a></article>
       </div>
     </section>
     <div class="notice">Alcance documental: estos informes son documentos técnicos informativos y de trabajo. No son certificaciones administrativas ni tasaciones homologadas. La calidad del resultado depende de las fuentes disponibles, de las evidencias y de la revisión profesional.</div>
   </main>
 </div>
 <script src="/assets/vendor/leaflet/leaflet.js"></script>
-<script src="/assets/js/app.js"></script>
-<script src="/assets/js/informes.js?v=sigpac-source-map-v2"></script>
-</body>
+<script src="/assets/js/finalidad-sesion.js"></script><script src="/assets/js/app.js?v=privado6"></script>
+<script src="/assets/js/informes.js?v=fuentes-v3"></script>
+<script src="/assets/js/archivo-scroll.js"></script></body>
 </html>
