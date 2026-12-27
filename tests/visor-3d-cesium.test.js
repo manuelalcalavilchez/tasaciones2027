@@ -206,7 +206,7 @@ test('contrato 2D→3D y dibujo Cesium: memberGeometries, polilíneas ground roj
   assert.match(relieveJs, /ClassificationType\.BOTH/);
   assert.match(relieveJs, /#dc2626/);
   assert.doesNotMatch(relieveJs, /#0f766e|#14b8a6/);
-  assert.match(analisis, /cadastre\.js\?v=mapa-rojo-lote-kml-3d-v3/);
-  assert.match(analisis, /relieve3d\.js\?v=parcelas-rojas-3d-v3/);
+  assert.match(analisis, /cadastre\.js\?v=fincas5/);
+  assert.match(analisis, /relieve3d\.js\?v=fincas5/);
   assert.match(relieveJs, /fullscreenchange[\s\S]*viewer\.resize\(\)/);
 });

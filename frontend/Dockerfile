@@ -1,4 +1,12 @@
+FROM node:22-bookworm-slim AS cartography
+WORKDIR /tmp/viewer
+RUN npm pack cesium@1.148.0 --ignore-scripts --silent && \
+    echo '86f01a1e5a9d28029bb8c3c95c160730e3fececa2df617ec29e705ec960b0fce  cesium-1.148.0.tgz' | sha256sum -c - && \
+    tar -xzf cesium-1.148.0.tgz package/Build/Cesium package/LICENSE.md
+
 FROM nginx:1.27-alpine
+COPY --from=cartography /tmp/viewer/package/Build/Cesium/ /usr/share/nginx/html/assets/vendor/cesium-1.148/
+COPY --from=cartography /tmp/viewer/package/LICENSE.md /usr/share/nginx/html/assets/vendor/cesium-1.148/LICENSE.md
 
 # Bake the public site, private app pages, and static assets into the image.
 COPY frontend/index.html /usr/share/nginx/html/index.html

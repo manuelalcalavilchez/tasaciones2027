@@ -1,3 +1,4 @@
+const fincaTasks = {};
 document.addEventListener('DOMContentLoaded', () => {
   const form = document.querySelector('#cadastral-form');
   if (!form) return;
@@ -129,6 +130,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }));
     const parcelMap = document.querySelector('#parcel-map');
     const mapEmpty = document.querySelector('#map-empty');
+    fincaTasks.bindMap(null);
     if (!geometry || !window.L) {
       mapPanel.hidden = false;
       if (parcelMap) parcelMap.hidden = true;
@@ -198,6 +200,14 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
     pnoa.addTo(mapInstance);
+    const plots=L.featureGroup();
+    overlays['Recintos SIGPAC consultados']=plots;
+    fincaTasks.addPlots = sigpac => {
+      for (const item of sigpac?.recintos || []) {
+        if(item.geometry) L.geoJSON(item.geometry,{style:{color:'#005ea6',weight:2,fillOpacity:.08}})
+          .bindTooltip(esc(item.sigpacReference||'Recinto SIGPAC')).addTo(plots);
+      }
+    };
     L.control.layers(baseLayers, overlays, { collapsed: true, position: 'topright' }).addTo(mapInstance);
     L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(mapInstance);
     const legend = L.control({ position: 'topleft' });
@@ -234,6 +244,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       },
     }).addTo(mapInstance);
+    fincaTasks.bindMap(mapInstance);
     if (parcelLayer.getBounds().isValid()) mapInstance.fitBounds(parcelLayer.getBounds(), { padding: [45, 45], maxZoom: 19 });
     const coordinateLabel = document.querySelector('#map-coordinates');
     mapInstance.on('mousemove', (event) => { coordinateLabel.textContent = `Lat ${event.latlng.lat.toFixed(6)} · Lon ${event.latlng.lng.toFixed(6)} · Capas de Catastro, IGN/CNIG, SIGPAC y medio rural`; });
@@ -630,7 +641,7 @@ document.addEventListener('DOMContentLoaded', () => {
     createMap(data.geometry, reference, area, place, primary.province);
     renderTerritorial(data.territorial || null);
     renderSigpac(data.sigpac || null);
-    result.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.querySelector('#map-panel').scrollIntoView({block:'start'});
   }
 
   function updateLotSelection() {
@@ -667,7 +678,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (error) { body.innerHTML = `<tr><td colspan="6">${esc(error.message)}</td></tr>`; }
   }
 
-  document.querySelector('#analyse-territory')?.addEventListener('click',async()=>{
+  fincaTasks.terrain = async () => {
     if(!currentAnalysisId)return;
     const button=document.querySelector('#analyse-territory');
     const status=document.querySelector('#territorial-status');
@@ -675,11 +686,11 @@ document.addEventListener('DOMContentLoaded', () => {
     try{
       const response=await fetch(`/api/cadastre/analyses/${encodeURIComponent(currentAnalysisId)}/territorial`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});
       const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||'No se pudo completar el análisis territorial.');
-      renderTerritorial(data);status.textContent+= ' · Nueva versión guardada; se conserva la anterior.';
+      renderTerritorial(data); return data;
     }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
-  });
+  };
 
-  document.querySelector('#analyse-sigpac')?.addEventListener('click', async () => {
+  fincaTasks.sigpac = async () => {
     if (!currentAnalysisId) return;
     const button = document.querySelector('#analyse-sigpac');
     const status = document.querySelector('#sigpac-status');
@@ -691,23 +702,23 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'No se pudo completar la consulta SIGPAC.');
-      renderSigpac(data);
+      renderSigpac(data); fincaTasks.addPlots?.(data);
       await loadPreTasacion(currentAnalysisId, data.warnings || []);
-      status.textContent += ' · Nueva versión guardada; se conserva la anterior. Validación actualizada.';
+      status.textContent += ' · Validación actualizada.'; return data;
     } catch (error) {
       status.textContent = error.message;
     } finally {
       button.disabled = false;
     }
-  });
+  };
 
   for (const selector of ['#tasacion-tipo-salida', '#tasacion-finalidad', '#tasacion-estado-construccion', '#tasacion-cee', '#tasacion-edificacion-manual']) {
     document.querySelector(selector)?.addEventListener('change', () => { applySalidaVisibility(); renderTasacionAssumptionsSummary(); });
   }
   applySalidaVisibility();
 
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
+  fincaTasks.single = async () => {
+
     button.disabled = true;
     result.hidden = true;
     status.textContent = 'Consultando Catastro y cartografía INSPIRE…';
@@ -734,16 +745,15 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'No se pudo completar el análisis.');
-      status.textContent = 'Análisis guardado. Ya puedes consultar el relieve, las afecciones y SIGPAC.';
+      status.textContent = 'Catastro consultado. Análisis guardado.';
       status.className = 'analysis-status success';
-      renderAnalysis(data);
-      await loadRecent();
+      renderAnalysis(data); return data;
+
     } catch (error) {
       status.textContent = error.message;
       status.className = 'analysis-status error';
     } finally { button.disabled = false; }
-  });
-
+  };
 
   document.querySelector('#save-tasacion-assumptions')?.addEventListener('click', async () => {
     if (!currentAnalysisId) return;
@@ -775,7 +785,7 @@ document.addEventListener('DOMContentLoaded', () => {
       renderTasacionAssumptionsSummary();
       statusNode.textContent = 'Datos guardados. Actualizando la validación previa…';
       await loadPreTasacion(currentAnalysisId, data.data?.warnings || []);
-      await loadRecent();
+
     } catch (error) {
       statusNode.textContent = error.message;
       statusNode.className = 'analysis-status error';
@@ -796,8 +806,8 @@ document.addEventListener('DOMContentLoaded', () => {
   batchMode?.addEventListener('change', () => {
     if (batchLotNameWrap) batchLotNameWrap.hidden = batchMode.value === 'individual';
   });
-  batchForm?.addEventListener('submit', async (event) => {
-    event.preventDefault();
+  fincaTasks.batch = async () => {
+
     const batchButton = document.querySelector('#batch-button');
     const batchStatus = document.querySelector('#batch-status');
     const batchResults = document.querySelector('#batch-results');
@@ -854,17 +864,16 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!lotResponse.ok) throw new Error(`Se guardaron ${data.created} análisis individuales, pero no se pudo crear el lote conjunto: ${lot.detail || 'error desconocido'}`);
           batchStatus.textContent += ` · Lote «${lot.name}» creado: ${number(lot.areaM2)} m² unificados, ${lot.memberCount} análisis de origen.`;
           batchStatus.className = 'analysis-status success';
-          if (typeof renderLot === 'function') renderLot(lot);
+          renderLot(lot); return {analysisIds, errors:data.errors};
         }
       }
-      await loadRecent();
-      await loadLots();
+
     } catch (error) {
       batchStatus.textContent = error.message;
       batchStatus.className = 'analysis-status error';
     }
     finally { batchButton.disabled = false; }
-  });
+  };
 
   async function loadLots() {
     const body = document.querySelector('#saved-lots');
@@ -920,7 +929,7 @@ document.addEventListener('DOMContentLoaded', () => {
       : 'Catastro INSPIRE WFS GetParcel · parcelas individuales del lote (KML sin unión geométrica)';
     currentMemberAnalysisIds = lot.memberAnalysisIds || lot.data?.sourceAnalysisIds || [];
     createMap(lot.geometry, lot.name, lot.areaM2, `${lot.memberCount || lot.memberAnalysisIds?.length || 0} elementos agrupados`, lot.data?.sourceProvinces?.join(', ') || null, { memberGeometries: lot.memberGeometries || [] });
-    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.querySelector('#map-panel').scrollIntoView({block:'start'});
   }
 
   async function generatePdfReport(kind) {
@@ -1008,7 +1017,7 @@ document.addEventListener('DOMContentLoaded', () => {
     finally { button.disabled = false; }
   });
 
-  document.querySelector('#analyse-lot-territory')?.addEventListener('click', async () => {
+  fincaTasks.lotTerrain = async () => {
     if (!currentLotId) return;
     const button = document.querySelector('#analyse-lot-territory');
     const status = document.querySelector('#lot-territorial-status');
@@ -1025,10 +1034,10 @@ document.addEventListener('DOMContentLoaded', () => {
       lotSummary.hidden = false;
       if (Array.isArray(data.sources)) document.querySelector('#lot-source-list').innerHTML = data.sources.map(source => renderSourceLine(source)).join('');
       if (data.sourceProvenanceWarning) document.querySelector('#lot-members-summary').innerHTML += `<p class="notice">${esc(data.sourceProvenanceWarning)}</p>`;
-      status.textContent = 'Análisis territorial del lote completo guardado.';
+      status.textContent = 'Análisis territorial del lote completo guardado.'; return data;
     } catch (error) { status.textContent = error.message; }
     finally { button.disabled = false; }
-  });
+  };
 
   document.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-open-analysis]');
@@ -1043,213 +1052,144 @@ document.addEventListener('DOMContentLoaded', () => {
     finally { button.disabled = false; }
   });
 
-  loadRecent();
-  loadLots();
 });
 
+/* Un único flujo espera cada consulta antes de iniciar la siguiente. */
 
-/* Proceso único finca rústica (proceso-unico-v1): orquesta los flujos existentes
-   sin tocar API/BD. Entrada única -> Catastro/INSPIRE -> mapa -> relieve/afecciones
-   -> SIGPAC -> guardado, con estado por paso. Los botones manuales siguen en el DOM
-   (ocultos) y se pulsan desde aquí; solo aparece Reintentar si un paso falla.
-   «No comprobada» nunca se presenta como «sin afección». */
 (() => {
-  const state = { busy: false, map: null, bbox: null, lastLotId: null, memberIds: [], failed: [], wmsLayer: null };
+  const state = { busy: false, map: null, failed: [], wmsLayer: null };
   const $ = (s) => document.querySelector(s);
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const visible = (el) => !!el && !el.hidden && el.offsetParent !== null;
-  const errText = (t) => /error|no se pudo|fall|no comprobad|sin datos|no disponible/i.test(t || '');
-  if (window.L && !window.L.__procesoUnico) {
-    const origMap = window.L.map.bind(window.L);
-    window.L.map = (...args) => { const m = origMap(...args); state.map = m; return m; };
-    window.L.__procesoUnico = true;
-  }
-  function collectBbox(node, box) {
-    if (!node || typeof node !== 'object') return box;
-    if (Array.isArray(node)) {
-      if (node.length >= 2 && typeof node[0] === 'number' && typeof node[1] === 'number' && node[0] > -19 && node[0] < 6 && node[1] > 27 && node[1] < 45) {
-        box = box || [node[0], node[1], node[0], node[1]];
-        box[0] = Math.min(box[0], node[0]); box[1] = Math.min(box[1], node[1]);
-        box[2] = Math.max(box[2], node[0]); box[3] = Math.max(box[3], node[1]);
-        return box;
-      }
-      for (const item of node) box = collectBbox(item, box);
-      return box;
-    }
-    for (const [k, v] of Object.entries(node)) if (/geometry|coordinates|geojson|parcel|member/i.test(k)) box = collectBbox(v, box);
-    return box;
-  }
-  function collectMemberIds(node, out = new Set(), depth = 0) {
-    if (!node || typeof node !== 'object' || depth > 6) return out;
-    if (Array.isArray(node)) { node.forEach((i) => collectMemberIds(i, out, depth + 1)); return out; }
-    for (const [k, v] of Object.entries(node)) {
-      if (/^(analysisId|analysis_id)$/.test(k) && (typeof v === 'number' || typeof v === 'string')) out.add(v);
-      else if (/^(memberAnalysisIds|analysisIds|memberIds)$/.test(k) && Array.isArray(v)) v.forEach((i) => { if (typeof i === 'number' || typeof i === 'string') out.add(i); else collectMemberIds(i, out, depth + 1); });
-      else if (v && typeof v === 'object') collectMemberIds(v, out, depth + 1);
-    }
-    return out;
-  }
-  function hasSigpacData(node, depth = 0) {
-    if (!node || typeof node !== 'object' || depth > 5) return false;
-    if (Array.isArray(node)) return node.some((i) => hasSigpacData(i, depth + 1));
-    return Object.entries(node).some(([k, v]) => (/sigpac/i.test(k) && v && (typeof v !== 'object' || Object.keys(v).length > 0)) || hasSigpacData(v, depth + 1));
-  }
+  const visible = el => !!el && !el.hidden && el.offsetParent !== null;
   const origFetch = window.fetch.bind(window);
-  window.fetch = async (...args) => {
-    const res = await origFetch(...args);
-    try {
-      const url = String(args[0] && args[0].url ? args[0].url : args[0]);
-      if (/\/api\/cadastre\//.test(url) && res.ok) {
-        const data = await res.clone().json().catch(() => null);
-        if (data) {
-          const box = collectBbox(data, null); if (box) state.bbox = box;
-          const members = [...collectMemberIds(data)]; if (members.length) state.memberIds = members;
-          if (/\/lots(\/|$|\?)/.test(url) && (data.id || (data.lot && data.lot.id))) state.lastLotId = data.id || data.lot.id;
-        }
-      }
-    } catch { /* observar nunca rompe el flujo */ }
-    return res;
+  fincaTasks.bindMap = map => {
+    state.map=map; state.wmsLayer=null;
+    const toggle=$('#toggle-catastro-wms');
+    toggle.setAttribute('aria-pressed','false');
+    toggle.classList.remove('primary');
+    if(map) map.on('moveend zoomend',()=>refreshMap());
   };
   function setStep(name, st, msg = '') {
     const li = document.querySelector(`#process-steps li[data-step="${name}"]`); if (!li) return;
     li.dataset.state = st;
+    const live=$('#map-progress');
+    if(live && st==='running') live.textContent=li.children[1].textContent+'… '+msg;
     li.querySelector('.step-state').textContent = st === 'done' ? '✓' : st === 'error' ? '✗' : st === 'running' ? '…' : '○';
     li.querySelector('.step-message').textContent = msg ? `— ${msg}` : '';
   }
   function resetSteps() { ['catastro', 'mapa', 'relieve', 'sigpac', 'guardado'].forEach((s) => setStep(s, 'pending')); state.failed = []; const r = $('#process-retry'); if (r) r.hidden = true; }
-  function failStep(name, msg, retryFn) { setStep(name, 'error', msg); state.failed.push({ name, retryFn }); const r = $('#process-retry'); if (r) r.hidden = false; }
-  async function waitFor(pred, timeoutMs) { const end = Date.now() + timeoutMs; while (Date.now() < end) { if (pred()) return true; await sleep(400); } return pred(); }
-  function refreshMap(fit = false) {
+  function failStep(name, msg) { setStep(name, 'error', msg); state.failed.push(name); }
+  function refreshMap() {
     const ph = $('#map-placeholder');
-    const hasMap = !!document.querySelector('#parcel-map .leaflet-pane');
+    const hasMap = !!state.map;
     if (ph) ph.hidden = hasMap && !visible($('#map-empty'));
     if (state.map) {
       // GeoJSON INSPIRE es lon/lat EPSG:4258/4326 y L.geoJSON ya lo interpreta así;
       // no se desplaza a ojo. invalidateSize evita el desplazamiento por layout/sticky
       // y fitBounds solo encuadra al cargar geometría, no al hacer scroll.
       state.map.invalidateSize();
-      if (fit && state.bbox) { const [w, s, e, n] = state.bbox; state.map.fitBounds([[s, w], [n, e]], { padding: [24, 24] }); }
       const c = state.map.getCenter(); const info = $('#map-center-info');
       if (info && c) info.textContent = `Centro del mapa: ${c.lat.toFixed(6)}, ${c.lng.toFixed(6)} (lat, lon · EPSG:4326) · zoom ${state.map.getZoom()} · geometría INSPIRE EPSG:4258/4326`;
     }
     return hasMap;
   }
-  async function runHiddenButton(step, btnSel, summarySel, statusSel, timeoutMs, okMsg) {
-    const btn = $(btnSel); const summary = $(summarySel); const status = $(statusSel);
-    if (visible(summary) && summary.querySelector('.territorial-stats')) { setStep(step, 'done', 'ya estaba calculado'); return true; }
-    if (!btn) { failStep(step, 'no comprobada: control no disponible', null); return false; }
-    setStep(step, 'running'); btn.click();
-    const settled = await waitFor(() => (visible(summary) && summary.querySelector('.territorial-stats')) || (!btn.disabled && status && errText(status.textContent)), timeoutMs);
-    if (settled && visible(summary) && summary.querySelector('.territorial-stats')) { setStep(step, 'done', okMsg); return true; }
-    failStep(step, status && status.textContent.trim() ? status.textContent.trim() : 'no comprobada: sin respuesta del servicio', () => runHiddenButton(step, btnSel, summarySel, statusSel, timeoutMs, okMsg));
-    return false;
+  async function enrich(step, task, statusId) {
+    setStep(step,'running');
+    const result=await task();
+    if(!result) return failStep(step,$(statusId).textContent || 'Sin respuesta');
+    const notes=[result,result.terrain,result.protectedAreas].filter(x=>x && /error|unavailable|failed|partial|no_disponible/i.test(x.status)).map(x=>x.warning || x.warnings?.[0] || x.message || (x.status==='partial'?'Datos parciales. Revisa las fuentes.':'Fuente no disponible'));
+    if(notes.length) return failStep(step,notes.join(' · '));
+    setStep(step,'done',step==='sigpac' ? (result.recintos?.length ?? 0)+' recintos' : 'Consulta finalizada');
   }
-  async function saveAssumptions() {
-    const btn = $('#save-tasacion-assumptions'); const status = $('#pre-tasar-status');
-    if (!btn) { setStep('guardado', 'done', 'análisis guardado'); return true; }
-    setStep('guardado', 'running');
-    const before = status ? status.textContent : '';
-    btn.click();
-    const ok = await waitFor(() => !btn.disabled && status && status.textContent.trim() && status.textContent !== before, 60000);
-    if (ok && !errText(status.textContent)) { setStep('guardado', 'done', status.textContent.trim()); return true; }
-    if (ok) { failStep('guardado', status.textContent.trim(), saveAssumptions); return false; }
-    setStep('guardado', 'done', 'análisis guardado; datos opcionales sin cambios que guardar'); return true;
-  }
+
   async function sigpacMembers(memberIds) {
     const ids = [...new Set(memberIds || [])];
-    if (!ids.length) { failStep('sigpac', 'no comprobada: no se localizaron los análisis miembro', () => sigpacMembers(state.memberIds)); return false; }
+    if (!ids.length) { failStep('sigpac', 'no comprobada: no se localizaron los análisis miembro'); return false; }
     setStep('sigpac', 'running', `0/${ids.length} parcelas`);
     const failures = []; let done = 0; let skipped = 0;
     for (const id of ids) { // secuencial: sin carreras que pisen datos; un fallo no detiene al resto
       try {
         const existing = await origFetch(`/api/cadastre/analyses/${id}`, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-        if (existing && hasSigpacData(existing)) { skipped += 1; done += 1; }
+        let info=existing?.data?.sigpac;
+        if (info?.status) skipped++;
         else {
-          const r = await origFetch(`/api/cadastre/analyses/${id}/sigpac`, { method: 'POST', credentials: 'same-origin' });
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          done += 1;
+          const r=await origFetch('/api/cadastre/analyses/'+id+'/sigpac',{method:'POST'});
+          info=await r.json();
+          if (!r.ok) throw new Error(info.detail||'Consulta fallida');
         }
+        fincaTasks.addPlots?.(info);
+        const line=document.createElement('p');
+        line.textContent=(existing?.referenceCatastral||id)+' · '+(info.recintos?.length||0)+' recintos · '+(info.status==='ok'?'Consulta completa':info.warnings?.[0]||'Datos incompletos');
+        $('#lot-members-summary').append(line);
+        if(info.status!=='ok') failures.push(line.textContent);
+        done++;
       } catch (e) { failures.push(`${id}: ${e.message}`); }
       setStep('sigpac', 'running', `${done}/${ids.length} parcelas${failures.length ? ` · fallos: ${failures.length}` : ''}`);
     }
-    if (failures.length) { failStep('sigpac', `comprobada en ${done}/${ids.length}; no comprobada en el resto (${failures.join('; ')})`, () => sigpacMembers(ids)); return false; }
+    if (failures.length) { failStep('sigpac', `comprobada en ${done}/${ids.length}; incidencias (${failures.join('; ')})`); return false; }
     setStep('sigpac', 'done', `${done}/${ids.length} parcelas${skipped ? ` (${skipped} ya estaban)` : ''}`); return true;
   }
   function showReportButtons(isLot) { const a = $('#generate-analysis-report'); const l = $('#generate-lot-report'); if (a) a.hidden = !!isLot; if (l) l.hidden = !isLot; }
-  function mapStep(msg) { const has = !!document.querySelector('#parcel-map .leaflet-pane'); setStep('mapa', has ? 'done' : 'error', has ? msg : 'sin geometría para situar el mapa'); }
-  async function autoAnalysisSteps(save = false) {
-    showReportButtons(false); refreshMap(true); mapStep('parcela en rojo sobre ortofoto');
-    await runHiddenButton('relieve', '#analyse-territory', '#territorial-summary', '#territorial-status', 240000, 'relieve y afecciones analizados');
-    await runHiddenButton('sigpac', '#analyse-sigpac', '#sigpac-summary', '#sigpac-status', 180000, 'recintos SIGPAC consultados');
-    if (save) await saveAssumptions(); else setStep('guardado', 'done', 'ya guardado; datos opcionales con guardado al cambiar');
+  function mapStep(msg) { const has = !!state.map; if(!has) state.failed.push({}); setStep('mapa', has ? 'done' : 'error', has ? msg : 'sin geometría para situar el mapa'); }
+  function parseRefs(text) {
+    return [...new Set(text.toUpperCase().trim().split(/[\s,;]+/).filter(Boolean))];
   }
-  async function autoLotSteps(memberIds) {
-    showReportButtons(true); refreshMap(true); mapStep('parcelas del lote en rojo, una a una');
-    await runHiddenButton('relieve', '#analyse-lot-territory', '#lot-territorial-summary', '#lot-territorial-status', 300000, 'territorial del lote analizado');
-    let ids = memberIds && memberIds.length ? memberIds : state.memberIds;
-    if ((!ids || !ids.length) && state.lastLotId) {
-      const lot = await origFetch(`/api/cadastre/lots/${state.lastLotId}`, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      if (lot) ids = [...collectMemberIds(lot)];
-    }
-    await sigpacMembers(ids);
-    setStep('guardado', 'done', 'análisis y lote guardados');
-  }
-  function parseRefs(text) { const found = String(text || '').toUpperCase().match(/[A-Z0-9]{14,20}/g) || []; return [...new Set(found)].slice(0, 20); }
+
   async function processUnified() {
     if (state.busy) return;
     const refs = parseRefs($('#unified-references') && $('#unified-references').value);
     const status = $('#unified-status');
-    if (!refs.length) { if (status) status.textContent = 'Introduce al menos una referencia catastral válida (14–20 caracteres) o carga un archivo.'; return; }
-    state.busy = true; resetSteps();
-    const btn = $('#unified-process'); if (btn) btn.disabled = true;
+    if(!refs.length || refs.length>20 || refs.some(r=>!/^([A-Z0-9]{14}|[A-Z0-9]{18}|[A-Z0-9]{20})$/.test(r))){
+      status.textContent='Introduce de 1 a 20 referencias de 14, 18 o 20 caracteres.'; return;
+    }
+    state.busy=true; document.body.classList.add('analysing'); resetSteps();
+    const entry=$('#unified-entry'), lot=refs.length>1;
+    entry.setAttribute('aria-busy','true'); entry.querySelectorAll('input,textarea').forEach(el=>el.disabled=true);
+    $('#unified-process').disabled=true;
+    for(const id of ['analysis-result','lot-result','map-panel','batch-results']) $('#'+id).hidden=true;
+    for(const id of ['analysis-status','batch-status']) $('#'+id).textContent='';
+    status.textContent='Analizando…';
     try {
-      setStep('catastro', 'running', refs.length === 1 ? refs[0] : `${refs.length} referencias`);
-      if (refs.length === 1) {
-        const input = $('#cadastral-reference'); const form = $('#cadastral-form'); const analyseBtn = $('#analyse-button');
-        if (input) input.value = refs[0];
-        if (form) form.requestSubmit();
-        const ok = await waitFor(() => visible($('#analysis-result')) && (!analyseBtn || !analyseBtn.disabled), 180000);
-        if (!ok) { failStep('catastro', ($('#analysis-status') || {}).textContent || 'no se pudo completar la consulta a Catastro', processUnified); return; }
-        setStep('catastro', 'done', 'parcela localizada y guardada');
-        await autoAnalysisSteps(true);
-      } else {
-        const nameInput = $('#unified-lot-name');
-        const autoName = `Lote ${new Date().toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
-        const lotName = (nameInput && nameInput.value.trim()) || autoName;
-        const mode = $('#batch-mode');
-        if (mode) { mode.value = $('#unified-sigpac-lot') && $('#unified-sigpac-lot').checked ? 'sigpac' : 'cadastral'; mode.dispatchEvent(new Event('change', { bubbles: true })); }
-        const refsEl = $('#batch-references'); if (refsEl) refsEl.value = refs.join('\n');
-        const nameEl = $('#batch-lot-name'); if (nameEl) nameEl.value = lotName;
-        state.memberIds = [];
-        const form = $('#batch-form'); const batchBtn = $('#batch-button');
-        if (form) form.requestSubmit();
-        const ok = await waitFor(() => batchBtn && !batchBtn.disabled && /lote creado|procesad/i.test(($('#batch-status') || {}).textContent || ''), 300000);
-        if (!ok) { failStep('catastro', ($('#batch-status') || {}).textContent || 'no se pudo crear el lote', processUnified); return; }
-        setStep('catastro', 'done', `${refs.length} análisis creados y lote «${lotName}» guardado`);
-        const openBtn = (state.lastLotId && document.querySelector(`[data-open-lot="${state.lastLotId}"]`)) || document.querySelector('#saved-lots [data-open-lot]');
-        if (openBtn) { openBtn.click(); await waitFor(() => visible($('#lot-result')), 60000); }
-        await autoLotSteps(state.memberIds);
+      setStep('catastro','running',(lot?refs.length+' referencias':refs[0]));
+      let result;
+      if(lot){
+        $('#batch-mode').value=$('#unified-sigpac-lot').checked?'sigpac':'cadastral';
+        $('#batch-references').value=refs.join('\n');
+        $('#batch-lot-name').value=$('#unified-lot-name').value.trim()||'Lote '+new Date().toLocaleString('es-ES');
+        result=await fincaTasks.batch();
+      }else{
+        $('#cadastral-reference').value=refs[0];
+        result=await fincaTasks.single();
       }
-      if (status) status.textContent = state.failed.length ? 'Proceso terminado con pasos no comprobados: revisa la lista y usa Reintentar.' : 'Proceso completo terminado.';
-    } finally { state.busy = false; if (btn) btn.disabled = false; refreshMap(false); }
+      if(!result) return failStep('catastro',$(lot?'#batch-status':'#analysis-status').textContent);
+      if(result.errors) failStep('catastro',result.errors+' referencias sin datos. El PDF solo incluye las correctas.');
+      else setStep('catastro','done',(lot?refs.length+' referencias':refs[0]));
+      refreshMap(); mapStep('Geometría catastral');
+      await enrich('relieve',lot?fincaTasks.lotTerrain:fincaTasks.terrain,lot?'#lot-territorial-status':'#territorial-status');
+      if(lot) await sigpacMembers(result.analysisIds);
+      else await enrich('sigpac',fincaTasks.sigpac,'#sigpac-status');
+      setStep('guardado','done','Análisis guardado');
+      showReportButtons(lot);
+    } catch(error) { state.failed.push({}); status.textContent=error.message; }
+    finally {
+      if(status.textContent==='Analizando…') status.textContent=state.failed.length?'Análisis incompleto. Revisa los avisos.':'Análisis finalizado.';
+      $('#map-progress').textContent=status.textContent;
+      document.body.classList.remove('analysing'); state.busy=false; entry.removeAttribute('aria-busy'); entry.querySelectorAll('input,textarea').forEach(el=>el.disabled=false); $('#unified-process').disabled=false;
+      refreshMap();
+    }
   }
+
   document.addEventListener('DOMContentLoaded', () => {
     const processBtn = $('#unified-process');
     if (processBtn) processBtn.addEventListener('click', processUnified);
-    const retry = $('#process-retry');
-    if (retry) retry.addEventListener('click', async () => {
-      if (state.busy) return;
-      const failed = state.failed.splice(0); retry.hidden = true; state.busy = true;
-      try { for (const f of failed) if (f.retryFn) await f.retryFn(); }
-      finally { state.busy = false; if (!state.failed.length) retry.hidden = true; }
-    });
+
     const file = $('#unified-file');
     if (file) file.addEventListener('change', async () => {
       const f = file.files && file.files[0]; if (!f) return;
+      if(f.size>1048576){$('#unified-status').textContent='El archivo supera 1 MB.'; return;}
       const text = await f.text(); const refs = parseRefs(text);
       const area = $('#unified-references'); if (area) area.value = refs.length ? refs.join('\n') : text;
       const status = $('#unified-status');
-      if (status) status.textContent = refs.length ? `${refs.length} referencias cargadas del archivo. Pulsa «Procesar referencia / lote».` : 'No se encontraron referencias válidas en el archivo.';
+      if (status) status.textContent = refs.length ? `${refs.length} referencias cargadas del archivo. Pulsa «Analizar».` : 'No se encontraron referencias válidas en el archivo.';
     });
     let saveTimer = null;
     document.addEventListener('change', (e) => {
@@ -1258,37 +1198,7 @@ document.addEventListener('DOMContentLoaded', () => {
         saveTimer = setTimeout(() => { const b = $('#save-tasacion-assumptions'); if (b && !b.disabled) b.click(); }, 800);
       }
     });
-    document.addEventListener('click', (e) => {
-      const openAnalysis = e.target.closest && e.target.closest('[data-open-analysis]');
-      const openLot = e.target.closest && e.target.closest('[data-open-lot]');
-      if ((!openAnalysis && !openLot) || state.busy) return;
-      state.busy = true; resetSteps();
-      (async () => {
-        try {
-          if (openLot) {
-            state.lastLotId = openLot.getAttribute('data-open-lot'); state.memberIds = [];
-            const ok = await waitFor(() => visible($('#lot-result')), 60000);
-            if (!ok) { failStep('catastro', 'no se pudo abrir el lote guardado', null); return; }
-            setStep('catastro', 'done', 'lote abierto del historial');
-            await autoLotSteps([]);
-          } else {
-            const ok = await waitFor(() => visible($('#analysis-result')), 60000);
-            if (!ok) { failStep('catastro', 'no se pudo abrir el análisis guardado', null); return; }
-            setStep('catastro', 'done', 'análisis abierto del historial');
-            await autoAnalysisSteps();
-          }
-        } finally { state.busy = false; refreshMap(false); }
-      })();
-    });
-    const lotResult = $('#lot-result');
-    if (lotResult && window.MutationObserver) {
-      new MutationObserver(() => {
-        if (visible(lotResult) && !state.busy) {
-          state.busy = true; resetSteps(); setStep('catastro', 'done', 'lote creado');
-          autoLotSteps(state.memberIds).finally(() => { state.busy = false; refreshMap(false); });
-        }
-      }).observe(lotResult, { attributes: true, attributeFilter: ['hidden'] });
-    }
+
     const wmsBtn = $('#toggle-catastro-wms');
     if (wmsBtn) wmsBtn.addEventListener('click', () => {
       if (!state.map || !window.L) { wmsBtn.textContent = 'Comprobar lindes Catastro'; return; }
@@ -1301,7 +1211,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }).addTo(state.map);
         wmsBtn.setAttribute('aria-pressed', 'true'); wmsBtn.classList.add('primary');
       }
-      refreshMap(false);
+      refreshMap();
     });
     const pngBtn = $('#download-ortofoto-png');
     if (pngBtn) pngBtn.addEventListener('click', async () => {
@@ -1326,13 +1236,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const mapEl = $('#parcel-map');
     if (mapEl && window.ResizeObserver) {
       let t = null;
-      new ResizeObserver(() => { clearTimeout(t); t = setTimeout(() => refreshMap(false), 150); }).observe(mapEl);
+      new ResizeObserver(() => { clearTimeout(t); t = setTimeout(() => refreshMap(), 150); }).observe(mapEl);
     }
-    window.addEventListener('resize', () => refreshMap(false));
-    setInterval(() => {
-      if (state.map && !state.map.__procesoUnicoMove) { state.map.__procesoUnicoMove = true; state.map.on('moveend zoomend', () => refreshMap(false)); }
-      refreshMap(false);
-    }, 2000);
-    refreshMap(false);
+    window.addEventListener('resize', () => refreshMap());
+
+    refreshMap();
   });
 })();

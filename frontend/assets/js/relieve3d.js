@@ -253,6 +253,7 @@
     if (!/^https:\/\/cesium\.com\/downloads\/cesiumjs\/releases\/1\.148\/Build\/Cesium\/$/.test(base)) {
       return Promise.reject(new Error('URL de CesiumJS no esperada'));
     }
+    base='/assets/vendor/cesium-1.148/';
     window.CESIUM_BASE_URL = base;
     cesiumLoading = new Promise(function (resolve, reject) {
       var css = document.createElement('link');
@@ -460,16 +461,24 @@
       if (response.status === 401) throw new Error('Sesión caducada. Vuelve a iniciar sesión para ver el relieve 3D.');
       var config = await response.json().catch(function () { return {}; });
       if (!response.ok) throw new Error(config.detail || 'No se pudo leer la configuración del relieve 3D.');
-      if (!config.configured || !config.token) {
+      if (!config.demo && (!config.configured || !config.token)) {
         fallback(config.message || 'Relieve 3D no configurado: falta el token de Cesium ion. Se muestra el relieve MDT/LiDAR en 2D. Un administrador puede guardarlo en Resumen → Configuración Relieve 3D.');
         return;
       }
       var Cesium = await loadCesium(config.baseUrl);
-      Cesium.Ion.defaultAccessToken = config.token;
+      if(!config.demo) Cesium.Ion.defaultAccessToken = config.token;
       destroyViewer();
       var bounds = parcelBounds;
       var modeLabel = '';
-      try {
+      if(config.demo){
+        const provider=new Cesium.WebMapServiceImageryProvider({
+          url:'https://www.ign.es/wms-inspire/pnoa-ma',layers:'OI.OrthoimageCoverage',
+          parameters:{format:'image/jpeg',transparent:false},credit:'© IGN/CNIG · PNOA'
+        });
+        viewer=createViewer(Cesium,{geocoder:false,baseLayer:new Cesium.ImageryLayer(provider),
+          terrainProvider:new Cesium.EllipsoidTerrainProvider()});
+        modeLabel='Globo 3D · PNOA sin elevación de terreno';
+      } else try {
         viewer = createViewer(Cesium, {
           globe: false,
           geocoder: Cesium.IonGeocodeProviderType.GOOGLE,
@@ -493,7 +502,7 @@
       if (e.attribution) {
         e.attribution.textContent = modeLabel + ' · Contornos rojos: ' + currentParcelCollection.features.length + ' parcela(s) Catastro INSPIRE (las mismas del KML) · En 2D: ortofoto PNOA y relieve MDT/LiDAR © IGN/CNIG (CC BY 4.0). Atribuciones de Cesium/Google visibles en el visor.';
       }
-      setStatus('Relieve 3D activo (' + modeLabel + '): ' + currentParcelCollection.features.length + ' parcela(s) en rojo. Arrastra para girar, rueda o pellizca para acercar; «Mapa 2D» vuelve a la ortofoto.');
+      setStatus('Vista activa (' + modeLabel + '): ' + currentParcelCollection.features.length + ' parcela(s) en rojo. Arrastra para girar, rueda o pellizca para acercar; «Mapa 2D» vuelve a la ortofoto.');
     } catch (error) {
       destroyViewer();
       fallback(FALLBACK_MESSAGE + ' ' + (error && error.message ? error.message : ''));

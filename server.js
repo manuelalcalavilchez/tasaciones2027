@@ -1,3 +1,4 @@
+import {installDemo} from './demo.js';
 import express from 'express';
 import session from 'express-session';
 import connectPgSimple from 'connect-pg-simple';
@@ -413,6 +414,10 @@ app.get('/api/health', async (_req, res) => {
     res.status(503).json({ status: 'error', database: 'disconnected' });
   }
 });
+
+installDemo(app, {CESIUM_BASE_URL,OFFICIAL_SOURCE_RESOURCES,createLot, normaliseReference, fetchCadastralData, normalizeAssumptionsWithSalida,
+  publicAnalysisData, buildSalidaPayload, validatePreTasacion, buildLotPdf, buildCadastralPdf,
+  analyzeTerritorialContext, fetchSigpacAnalysis});
 
 app.post('/api/auth/login', async (req, res) => {
   const username = normalizedUsername(req.body);
@@ -1012,13 +1017,15 @@ app.get('/api/cadastre/lots', requireAuth, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
+app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => createLot(req,res));
+
+async function createLot(req,res,demoRows,demoLots) {
   try {
     const type = String(req.body?.type || '');
     const name = String(req.body?.name || '').trim().slice(0, 120);
     if (!['cadastral', 'sigpac'].includes(type)) return res.status(422).json({ detail: 'El tipo de lote debe ser catastral o SIGPAC.' });
     if (!name) return res.status(422).json({ detail: 'Indica un nombre para el lote.' });
-    const rows = await getLotRows(req, Array.isArray(req.body?.analysisIds) ? req.body.analysisIds : []);
+    const rows = demoRows ?? await getLotRows(req, Array.isArray(req.body?.analysisIds) ? req.body.analysisIds : []);
     if (rows.some(row => !isAgrarianAnalysisData(row.data))) return res.status(422).json({ detail: 'No se pueden agrupar análisis históricos fuera del ámbito agrario en un nuevo lote.' });
     let geometries = [];
     let lotData = { sourceAnalysisIds: rows.map(row => row.id), sourceReferences: rows.map(row => row.reference_catastral) };
@@ -1040,7 +1047,8 @@ app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
           const parcelKey = row.parcel_reference || row.reference_catastral;
           if (sigpacByParcel.has(parcelKey)) sigpac = sigpacByParcel.get(parcelKey);
           else { sigpac = await fetchSigpacAnalysis(geometry); sigpacByParcel.set(parcelKey, sigpac); }
-          await pool.query("UPDATE cadastral_analyses SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{sigpac}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(sigpac)]);
+          if(demoRows) row.data.sigpac=sigpac;
+          else await pool.query("UPDATE cadastral_analyses SET data=jsonb_set(COALESCE(data,'{}'::jsonb),'{sigpac}',$2::jsonb,TRUE) WHERE id=$1", [row.id, JSON.stringify(sigpac)]);
         }
         const parcelKey = row.parcel_reference || row.reference_catastral;
         if (!sigpacByParcel.has(parcelKey)) sigpacByParcel.set(parcelKey, sigpac);
@@ -1068,6 +1076,11 @@ app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
     lotData.sources = collectLotSourceRecords(rows, lotData);
     const merged = mergePolygonGeometries(geometries);
     const id = randomUUID();
+    if(demoLots){
+      const createdAt=new Date().toISOString();
+      demoLots.set(id,{id,lot_type:type,name,member_analysis_ids:rows.map(r=>r.id),geometry_geojson:merged.geometry,area_m2:merged.areaM2,data:lotData,created_at:createdAt});
+      return res.status(201).json({id,type,name,memberCount:rows.length,areaM2:merged.areaM2,geometry:merged.geometry,memberGeometries:lotMemberGeometries(rows),data:lotData,createdAt});
+    }
     const result = await pool.query(
       'INSERT INTO cadastral_lots (id, lot_type, name, member_analysis_ids, geometry_geojson, area_m2, data, created_by) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7::jsonb,$8) RETURNING created_at',
       [id, type, name, JSON.stringify(rows.map(row => row.id)), JSON.stringify(merged.geometry), merged.areaM2, JSON.stringify(lotData), req.session.user.id],
@@ -1075,12 +1088,13 @@ app.post('/api/cadastre/lots', requireAuth, async (req, res, next) => {
     await audit(req, 'create', 'cadastral_lot', id, { type, name, memberCount: rows.length, areaM2: merged.areaM2 });
     res.status(201).json({ id, type, name, memberCount: rows.length, areaM2: merged.areaM2, geometry: merged.geometry, memberGeometries: lotMemberGeometries(rows), data: lotData, createdAt: result.rows[0].created_at });
   } catch (error) {
+    if(demoRows) throw error;
     const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500
       ? error.status
       : (/Selecciona al menos|como m\u00e1ximo|no existe o no tienes permiso|no tienen geometr\u00eda|No hay geometr\u00edas|No se pudo unir/.test(error.message) ? 422 : 502);
     res.status(status).json({ detail: error.message || 'No se pudo crear el lote.' });
   }
-});
+}
 
 app.get('/api/cadastre/lots/:id', requireAuth, async (req, res, next) => {
   try {

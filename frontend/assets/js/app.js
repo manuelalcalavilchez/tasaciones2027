@@ -46,7 +46,7 @@ document.addEventListener('DOMContentLoaded', () => {
       message.textContent = window.TasacionesT10?.MENSAJE_SESION_CADUCADA || 'Sesión caducada, vuelve a iniciar sesión';
     }
     fetch('/api/auth/me', { credentials: 'same-origin' }).then((r) => {
-      if (r.ok) window.location.replace('/app/dashboard.html');
+      if (r.ok) window.location.replace('/app/analisis-catastral.html');
     }).catch(() => {});
 
     loginForm.addEventListener('submit', async (event) => {
@@ -65,7 +65,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.detail || 'No se ha podido iniciar sesión.');
-        window.location.replace('/app/dashboard.html');
+        window.location.replace('/app/analisis-catastral.html');
       } catch (error) {
         if (message) message.textContent = error.message;
         button.disabled = false;
@@ -86,6 +86,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const user = await r.json().catch(() => ({}));
       const target = document.querySelector('[data-user-email]');
       if (target && user.email) target.textContent = user.email;
+      if (user.role==='demo') {
+        if(!['/app/analisis-catastral.html','/app/informes.html'].includes(location.pathname))
+          location.replace('/app/analisis-catastral.html');
+      } else if(target && !document.querySelector('[data-dashboard-summary]')){
+        const account=document.createElement('a');
+        account.href='/app/dashboard.html#cuenta';
+        account.textContent='Mi cuenta';
+        target.after(account);
+      }
     }).catch(() => {});
   }
   if (logoutButton) {
