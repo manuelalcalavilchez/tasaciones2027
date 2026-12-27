@@ -381,6 +381,36 @@
     });
   }
 
+  let terrainGrid=null;
+  function terrainFromGrid(C, grid){
+    const tilingScheme=new C.GeographicTilingScheme();
+    const size=33;
+    return new C.CustomHeightmapTerrainProvider({
+      width:size,height:size,tilingScheme,credit:'MDT © IGN/CNIG · CC BY 4.0',
+      callback(x,y,level){
+        const tile=tilingScheme.tileXYToRectangle(x,y,level);
+        const heights=new Float32Array(size*size);
+        // The globe is clipped to the data footprint. Clamp edge nodes for tiles
+        // crossing the border so they do not form an artificial cliff.
+        for(let row=0;row<size;row++){
+          const lat=C.Math.toDegrees(tile.north-row*tile.height/(size-1));
+          const v=Math.min(grid.height-1,Math.max(0,(grid.north-lat)/grid.dy));
+          const j=Math.min(grid.height-2,Math.floor(v));
+          for(let col=0;col<size;col++){
+            const lon=C.Math.toDegrees(tile.west+col*tile.width/(size-1));
+            const u=Math.min(grid.width-1,Math.max(0,(lon-grid.west)/grid.dx));
+            const i=Math.min(grid.width-2,Math.floor(u));
+            const k=j*grid.width+i, m=k+grid.width;
+            const a=grid.values[k]*(1-u+i)+grid.values[k+1]*(u-i);
+            const b=grid.values[m]*(1-u+i)+grid.values[m+1]*(u-i);
+            heights[row*size+col]=a*(1-v+j)+b*(v-j);
+          }
+        }
+        return heights;
+      }
+    });
+  }
+
   function flyToParcel(Cesium, targetViewer, bounds) {
     var lonPad = Math.max((bounds.east - bounds.west) * 0.9, 0.0015);
     var latPad = Math.max((bounds.north - bounds.south) * 0.9, 0.0012);
@@ -461,23 +491,30 @@
       if (response.status === 401) throw new Error('Sesión caducada. Vuelve a iniciar sesión para ver el relieve 3D.');
       var config = await response.json().catch(function () { return {}; });
       if (!response.ok) throw new Error(config.detail || 'No se pudo leer la configuración del relieve 3D.');
-      if (!config.demo && (!config.configured || !config.token)) {
+      const localTerrain=config.demo || (!config.configured && terrainGrid);
+      if (!localTerrain && (!config.configured || !config.token)) {
         fallback(config.message || 'Relieve 3D no configurado: falta el token de Cesium ion. Se muestra el relieve MDT/LiDAR en 2D. Un administrador puede guardarlo en Resumen → Configuración Relieve 3D.');
         return;
       }
       var Cesium = await loadCesium(config.baseUrl);
-      if(!config.demo) Cesium.Ion.defaultAccessToken = config.token;
+      if(!localTerrain) Cesium.Ion.defaultAccessToken = config.token;
       destroyViewer();
       var bounds = parcelBounds;
       var modeLabel = '';
-      if(config.demo){
+      if(localTerrain){
         const provider=new Cesium.WebMapServiceImageryProvider({
           url:'https://www.ign.es/wms-inspire/pnoa-ma',layers:'OI.OrthoimageCoverage',
           parameters:{format:'image/jpeg',transparent:false},credit:'© IGN/CNIG · PNOA'
         });
         viewer=createViewer(Cesium,{geocoder:false,baseLayer:new Cesium.ImageryLayer(provider),
-          terrainProvider:new Cesium.EllipsoidTerrainProvider()});
+          terrainProvider:terrainGrid?terrainFromGrid(Cesium,terrainGrid):new Cesium.EllipsoidTerrainProvider()});
         modeLabel='Globo 3D · PNOA sin elevación de terreno';
+        if(terrainGrid){
+          const g=terrainGrid;
+          viewer.scene.globe.cartographicLimitRectangle=Cesium.Rectangle.fromDegrees(
+            g.west,g.north-(g.height-1)*g.dy,g.west+(g.width-1)*g.dx,g.north);
+          modeLabel='MDT IGN · relieve local interpolado sobre PNOA, sin edificios 3D';
+        }
       } else try {
         viewer = createViewer(Cesium, {
           globe: false,
@@ -497,7 +534,13 @@
         showNotice('Google Photorealistic 3D Tiles no está disponible para este token o cuenta; se muestra Cesium World Terrain. Revisa en Cesium ion que el activo Google esté añadido y seleccionado en el token.');
       }
       await addParcels(Cesium, viewer);
-      flyToParcel(Cesium, viewer, bounds);
+      if(localTerrain && terrainGrid){
+        const center=Cesium.Cartesian3.fromDegrees((bounds.west+bounds.east)/2,(bounds.south+bounds.north)/2,
+          terrainGrid.values[Math.floor(terrainGrid.values.length/2)]);
+        const range=Math.max(140,145000*Math.max(bounds.east-bounds.west,bounds.north-bounds.south));
+        viewer.camera.lookAt(center,new Cesium.HeadingPitchRange(0,-1.03,range));
+        viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+      }else flyToParcel(Cesium, viewer, bounds);
       viewerGeometryKey = geometryKey;
       if (e.attribution) {
         e.attribution.textContent = modeLabel + ' · Contornos rojos: ' + currentParcelCollection.features.length + ' parcela(s) Catastro INSPIRE (las mismas del KML) · En 2D: ortofoto PNOA y relieve MDT/LiDAR © IGN/CNIG (CC BY 4.0). Atribuciones de Cesium/Google visibles en el visor.';
@@ -525,7 +568,13 @@
       setStatus('Mapa 2D activo: ortofoto PNOA y relieve MDT/LiDAR del IGN.');
       setMode('2d');
     });
+    document.addEventListener('tasaciones:mdt', function(event){
+      terrainGrid=event.detail;
+      if(viewer){destroyViewer(); if(!els().section.hidden) void start3d();}
+    });
     document.addEventListener('tasaciones:geometry', function (event) {
+      if(terrainGrid && viewer) destroyViewer();
+      terrainGrid=null;
       currentGeometry = event.detail?.geometry || null;
       currentReference = event.detail?.reference || null;
       currentParcelCollection = normalizeParcelFeatures(event.detail || {});

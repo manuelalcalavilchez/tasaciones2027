@@ -72,7 +72,30 @@ function subTitle(doc, title, needed = 124) {
   doc.x = MARGIN;
 }
 
-function coverageSection(doc, reference) { try { if (!reference) return; const report = coverage.buildCoverageReport(reference, {}); if (!report || !report.ok) return; sectionTitle(doc, 'Cobertura territorial'); paragraph(doc, report.headline + '. ' + report.disclaimer); bullets(doc, report.checks.map((check) => check.label + ': ' + check.outcomeLabel + ' - Fuente: ' + (check.source?.name || 'Sin fuente catalogada') + (check.source?.url ? ' (' + check.source.url + ')' : '') + ' - Estado del conector: ' + check.status + (check.limitations ? '. ' + check.limitations : ''))); } catch { /* La cobertura nunca debe romper el dossier. */ } } function paragraph(doc, text, { size = 9, color = COLORS.ink, bold = false, gap = 0.45, lineGap = 3 } = {}) {
+function coverageSection(doc, reference) {
+  if (!reference) return;
+  const report = coverage.buildCoverageReport(reference, {});
+  if (!report?.ok) return;
+  sectionTitle(doc, 'Cobertura territorial');
+  const format = {size:8, gap:0.22, lineGap:1.5};
+  paragraph(doc, report.headline + '. ' + report.disclaimer, format);
+  const groups = new Map();
+  for (const check of report.checks) {
+    const key = JSON.stringify([check.outcomeLabel, check.status, check.source?.name, check.source?.url, check.limitations]);
+    if (!groups.has(key)) groups.set(key, {check, labels:[]});
+    groups.get(key).labels.push(check.label);
+  }
+  for (const {check,labels} of groups.values()) {
+    const source = check.source?.name || 'Sin fuente catalogada';
+    const status = check.status.replaceAll('_',' ');
+    const start = doc.y;
+    paragraph(doc, labels.join(' · ') + ' — ' + check.outcomeLabel + '. ' + source + ' (' + status + '). ' + (check.limitations || ''), format);
+    if (check.source?.url?.startsWith('https://') && doc.y>start)
+      doc.link(MARGIN,start,CONTENT_WIDTH,doc.y-start,check.source.url);
+  }
+}
+
+function paragraph(doc, text, { size = 9, color = COLORS.ink, bold = false, gap = 0.45, lineGap = 3 } = {}) {
   doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size);
   const altoBloque = doc.heightOfString(String(text), { width: CONTENT_WIDTH, lineGap });
   if (altoBloque > CONTENT_BOTTOM - doc.y && altoBloque < CONTENT_BOTTOM - MARGIN) {
@@ -1392,6 +1415,7 @@ export async function buildCadastralPdf(analysis, options = {}) {
       }
     }
 
+    coverageSection(doc, list(data.lotMembers)[0]?.referenceCatastral || list(data.lotMembers)[0]?.parcelReference || reference);
     const recursosOficiales = officialResourcesFor({ province: primary.province, reference });
     const introPortales = territory.community
       ? `Recursos nacionales y de ${territory.community} para una parcela de ${territory.province || primary.province || 'provincia no consta'}; nunca se ofrecen recursos de otra comunidad autónoma. Cada enlace anuncia si es descarga, visor o portal genérico.`
@@ -1428,7 +1452,7 @@ export async function buildCadastralPdf(analysis, options = {}) {
     subTitle(doc, 'Nota sobre autenticidad y validez', 78);
     paragraph(doc, notaAutenticidad, { size: 8, color: COLORS.muted });
 
-    coverageSection(doc, list(data.lotMembers)[0]?.referenceCatastral || list(data.lotMembers)[0]?.parcelReference || reference); stampFooters(doc, `DOSSIER AGRARIO · DATOS Y FUENTES IDENTIFICADOS${informeId ? ` · ${informeId}` : ''}`);
+    stampFooters(doc, `DOSSIER AGRARIO · DATOS Y FUENTES IDENTIFICADOS${informeId ? ` · ${informeId}` : ''}`);
     doc.end();
   });
 }

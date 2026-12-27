@@ -114,7 +114,9 @@ export function installDemo(app, services) {
       }
       if(req.method!=='POST'||!(action==='territorial'||(!group&&action==='sigpac'))) return res.sendStatus(403);
       if(!row.geometry_geojson) return res.status(422).json({detail:'Falta geometría catastral.'});
-      data[action]=await (action==='territorial'?services.analyzeTerritorialContext:services.fetchSigpacAnalysis)(row.geometry_geojson);
+      data[action]=action==='territorial'
+        ? await services.analyzeTerritorialContext(row.geometry_geojson,true)
+        : await services.fetchSigpacAnalysis(row.geometry_geojson);
       if(action==='sigpac'){
         const collection=buildSigpacFeatureCollection(row);
         if(collection){

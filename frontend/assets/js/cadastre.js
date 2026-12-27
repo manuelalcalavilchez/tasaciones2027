@@ -1095,6 +1095,8 @@ document.addEventListener('DOMContentLoaded', () => {
   async function enrich(step, task, statusId) {
     setStep(step,'running');
     const result=await task();
+    if(step==='relieve' && result?.terrain?.preview)
+      document.dispatchEvent(new CustomEvent('tasaciones:mdt',{detail:result.terrain.preview}));
     if(!result) return failStep(step,$(statusId).textContent || 'Sin respuesta');
     const notes=[result,result.terrain,result.protectedAreas].filter(x=>x && /error|unavailable|failed|partial|no_disponible/i.test(x.status)).map(x=>x.warning || x.warnings?.[0] || x.message || (x.status==='partial'?'Datos parciales. Revisa las fuentes.':'Fuente no disponible'));
     if(notes.length) return failStep(step,notes.join(' · '));

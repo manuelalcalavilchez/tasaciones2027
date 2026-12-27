@@ -273,7 +273,22 @@ function chooseResolution(bbox) {
   return resolution;
 }
 
-export async function fetchTerrainAnalysis(geometry) {
+export function terrainPreview(grid) {
+  const stride=Math.max(1,Math.ceil(Math.max(grid.ncols,grid.nrows)/256));
+  const width=Math.ceil(grid.ncols/stride), height=Math.ceil(grid.nrows/stride);
+  if (width<2 || height<2) return null;
+  const values=[];
+  for(let y=0;y<height;y++) for(let x=0;x<width;x++){
+    const value=gridValue(grid,y*stride,x*stride);
+    if(value===null) return null;
+    values.push(value);
+  }
+  return {width,height,values,west:grid.xllcorner+grid.cellsizeX/2,
+    north:grid.yllcorner+(grid.nrows-.5)*grid.cellsizeY,
+    dx:grid.cellsizeX*stride,dy:grid.cellsizeY*stride};
+}
+
+export async function fetchTerrainAnalysis(geometry, preview=false) {
   const bbox=geometryBbox(geometry);
   const resolution=chooseResolution(bbox);
   const cellDegrees=resolution/111320;
@@ -289,6 +304,7 @@ export async function fetchTerrainAnalysis(geometry) {
   const {data,contentType}=await getBytes(url.toString(),24*1024*1024,45000);
   const grid=parseArcGrid(arcGridPayload(data,contentType));
   const result=analyzeTerrainGrid(grid,geometry);
+  if(preview && result.status==='ok') result.preview=terrainPreview(grid);
   return {...result,source:{name:'IGN / CNIG — Modelo Digital del Terreno de España',service:`WCS 2.0.1 · Elevacion4258_${resolution} · ASCII Grid`,url:MDT_WCS,accessedAt:new Date().toISOString(),license:'Creative Commons Reconocimiento 4.0 Internacional (CC BY 4.0).',licenseStatus:'verified',licenseUrl:'https://centrodedescargas.cnig.es/CentroDescargas/',attribution:'© Instituto Geográfico Nacional (IGN) / Centro Nacional de Información Geográfica (CNIG)',coverage:`España; resolución seleccionada ${resolution} m según extensión de la parcela.`,datasetDate:'MDT05 primera cobertura; la fecha de adquisición varía por hoja y no se expone en la respuesta WCS.',verticalReference:'Alturas ortométricas según ficha del producto MDT05',metadataWarning:'Limitación: la descripción WCS no confirma la unidad del rango; la altitud se interpreta en metros según la ficha del MDT05 y consta como parcial (estado_altitud).',status:'ok'}};
 }
 
@@ -681,9 +697,9 @@ export async function fetchProtectedAreaAnalysis(geometry) {
   return {status,estado:status==='ok'?'correcto':'parcial',intersections,layers:results,afecciones,...resumen,queriedBbox:bbox,parcelAreaM2,fecha_consulta:new Date().toISOString()};
 }
 
-export async function analyzeTerritorialContext(geometry) {
+export async function analyzeTerritorialContext(geometry, preview=false) {
   const [terrain,protectedAreas]=await Promise.all([
-    fetchTerrainAnalysis(geometry).catch(error=>({status:'unavailable',warning:error.message,source:{name:'IGN / CNIG — Modelo Digital del Terreno',service:'WCS MDT',url:MDT_WCS,accessedAt:new Date().toISOString(),status:'unavailable',license:'Creative Commons Reconocimiento 4.0 Internacional (CC BY 4.0).',licenseStatus:'verified',licenseUrl:'https://centrodedescargas.cnig.es/CentroDescargas/',attribution:'© IGN/CNIG',coverage:'España; resolución según extensión de la parcela.',datasetDate:'MDT05 primera cobertura; fecha por hoja no expuesta por el WCS.'}})),
+    fetchTerrainAnalysis(geometry,preview).catch(error=>({status:'unavailable',warning:error.message,source:{name:'IGN / CNIG — Modelo Digital del Terreno',service:'WCS MDT',url:MDT_WCS,accessedAt:new Date().toISOString(),status:'unavailable',license:'Creative Commons Reconocimiento 4.0 Internacional (CC BY 4.0).',licenseStatus:'verified',licenseUrl:'https://centrodedescargas.cnig.es/CentroDescargas/',attribution:'© IGN/CNIG',coverage:'España; resolución según extensión de la parcela.',datasetDate:'MDT05 primera cobertura; fecha por hoja no expuesta por el WCS.'}})),
     fetchProtectedAreaAnalysis(geometry).catch(error=>({status:'unavailable',intersections:[],layers:[],warning:error.message,queriedBbox:null})),
   ]);
   return {queriedAt:new Date().toISOString(),terrain,protectedAreas};

@@ -1155,14 +1155,17 @@ app.post('/api/cadastre/lots/:id/territorial', requireAuth, async (req, res, nex
     const members = await pool.query(memberQuery, isAdmin ? [memberIds] : [memberIds, req.session.user.id]);
     if (members.rowCount !== memberIds.length) return res.status(409).json({ detail: 'No se puede analizar un lote cuyos analisis de origen ya no estan disponibles.' });
     if (members.rows.some(member => isOutOfScopeAnalysis(member.data))) return res.status(409).json({ detail: outOfScopeAnalysisError().message });
-    const territorial = await analyzeTerritorialContext(row.geometry_geojson);
+    const territorial = await analyzeTerritorialContext(row.geometry_geojson,true);
+    // The preview grid is transient. Keep only the existing analytical result in PostgreSQL.
+    const preview=territorial.terrain?.preview;
+    if (preview) delete territorial.terrain.preview;
     const updatedData = { ...(row.data || {}), territorial };
     updatedData.sources = collectLotSourceRecords(members.rows, updatedData);
     if (members.rowCount !== memberIds.length) updatedData.sourceProvenanceWarning = 'No se pudieron recuperar las fuentes de todos los análisis de origen.';
     else delete updatedData.sourceProvenanceWarning;
     await pool.query('UPDATE cadastral_lots SET data=$2::jsonb WHERE id=$1', [row.id, JSON.stringify(updatedData)]);
     await audit(req, 'analyze_territorial_context', 'cadastral_lot', row.id, { terrainStatus: territorial.terrain?.status, protectedIntersectionCount: territorial.protectedAreas?.intersections?.length || 0 });
-    res.json({ ...territorial, sources: updatedData.sources, sourceProvenanceWarning: updatedData.sourceProvenanceWarning || null });
+    res.json({ ...territorial, terrain:{...territorial.terrain,preview}, sources: updatedData.sources, sourceProvenanceWarning: updatedData.sourceProvenanceWarning || null });
   } catch (error) { next(error); }
 });
 
@@ -1355,14 +1358,17 @@ app.post('/api/cadastre/analyses/:id/territorial', requireAuth, async (req, res,
     if (isOutOfScopeAnalysis(row.data)) return res.status(409).json({ detail: outOfScopeAnalysisError().message });
     const geometry = row.geometry_geojson || row.data?.geometry;
     if (!geometry) return res.status(422).json({ detail: 'Este análisis no dispone de geometría parcelaria para estudiar el relieve y las afecciones.' });
-    const territorial = await analyzeTerritorialContext(geometry);
+    const territorial = await analyzeTerritorialContext(geometry,true);
+    // The preview grid is transient. Keep only the existing analytical result in PostgreSQL.
+    const preview=territorial.terrain?.preview;
+    if (preview) delete territorial.terrain.preview;
     const actualizado = await versionarFuenteAnalisis(pool, { id: row.id, usuario: req.session.user.id, isAdmin, componente: 'territorial', datos: territorial });
     await audit(req, 'analyze_territorial_context', 'cadastral_analysis', row.id, {
       terrainStatus: territorial.terrain?.status,
       protectedAreasStatus: territorial.protectedAreas?.status,
       protectedIntersectionCount: territorial.protectedAreas?.intersections?.length || 0,
     });
-    res.json({ ...territorial, dataVersion: actualizado.data.dataVersion });
+    res.json({ ...territorial, terrain:{...territorial.terrain,preview}, dataVersion: actualizado.data.dataVersion });
   } catch (error) { next(error); }
 });
 
