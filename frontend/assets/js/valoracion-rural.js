@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let incomeFlows = [];
   let ruralAssets = [];
   let ruralProfile = {};
+  let marketTransactions = [];
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money = (value) => value == null ? '—' : new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR',maximumFractionDigits:2}).format(Number(value));
   const num = (value) => value == null ? '' : String(value);
@@ -106,6 +107,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function openCase(id) {
     const row=await api(`/api/valuations/${encodeURIComponent(id)}`); current=row; comparables=(row.comparables||[]).map(c=>({...c})); cropBudgets=(row.data?.cropBudgets||[]).map(c=>({...c}));
+    marketTransactions = [];
+    $('#market-transaction-select').length = 1;
+    $('#market-transaction-status').textContent = '';
     const outOfScope=Boolean(row.analysisData?.tipo_tasacion && String(row.analysisData.tipo_tasacion).toLowerCase()!=='rural');
     $('#case-reference').textContent=row.referenceCatastral; $('#case-meta').textContent=outOfScope?`Histórico ${row.analysisData.tipo_tasacion} · solo consulta · Hoja ${row.id}`:`Tasación agraria · Parcela ${row.parcelReference||'—'} · Hoja ${row.id}`; $('#case-status').textContent=row.status.toUpperCase();
     const subparcels=row.analysisData?.subparcels||[];
@@ -119,6 +123,50 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#save-status').textContent=outOfScope?'Este expediente histórico está fuera del ámbito agrario y se conserva solo para consulta.':'';
     editor.hidden=false; editor.scrollIntoView({behavior:'smooth',block:'start'});
   }
+  $('#load-market-transactions').addEventListener('click', async () => {
+    const activeCase = current;
+    const button = $('#load-market-transactions');
+    const select = $('#market-transaction-select');
+    const message = $('#market-transaction-status');
+    button.disabled = true;
+    select.length = 1;
+    marketTransactions = [];
+    message.textContent = 'Consultando el registro de mercado.';
+    try {
+      const rows = await api('/api/market/transactions');
+      if (current !== activeCase) return;
+      marketTransactions = rows;
+      for (const row of rows) {
+        const label = [row.transactionDate, row.municipalityName || row.provinceName, money(row.priceEur), row.sourceReference || row.id].filter(Boolean).join(' · ');
+        select.add(new Option(label, row.id));
+      }
+      message.textContent = rows.length ? 'Selecciona la compraventa y revisa la clase, la visita y la homogeneización.' : 'El registro no contiene compraventas documentadas.';
+    } catch (error) {
+      if (current === activeCase) message.textContent = error.message;
+    } finally {
+      if (current === activeCase) button.disabled = false;
+    }
+  });
+  $('#add-market-transaction').addEventListener('click', () => {
+    const message = $('#market-transaction-status');
+    const row = marketTransactions.find(item => item.id === $('#market-transaction-select').value);
+    if (!row || !landClasses.length) {
+      message.textContent = 'Añade una clase de tierra y selecciona una compraventa.';
+      return;
+    }
+    const reference = String(row.sourceReference || row.id).slice(0, 100);
+    if (landComparables.some(item => item.reference === reference && item.source === row.sourceName)) {
+      message.textContent = 'La compraventa ya está incorporada en esta hoja.';
+      return;
+    }
+    landComparables.push({
+      landClassId: landClasses[0].id, source: row.sourceName, reference, date: row.transactionDate || '',
+      province: row.provinceName || '', municipality: row.municipalityName || '', priceType: 'transaction',
+      areaHa: row.landAreaHa, offeredPriceEur: row.priceEur, verified: false,
+    });
+    renderLandComparables();
+    message.textContent = 'Compraventa añadida como testigo pendiente de revisión.';
+  });
   document.querySelectorAll('[data-profile]').forEach(el=>{const save=()=>{ruralProfile[el.dataset.profile]=el.type==='checkbox'?el.checked:el.value;};el.addEventListener('input',save);el.addEventListener('change',save);});
   $('#add-land-class').addEventListener('click',()=>{landClasses.push({id:`T${landClasses.length+1}`,className:'',use:'',areaHa:'',irrigationType:'unknown'});renderLandClasses();renderLandComparables();});
   $('#land-class-rows').addEventListener('input',e=>{const tr=e.target.closest('[data-land-class]');if(!tr)return;const x=landClasses[Number(tr.dataset.landClass)];if(e.target.dataset.field)x[e.target.dataset.field]=e.target.value;});

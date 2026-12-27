@@ -1,4 +1,5 @@
 import { geometryBbox, geometriesIntersect, relacionGeometrica, geometryAreaM2 } from './territorial.js';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const API_BASE = 'https://sigpac-hubcloud.es/ogcapi';
 const USER_AGENT = 'TerritorialAnalysisPlatform/1.0 (+https://tecnologiaalcala.com)';
@@ -8,9 +9,15 @@ const MAX_FEATURES = 3000;
 const MAX_BYTES = 8 * 1024 * 1024;
 const RECINFO_BASE = 'https://sigpac-hubcloud.es/servicioconsultassigpac/query/recinfo/';
 const RECINFO_DOC = 'https://sigpac-hubcloud.es/html/csp/consultas/codigoSigPac.html';
-const MAX_RECINFO = 12;
 const RECINFO_CONCURRENCY = 4;
 const RECINFO_TIMEOUT_MS = 6000;
+const RECINFO_BUDGET_MS = 15000;
+const RECINFO_CACHE_TTL_MS = 30 * 60 * 1000;
+const RECINFO_CACHE_MAX = 4000;
+const recinfoCache = new Map();
+const recinfoInFlight = new Map();
+let activeRecinfo = 0;
+let recinfoResumeAt = 0;
 export const TOLERANCIA_SOLAPE_M2 = 1;
 
 const FEGA_ATOM_URL = 'https://www.fega.gob.es/atom/es.fega.sigpac.xml';
@@ -324,7 +331,16 @@ async function getJson(url, timeoutMs = 25000) {
     headers: { 'User-Agent': USER_AGENT, Accept: 'application/geo+json, application/json' },
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!response.ok) throw new Error(`SIGPAC HTTP ${response.status}`);
+  if (!response.ok) {
+    const retryAfter = response.headers.get('retry-after');
+    const retryAfterMs = /^\d+$/.test(retryAfter || '')
+      ? Number(retryAfter) * 1000
+      : Date.parse(retryAfter ?? '') - Date.now();
+    await response.body?.cancel().catch(() => {});
+    throw Object.assign(new Error(`SIGPAC HTTP ${response.status}`), {
+      status: response.status, retryAfterMs,
+    });
+  }
   const declaredLength = Number(response.headers.get('content-length'));
   if (Number.isFinite(declaredLength) && declaredLength > MAX_BYTES) throw new Error('La respuesta SIGPAC supera el límite de tamaño.');
   const text = await response.text();
@@ -385,14 +401,40 @@ export function normalizarRecinfo(rows, expectedKey, fechaConsulta) {
   const ha = numberOrNull(row.superficie);
   const surfaceM2 = ha != null && ha > 0 && Number.isFinite(ha * 10000) ? Number((ha * 10000).toFixed(4)) : null;
   const uso = typeof row.uso_sigpac === 'string' && /^[A-Z0-9]{2,3}$/.test(row.uso_sigpac) ? row.uso_sigpac : null;
-  const year = firstValue(row, ['campana', 'ano_campana']);
+  const year = firstValue(row, ['campana', 'ano_campana', 'exp_ano']);
   const campana = /^\d{4}$/.test(String(year ?? '')) ? String(year) : null;
   if (surfaceM2 == null && !uso && !campana) return null;
   return { url: RECINFO_BASE + expectedKey + '.json', fecha_consulta: fechaConsulta,
     superficie_ha: surfaceM2 != null ? ha : null, superficie_m2: surfaceM2, uso_sigpac: uso, campana };
 }
 
-async function recuperarRecinfo(recinto, get = getJson) {
+async function requestRecinfo(url, get, deadline) {
+  for (let attempt = 0; ; attempt++) {
+    while (activeRecinfo >= RECINFO_CONCURRENCY || (get === getJson && Date.now() < recinfoResumeAt)) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error('Tiempo de consulta agotado.');
+      await delay(Math.min(remaining, 100));
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error('Tiempo de consulta agotado.');
+    let backoff;
+    activeRecinfo++;
+    try {
+      return await get(url, Math.min(RECINFO_TIMEOUT_MS, remaining));
+    } catch (error) {
+      const throttled = error.status === 429 || error.status === 503;
+      const transient = throttled || ['TimeoutError', 'AbortError', 'TypeError'].includes(error.name);
+      backoff = Math.max(250 * 2 ** attempt, error.retryAfterMs || 0);
+      if (throttled && get === getJson) recinfoResumeAt = Math.max(recinfoResumeAt, Date.now() + backoff);
+      if (!transient || attempt >= 2 || Date.now() + backoff >= deadline) throw error;
+    } finally {
+      activeRecinfo--;
+    }
+    await delay(backoff);
+  }
+}
+
+async function recuperarRecinfo(recinto, get, deadline) {
   const clave = recinto.sigpacReference;
   if (!/^\d+(?:\/\d+){6}$/.test(clave || '')) return null;
   const fechaConsulta = new Date().toISOString();
@@ -405,30 +447,64 @@ async function recuperarRecinfo(recinto, get = getJson) {
     licenseUrl: 'https://sigpac-hubcloud.es/html/csp/descServicio.html',
     attribution: 'FEGA / SIGPAC — consulta por código, ' + RECINFO_DOC };
   try {
-    const record = normalizarRecinfo(await get(url, RECINFO_TIMEOUT_MS), clave, fechaConsulta);
+    const data = await requestRecinfo(url, get, deadline);
+    const candidate = normalizarRecinfo(data, clave, fechaConsulta);
+    const record = !recinto.campana_recinto || candidate?.campana === recinto.campana_recinto ? candidate : null;
     return { clave, record, source: { ...base, status: record ? 'ok' : 'partial',
-      warning: record ? null : 'Respuesta vacía, ambigua, sin atributos utilizables o identidad no coincidente.' } };
+      warning: record ? null : 'Respuesta vacía, ambigua, sin atributos utilizables o con identidad o campaña sin confirmar.' } };
   } catch (error) {
-    return { clave, record: null, source: { ...base, status: 'unavailable', warning: 'Consulta recinfo no disponible.' } };
+    const status = Number.isInteger(error.status) ? ` (HTTP ${error.status})` : '';
+    return { clave, record: null, source: { ...base, status: 'unavailable', warning: `Consulta recinfo no disponible${status}.` } };
   }
+}
+
+function recinfoCacheKey(clave, campana) {
+  return `${clave}@${campana || 'vigente-sin-identificar'}`;
+}
+
+async function cachedRecinfo(recinto, get, deadline) {
+  const key = recinfoCacheKey(recinto.sigpacReference, recinto.campana_recinto);
+  const cached = recinfoCache.get(key);
+  if (cached?.expiresAt > Date.now()) return cached.value;
+  recinfoCache.delete(key);
+  if (recinfoInFlight.has(key)) return recinfoInFlight.get(key);
+  const pending = recuperarRecinfo(recinto, get, deadline).then(value => {
+    if (value?.record) {
+      recinfoCache.set(key, { value, expiresAt: Date.now() + RECINFO_CACHE_TTL_MS });
+      if (recinfoCache.size > RECINFO_CACHE_MAX) recinfoCache.delete(recinfoCache.keys().next().value);
+    }
+    return value;
+  }).finally(() => recinfoInFlight.delete(key));
+  recinfoInFlight.set(key, pending);
+  return pending;
 }
 
 export async function completarRecintosRecinfo(features, analisis, get = getJson) {
   // Se consultan únicamente recintos con intersección positiva significativa,
   // ordenados por solape. No se consultan candidatos, tocantes ni residuales.
   const needed = analisis.recintos.filter(r => r.clasificacion === 'interseccion'
-    && r.sigpacReference && (!r.uso_sigpac || r.superficie_recinto_oficial_m2 == null));
-  const distinct = [...new Map(needed.map(r => [r.sigpacReference, r])).values()];
-  const requested = distinct.slice(0, MAX_RECINFO);
-  const responses = [];
-  for (let i = 0; i < requested.length; i += RECINFO_CONCURRENCY) {
-    responses.push(...await Promise.all(requested.slice(i, i + RECINFO_CONCURRENCY).map(r => recuperarRecinfo(r, get))));
-  }
-  const valid = responses.filter(Boolean);
-  const byKey = new Map(valid.filter(r => r.record).map(r => [r.clave, r.record]));
-  return { features: features.map(f => byKey.has(sigpacKey(f.properties))
-      ? { ...f, recinfo: byKey.get(sigpacKey(f.properties)) } : f),
-    sources: valid.map(r => r.source), skipped: distinct.length - requested.length };
+    && r.sigpacReference && (!r.uso_sigpac || r.superficie_recinto_oficial_m2 == null || !r.campana_recinto));
+  const distinct = [...new Map(needed.map(r => [recinfoCacheKey(r.sigpacReference, r.campana_recinto), r])).entries()];
+  const deadline = Date.now() + RECINFO_BUDGET_MS;
+  const results = new Map();
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(distinct.length, RECINFO_CONCURRENCY) }, async () => {
+    while (next < distinct.length && Date.now() < deadline) {
+      const [key, recinto] = distinct[next++];
+      const response = await (get === getJson ? cachedRecinfo : recuperarRecinfo)(recinto, get, deadline);
+      if (response) results.set(key, response);
+    }
+  }));
+  return {
+    features: features.map(feature => {
+      const properties = feature.properties;
+      const year = firstValue(properties, ['campana', 'ano_campana', 'exp_ano']);
+      const record = results.get(recinfoCacheKey(sigpacKey(properties), year))?.record;
+      return record ? { ...feature, recinfo: record } : feature;
+    }),
+    sources: distinct.flatMap(([key]) => results.has(key) ? [results.get(key).source] : []),
+    skipped: distinct.length - next,
+  };
 }
 
 function resumenCandidato(recinto) {
@@ -658,7 +734,7 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
   const parcial = !recintoResult || !cropResult || truncated || analisis.estado !== 'correcto';
   const status = parcial ? 'partial' : 'ok';
   const warnings = [...analisis.avisos];
-  if (supplement.skipped) warnings.push('Límite de consultas de atributos recinfo alcanzado; algunos recintos conservan atributos parciales.');
+  if (supplement.skipped) warnings.push('Tiempo de consulta de atributos recinfo agotado; algunos recintos conservan atributos parciales.');
   if (supplement.sources.some(source => source.status !== 'ok')) warnings.push('Alguna consulta oficial de atributos por código no devolvió datos utilizables; no se han inventado.');
   if (!recintoResult) warnings.push(`No se han podido consultar los recintos SIGPAC: ${sources[0].warning}`);
   if (!cropResult) warnings.push(`No se han podido consultar los cultivos declarados: ${sources[1].warning}`);

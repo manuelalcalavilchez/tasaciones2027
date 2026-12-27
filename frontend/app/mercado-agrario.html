@@ -40,7 +40,7 @@
         <a class="market-source-link" id="mapa-source-link" href="https://www.mapa.gob.es/es/estadistica/temas/estadisticas-agrarias/economia/tierra-precios" target="_blank" rel="noopener noreferrer">Consultar fuente MAPA ↗</a>
       </div>
       <div class="market-filters">
-        <label>Año estadístico<select id="market-year"><option value="2024" selected>2024 · definitivo</option><option value="2023">2023</option><option value="2022">2022</option><option value="2021">2021</option><option value="2020">2020</option></select></label>
+        <label>Año estadístico<select id="market-year"><option value="">Serie disponible</option><option value="2024" selected>2024 · definitivo</option><option value="2023">2023</option><option value="2022">2022</option><option value="2021">2021</option><option value="2020">2020</option></select></label>
         <label>Provincia<select id="market-province"><option value="04" selected>Almería</option></select></label>
         <label>Agrupación de cultivo<select id="market-crop"><option value="">Todas las agrupaciones</option></select></label>
         <label>Ámbito<select id="market-geography"><option value="province" selected>Provincial</option><option value="autonomous_community">Autonómico</option></select></label>
@@ -80,6 +80,17 @@
       <p class="market-footnote">Un anuncio marcado como vendido sigue sin ser una operación verificada. La confirmación de una compraventa exige evidencia independiente.</p>
     </section>
 
+    <section class="market-section" aria-labelledby="market-transactions-heading">
+      <h2 id="market-transactions-heading">Compraventas documentadas</h2>
+      <p class="muted" id="market-transactions-status" role="status"></p>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead><tr><th>Fecha</th><th>Ubicación</th><th>Cultivo</th><th>Superficie (ha)</th><th>Importe (€)</th><th>€/ha</th><th>Fuente y referencia</th></tr></thead>
+          <tbody id="market-transactions"></tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="market-method-note">
       <div><p class="eyebrow">CRITERIO DE USO</p><h2>Una referencia no es todavía un comparable</h2></div>
       <p>La estadística oficial sirve para contextualizar el mercado por territorio y cultivo. Un anuncio expresa una expectativa del vendedor. Una operación documentada aporta evidencia distinta. El motor de valoración no debe combinar estas tres clases de datos ni adoptar automáticamente sus importes.</p>
@@ -88,6 +99,6 @@
   </main>
 </div>
 <script src="/assets/js/app.js?v=privado6"></script>
-<script src="/assets/js/mercado-agrario.js?v=market-1"></script>
+<script src="/assets/js/mercado-agrario.js?v=market-2"></script>
 </body>
 </html>

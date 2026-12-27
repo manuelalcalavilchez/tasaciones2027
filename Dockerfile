@@ -5,6 +5,8 @@ RUN npm pack cesium@1.148.0 --ignore-scripts --silent && \
     tar -xzf cesium-1.148.0.tgz package/Build/Cesium package/LICENSE.md
 
 FROM nginx:1.27-alpine
+ARG GIT_SHA
+LABEL org.opencontainers.image.revision=$GIT_SHA
 COPY --from=cartography /tmp/viewer/package/Build/Cesium/ /usr/share/nginx/html/assets/vendor/cesium-1.148/
 COPY --from=cartography /tmp/viewer/package/LICENSE.md /usr/share/nginx/html/assets/vendor/cesium-1.148/LICENSE.md
 
@@ -17,6 +19,7 @@ COPY infrastructure/nginx.conf /etc/nginx/conf.d/default.conf
 
 # Los ficheros del repo pueden venir 600/700; nginx debe poder leerlos.
 RUN chmod -R a+rX /usr/share/nginx/html /etc/nginx/conf.d/default.conf
+RUN case "$GIT_SHA" in (*[!0-9a-f]*|'') printf '{"gitSha":null}\n';; (*) printf '{"gitSha":"%s"}\n' "$GIT_SHA";; esac > /usr/share/nginx/html/version.json
 
 EXPOSE 80
 

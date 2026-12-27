@@ -54,3 +54,44 @@ test('error o recinto distinto no altera información OGC ni inventa atributos',
     assert.equal(analyzeSigpacFeatures(sup.features,[],parcel,{fechaConsulta:date}).recintos[0].uso_sigpac,null);
   }
 });
+
+test('recinfo supera doce recintos, agrupa duplicados y limita la concurrencia', async () => {
+  const features = Array.from({ length: 16 }, (_, index) => ({
+    ...principal, properties: { ...codes, recinto: index + 1 },
+  }));
+  const base = analyzeSigpacFeatures(features, [], parcel);
+  let active = 0;
+  let peak = 0;
+  let calls = 0;
+  const result = await completarRecintosRecinfo(features, {
+    recintos: [...base.recintos, base.recintos[0]],
+  }, async url => {
+    calls++;
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    const recinto = Number(url.match(/\/(\d+)\.json$/)[1]);
+    return [{ ...codes, recinto, uso_sigpac: 'FO' }];
+  });
+  assert.equal(calls, 16);
+  assert.equal(peak, 4);
+  assert.equal(result.skipped, 0);
+  assert.ok(result.features.every((feature, index) => feature.geometry === features[index].geometry && feature.recinfo));
+});
+
+test('recinfo reintenta 429 y 503 y conserva campañas distintas separadas', async () => {
+  const get = async () => {
+    attempts++;
+    if (attempts <= 2) throw Object.assign(new Error('SIGPAC no disponible'), { status: attempts === 1 ? 429 : 503 });
+    return [{ ...codes, uso_sigpac: 'FO', exp_ano: 2025 }];
+  };
+  let attempts = 0;
+  const result = await completarRecintosRecinfo([principal], analyzeSigpacFeatures([principal], [], parcel), get);
+  assert.equal(attempts, 3);
+  assert.equal(result.features[0].recinfo.campana, '2025');
+  const historical = { ...principal, properties: { ...codes, exp_ano: 2024 } };
+  const mismatch = await completarRecintosRecinfo([historical], analyzeSigpacFeatures([historical], [], parcel), get);
+  assert.equal(mismatch.features[0], historical);
+  assert.equal(mismatch.sources[0].status, 'partial');
+});

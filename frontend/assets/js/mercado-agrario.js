@@ -8,6 +8,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let stats = [];
   let listings = [];
   let sources = [];
+  let latestTransactionsRequest = 0;
 
   async function api(url) {
     const response = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
@@ -48,7 +49,7 @@ document.addEventListener('DOMContentLoaded', () => {
     body.innerHTML = rows.map(r => {
       const source = sources.find(s => s.code === r.sourceCode);
       const url = [source?.documentUrl,source?.baseUrl,sourceUrl].find(value=>/^https:\/\//i.test(value||''));
-      return '<tr><td><strong>' + esc(r.cropName || 'Sin denominación') + '</strong></td><td>' + esc(r.cropGroup) + '</td><td class="market-price">' + euroHa(r.priceEurHa) + '</td><td>' + (r.indexValue == null ? '—' : money(r.indexValue,2)) + '</td><td>' + (r.variationPct == null ? '—' : money(r.variationPct,2) + ' %') + '</td><td>' + esc(r.datasetYear) + ' / ' + esc(r.baseYear ?? '—') + '</td><td><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(r.sourceName || r.sourceCode || 'Fuente') + ' ↗</a></td></tr>';
+      return '<tr><td><strong>' + esc(r.cropName || 'Sin denominación') + '</strong><br><span class="muted">' + esc(r.provinceName || r.regionName || 'España') + '</span></td><td>' + esc(r.cropGroup) + '</td><td class="market-price">' + euroHa(r.priceEurHa) + '</td><td>' + (r.indexValue == null ? '-' : money(r.indexValue,2)) + '</td><td>' + (r.variationPct == null ? '-' : money(r.variationPct,2) + ' %') + '</td><td>' + esc(r.datasetYear) + ' / ' + esc(r.baseYear ?? '-') + '</td><td><a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(r.sourceName || r.sourceCode || 'Fuente') + ' ↗</a></td></tr>';
     }).join('');
   }
   async function loadStats() {
@@ -101,6 +102,22 @@ document.addEventListener('DOMContentLoaded', () => {
       $('#market-listings').innerHTML = '<p class="market-empty">' + esc(error.message) + '</p>';
     }
   }
+  async function loadTransactions() {
+    const request = ++latestTransactionsRequest;
+    const status = $('#market-transactions-status');
+    const table = $('#market-transactions');
+    status.textContent = 'Consultando compraventas documentadas.';
+    table.replaceChildren();
+    try {
+      const filters = { provinceCode: $('#listing-province').value, cropGroup: $('#listing-crop').value };
+      const rows = await api('/api/market/transactions?' + queryString(filters));
+      if (request !== latestTransactionsRequest) return;
+      table.innerHTML = rows.map(row => `<tr><td>${esc(row.transactionDate || '—')}</td><td>${esc([row.municipalityName, row.provinceName].filter(Boolean).join(', ') || '—')}</td><td>${esc(row.cropGroup || '—')}</td><td>${money(row.landAreaHa, 3)}</td><td>${money(row.priceEur, 2)}</td><td>${euroHa(row.priceEurHa)}</td><td>${esc(row.sourceName)} · ${esc(row.sourceReference || row.id)}</td></tr>`).join('');
+      status.textContent = rows.length ? `${rows.length} compraventas documentadas` : 'Sin compraventas documentadas para estos filtros.';
+    } catch (error) {
+      if (request === latestTransactionsRequest) status.textContent = error.message;
+    }
+  }
   async function init() {
     try {
       let provinceStats;
@@ -122,6 +139,7 @@ document.addEventListener('DOMContentLoaded', () => {
       populateOptions(provinceStats, $('#listing-crop'), 'cropGroup', 'cropName');
       renderStats(stats);
       renderListings(listings);
+      void loadTransactions();
       setStatus(stats.length + ' registros estadísticos');
     } catch (error) {
       setStatus(error.message, true);
@@ -138,6 +156,9 @@ document.addEventListener('DOMContentLoaded', () => {
     loadStats();
   });
   $('#market-crop').addEventListener('change', loadStats);
-  $('#listing-search').addEventListener('click', loadListings);
+  $('#listing-search').addEventListener('click', () => {
+    void loadListings();
+    void loadTransactions();
+  });
   init();
 });

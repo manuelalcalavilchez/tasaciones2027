@@ -423,7 +423,9 @@ function normalizedUsername(body) {
 app.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
-    res.json({ status: 'ok', service: 'tasaciones-api', database: 'connected', dossierOnly: DOSSIER_ONLY, gitSha: process.env.GIT_SHA && process.env.GIT_SHA !== 'undefined' ? process.env.GIT_SHA : null });
+    const revision = process.env.TASACIONES_BUILD_REVISION || process.env.GIT_SHA || '';
+    res.json({ status: 'ok', service: 'tasaciones-api', database: 'connected', dossierOnly: DOSSIER_ONLY,
+      marketEnabled, gitSha: /^[a-f0-9]{40}$/.test(revision) ? revision : null });
   } catch {
     res.status(503).json({ status: 'error', database: 'disconnected' });
   }
@@ -1384,6 +1386,29 @@ app.get('/api/market/listings/:id/history', requireAuth, async (req, res, next) 
       FROM market_listing_snapshots h JOIN market_listings l ON l.id=h.listing_id
       JOIN market_sources s ON s.id=l.source_id
       WHERE h.listing_id=$1 AND s.storage_allowed=TRUE ORDER BY h.observed_at DESC LIMIT 500`,[req.params.id]);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/market/transactions', requireAuth, async (req, res, next) => {
+  try {
+    const values = [];
+    const clauses = ["s.active AND s.storage_allowed", "s.source_type IN ('manual', 'transaction_source')",
+      "t.evidence_level IN ('documented', 'verified')", "NULLIF(BTRIM(t.evidence_reference), '') IS NOT NULL"];
+    for (const [key, column] of [['provinceCode', 't.province_code'], ['cropGroup', 't.crop_group']]) {
+      if (!req.query[key]) continue;
+      values.push(String(req.query[key]).slice(0, 40));
+      clauses.push(column + '=$' + values.length);
+    }
+    const result = await pool.query(`SELECT t.id, s.name AS "sourceName",
+      t.source_reference AS "sourceReference",
+      to_char(t.transaction_date, 'YYYY-MM-DD') AS "transactionDate", t.province_name AS "provinceName",
+      t.municipality_name AS "municipalityName", t.land_area_ha AS "landAreaHa",
+      t.price_eur AS "priceEur", t.price_eur_ha AS "priceEurHa", t.crop_group AS "cropGroup",
+      t.evidence_level AS "evidenceLevel"
+      FROM market_transactions t JOIN market_sources s ON s.id=t.source_id
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY t.transaction_date DESC NULLS LAST, t.id LIMIT 100`, values);
     res.json(result.rows);
   } catch (error) { next(error); }
 });
