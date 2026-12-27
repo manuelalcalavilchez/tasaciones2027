@@ -21,6 +21,12 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentAnalysisId = null;
   let preTasacionRequest = 0;
   let currentLotId = null;
+  document.querySelector('#buscar-testigos')?.addEventListener('click', () => {
+    const id = currentLotId || currentAnalysisId;
+    if (!id || mapPanel.hidden || document.querySelector('#unified-process')?.disabled) return;
+    const detail = { id, modo: currentLotId ? 'lote' : 'finca' };
+    document.dispatchEvent(new CustomEvent('testigos:buscar', { detail }));
+  });
   let currentConstructionsCount = null;
   let currentBuiltSurfaceM2 = null;
   const selectedAnalysisIds = new Set();
