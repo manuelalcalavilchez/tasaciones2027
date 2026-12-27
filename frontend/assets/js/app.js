@@ -86,6 +86,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const user = await r.json().catch(() => ({}));
       const target = document.querySelector('[data-user-email]');
       if (target && user.email) target.textContent = user.email;
+      if (location.pathname === '/app/valoraciones.html') {
+        if (user.dossierOnly === false && user.role !== 'demo') {
+          location.replace('/app/valoracion-rural.html' + location.search + location.hash);
+          return;
+        }
+        document.querySelector('[data-valuation-disabled]')?.removeAttribute('hidden');
+      }
       if((location.pathname==='/app/mercado-agrario.html' && !user.marketEnabled) ||
          (location.pathname==='/app/valoracion-rural.html' && user.dossierOnly!==false)){
         location.replace('/app/analisis-catastral.html');
