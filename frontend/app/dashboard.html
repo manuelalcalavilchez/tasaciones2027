@@ -4,37 +4,42 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Panel | Análisis territorial</title>
-  <link rel="stylesheet" href="/assets/css/main.css?v=agrarian-report-centre-v3">
+  <link rel="stylesheet" href="/assets/css/main.css?v=relieve-3d-cesium-v1">
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
       <a class="brand" href="/">ANÁLISIS TERRITORIAL</a>
-      <a class="item active" href="/app/dashboard.html">Resumen</a>
+
       <a class="item" href="/app/analisis-catastral.html">Fincas rústicas</a>
-      <a class="item" href="/app/valoraciones.html">Tasaciones agrarias</a><a class="item" href="/app/mercado-agrario.html">Mercado agrario</a>
+
+
       <a class="item" href="/app/informes.html">Informes</a>
       <a class="item" href="/pages/fuentes-datos.html">Fuentes y metodología ↗</a>
+      <a class="item" href="/">Web pública ↗</a>
     </aside>
     <main class="app-main" data-dashboard-summary>
       <div class="app-top">
         <div>
-          <p class="eyebrow">ESPACIO PÚBLICO DE TRABAJO</p>
+          <p class="eyebrow">ESPACIO DE TRABAJO</p>
           <h1>Resumen</h1>
-          <p class="muted">Consulta y análisis territorial sin necesidad de crear una cuenta.</p>
+          <p class="muted">Vista general de la actividad de la plataforma.</p>
         </div>
-        <span class="muted" data-api-status>Comprobando API…</span>
+        <div class="app-user">
+          <span class="muted" data-user-email></span>
+          <button class="button" type="button" data-logout-button>Cerrar sesión</button>
+          <span class="muted" data-api-status>Comprobando API…</span>
+        </div>
       </div>
-      <div class="notice">Los análisis se realizan para consulta y descarga. No se crean expedientes de clientes ni se deben introducir datos personales o información confidencial.</div>
       <div class="stat-grid">
-        <div class="stat">Fincas analizadas<strong data-stat="parcelas">—</strong><span>Referencias catastrales consultadas</span></div>
-        <div class="stat">Tasaciones agrarias<strong data-stat="valoraciones">—</strong><span>Análisis económicos</span></div>
+        <div class="stat">Expedientes<strong data-stat="expedientes">—</strong><span>Casos registrados</span></div>
+        <div class="stat">Parcelas<strong data-stat="parcelas">—</strong><span>Unidades territoriales</span></div>
       </div>
       <section class="panel dashboard-feature">
         <div><p class="eyebrow">PRIMER FLUJO OPERATIVO</p><h2>Empieza por una referencia catastral</h2><p class="muted">Obtén la descripción catastral no protegida, la geometría parcelaria y consulta el contexto territorial y agrícola con sus fuentes identificadas.</p></div>
         <a class="button primary" href="/app/analisis-catastral.html">Nuevo análisis agrario</a>
       </section>
-      <section class="panel" data-admin-users hidden>
+      <div id="cuenta"></div><section class="panel" data-admin-users hidden>
         <h2>Administración de usuarios</h2>
         <p class="muted">Crea cuentas de acceso para el equipo. Las contraseñas deben tener al menos 14 caracteres.</p>
         <form class="password-form" data-admin-user-form>
@@ -58,6 +63,21 @@
           </table>
         </div>
       </section>
+      <section class="panel" data-admin-map-config hidden>
+        <h2>Configuración Relieve 3D</h2>
+        <p class="muted">Token de Cesium ion para el visor «Relieve 3D» de Fincas rústicas. Se guarda cifrado en el servidor y nunca se vuelve a mostrar: este campo es solo de escritura. No pegues el token en chats ni correos.</p>
+        <p class="muted">Crea en Cesium ion un token dedicado nuevo: scopes públicos <strong>assets:read</strong> y <strong>geocode</strong> (este último lo exige el geocoder de Google), <strong>Allowed URLs</strong> exactamente <strong>https://tasaciones.tecnologiaalcala.com</strong> y solo estos activos seleccionados: Cesium World Terrain (1), Bing Maps Aerial (2) y Google Photorealistic 3D Tiles (2275207, añádelo antes desde Asset Depot si no está en tu cuenta). No uses el token por defecto de la cuenta. El token será visible en las herramientas del navegador de quien tenga sesión, por diseño de CesiumJS; la restricción por URL y los scopes mínimos son la protección.</p>
+        <p data-map-config-status role="status" aria-live="polite">Comprobando configuración…</p>
+        <form class="password-form" data-map-config-form>
+          <label for="cesium-ion-token">Token nuevo de Cesium ion</label>
+          <input id="cesium-ion-token" name="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Pega aquí el token nuevo restringido">
+          <div class="form-actions">
+            <button class="button primary" type="submit">Guardar token cifrado</button>
+            <button class="button" type="button" data-map-config-delete>Borrar token guardado</button>
+          </div>
+          <p class="muted" data-map-config-message role="status" aria-live="polite"></p>
+        </form>
+      </section>
       <section class="panel">
         <h2>Cambiar contraseña</h2>
         <p class="muted">Utiliza tu contraseña actual y elige una nueva de al menos 14 caracteres. Al guardarla, se cerrarán todas las sesiones y tendrás que volver a entrar.</p>
@@ -74,6 +94,6 @@
       </section>
     </main>
   </div>
-  <script src="/assets/js/app.js"></script>
+  <script src="/assets/js/finalidad-sesion.js"></script><script src="/assets/js/app.js?v=relieve-3d-cesium-v1"></script>
 </body>
 </html>

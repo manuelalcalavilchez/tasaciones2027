@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, writeFile, unlink, lstat } from 'node:fs/promises';
 import path from 'node:path';
+import { territoryFor } from './source-metadata.js';
 
 export const OFFICIAL_SOURCE_RESOURCES = [
   {
     id: 'sigpac-andalucia-downloads',
+    scope: 'autonomic',
+    community: 'Andalucía',
     category: 'SIGPAC',
     title: 'Descarga oficial de cartografía SIGPAC de Andalucía por provincia, municipio y campaña',
     publisher: 'Junta de Andalucía',
@@ -105,6 +108,134 @@ export const OFFICIAL_SOURCE_RESOURCES = [
   },
 ];
 
+
+// ---------------------------------------------------------------------------
+// Bloque A (T03): enlaces por comunidad autónoma, destino anunciado real y
+// anexos canónicos. Un recurso autonómico solo se ofrece a parcelas de esa
+// comunidad; si la provincia no consta, se ofrecen solo recursos nacionales.
+// ---------------------------------------------------------------------------
+
+const AUTONOMIC_HOSTS = [
+  { host: 'juntadeandalucia.es', community: 'Andalucía' },
+  { host: 'jcyl.es', community: 'Castilla y León' },
+  { host: 'castillayleon.es', community: 'Castilla y León' },
+  { host: 'gva.es', community: 'Comunitat Valenciana' },
+  { host: 'xunta.gal', community: 'Galicia' },
+  { host: 'euskadi.eus', community: 'País Vasco' },
+  { host: 'gencat.cat', community: 'Cataluña' },
+  { host: 'madrid.org', community: 'Comunidad de Madrid' },
+  { host: 'aragon.es', community: 'Aragón' },
+  { host: 'juntaex.es', community: 'Extremadura' },
+  { host: 'gobiernodecanarias.org', community: 'Canarias' },
+];
+
+export function communityForUrl(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return AUTONOMIC_HOSTS.find(item => host === item.host || host.endsWith(`.${item.host}`))?.community || null;
+  } catch { return null; }
+}
+
+/**
+ * Un enlace solo puede imprimirse si es https, no lleva credenciales ni
+ * tokens y no pertenece a una comunidad distinta de la de la parcela.
+ */
+export function isLinkAllowedForTerritory(url, { province = null, reference = null } = {}) {
+  if (!url) return false;
+  let parsed;
+  try { parsed = new URL(url); } catch { return false; }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
+  for (const key of parsed.searchParams.keys()) {
+    if (/token|key|secret|password|auth|session/i.test(key)) return false;
+  }
+  const linkCommunity = communityForUrl(url);
+  if (!linkCommunity) return true;
+  const { community } = territoryFor({ province, reference });
+  return community != null && community === linkCommunity;
+}
+
+export function officialResourcesFor({ province = null, reference = null } = {}) {
+  const { community } = territoryFor({ province, reference });
+  return OFFICIAL_SOURCE_RESOURCES.filter(resource => {
+    if (resource.scope === 'autonomic') return community != null && resource.community === community;
+    return isLinkAllowedForTerritory(resource.url, { province, reference });
+  });
+}
+
+/** Etiqueta que anuncia el destino real del enlace, no uno más concreto. */
+export function describeResourceDestination(resource) {
+  const host = (() => { try { return new URL(resource.url).hostname; } catch { return 'destino no válido'; } })();
+  const kind = {
+    'official-download': 'descarga oficial de conjuntos de datos',
+    'official-pdf-service': 'servicio oficial que genera el PDF al abrir el enlace individual del recinto',
+    'official-viewer': 'visor oficial (portal genérico, no una ficha de esta parcela)',
+    'official-catalogue': 'catálogo oficial de datos (portal genérico)',
+    'official-portal': 'portal oficial genérico (no una ficha de esta parcela)',
+    'official-guidance': 'página oficial de ayuda (portal genérico)',
+  }[resource.availability] || 'portal oficial genérico';
+  return `Abrir ${kind} — ${resource.publisher} (${host})`;
+}
+
+export function describeSourceDocumentLink(item) {
+  if (item?.documentKind === 'official_original') {
+    return 'Descargar original oficial FEGA (archivo oficial enlazado)';
+  }
+  const host = (() => { try { return new URL(item?.officialUrl).hostname; } catch { return null; } })();
+  return host
+    ? `Abrir portal oficial genérico de la fuente (${host}); no es el extracto ni una ficha de la parcela`
+    : 'Abrir portal oficial genérico de la fuente; no es el extracto ni una ficha de la parcela';
+}
+
+/**
+ * Clave canónica de anexo: fuente + tipo + título + consulta + campaña/fecha
+ * de datos. Dos extractos de la misma consulta con distinto nombre o huella
+ * son el mismo anexo a efectos del informe, no dos evidencias.
+ */
+export function canonicalSourceDocumentKey(item = {}) {
+  const norm = (value) => String(value || '').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return [
+    item.documentKind || '', norm(item.sourceKey || item.sourceName),
+    norm(item.title), item.accessedAt ? String(item.accessedAt).slice(0, 19) : '',
+    norm(item.campaign), norm(item.datasetDate),
+  ].join('|');
+}
+
+export function isSourceDocumentAccessible(item = {}) {
+  return item.downloadAvailable === true
+    || (item.id != null && item.id !== '' && item.downloadAvailable !== false);
+}
+
+/**
+ * Deduplica anexos por clave canónica (y por huella idéntica). Conserva la
+ * copia accesible o más completa y devuelve también los duplicados retirados
+ * para poder declararlos en el informe en vez de ocultarlos.
+ */
+export function dedupeSourceDocuments(documents = []) {
+  const kept = [];
+  const duplicates = [];
+  const score = (item) => (isSourceDocumentAccessible(item) ? 4 : 0)
+    + (item.sha256 ? 2 : 0) + (item.byteLength != null ? 1 : 0);
+  for (const item of (Array.isArray(documents) ? documents : []).filter(Boolean)) {
+    const key = canonicalSourceDocumentKey(item);
+    const index = kept.findIndex(existing =>
+      canonicalSourceDocumentKey(existing) === key
+      || (item.sha256 && existing.sha256 && item.sha256 === existing.sha256));
+    if (index === -1) { kept.push(item); continue; }
+    const existing = kept[index];
+    const reason = item.sha256 && existing.sha256 && item.sha256 !== existing.sha256
+      ? 'misma fuente y consulta con distinta huella; se conserva una sola copia'
+      : 'duplicado de la misma fuente y consulta';
+    if (score(item) > score(existing)) {
+      duplicates.push({ removed: existing, kept: item, reason });
+      kept[index] = item;
+    } else {
+      duplicates.push({ removed: item, kept: existing, reason });
+    }
+  }
+  return { documents: kept, duplicates };
+}
+
 export function buildSigpacGraphicalPdfUrl(reference) {
   const parts = String(reference ?? '').trim().split(/[/:]/);
   if (parts.length !== 7 || parts.some(part => !/^\d{1,3}$/.test(part))) return null;
@@ -135,7 +266,7 @@ export function buildSigpacFeatureCollection(analysis) {
       queriedAt: sigpac.queriedAt || null,
       provider: 'Servicio OGC API consultado por la aplicación',
       sourceRecords: Array.isArray(sigpac.sources) ? sigpac.sources : [],
-      officialResources: OFFICIAL_SOURCE_RESOURCES.filter(item => item.category === 'SIGPAC').map(({ id, title, publisher, url, formats }) => ({ id, title, publisher, url, formats })),
+      officialResources: officialResourcesFor({ reference: analysis.reference_catastral || analysis.referenceCatastral }).filter(item => item.category === 'SIGPAC').map(({ id, title, publisher, url, formats }) => ({ id, title, publisher, url, formats })),
       notice: 'Este archivo es una extracción técnica generada por la aplicación a partir de los elementos recibidos. No es el fichero original publicado por FEGA/Junta, no es una certificación administrativa y no sustituye la descarga oficial de la campaña.',
     },
     features,
@@ -166,7 +297,7 @@ export async function persistSigpacExtractDocument({ analysis, userId, pool, sto
 
   const sources = Array.isArray(featureCollection.metadata.sourceRecords) ? featureCollection.metadata.sourceRecords : [];
   const primarySource = sources.find(item => item?.url) || {};
-  const officialUrl = OFFICIAL_SOURCE_RESOURCES.find(item => item.id === 'sigpac-andalucia-downloads')?.url || null;
+  const officialUrl = OFFICIAL_SOURCE_RESOURCES.find(item => item.id === 'sigpac-fega-viewer')?.url || null;
   const result = await pool.query(
     `INSERT INTO source_documents
       (id, analysis_id, created_by, source_key, document_kind, title, source_name, source_url, official_url, file_name, mime_type, storage_key, byte_length, sha256, campaign, dataset_date, accessed_at, license, attribution)
@@ -202,8 +333,6 @@ export function resolveSourceDocumentPath(storageDir, storageKey) {
 }
 
 
-const CATASTRO_WFS_ROOT = 'https://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx';
-const CATASTRO_HOST = 'ovc.catastro.meh.es';
 const FEGA_ATOM_ROOT = 'https://www.fega.gob.es/atom/es.fega.sigpac.xml';
 const FEGA_HOST = 'www.fega.gob.es';
 const MAX_OFFICIAL_PACKAGE_BYTES = 180 * 1024 * 1024;
@@ -375,43 +504,6 @@ export async function restoreMissingDerivedSourceDocument({ document, analysis, 
     if (result.rowCount) return result.rows[0];
     await unlink(filePath).catch(() => {});
     return null;
-  } catch (error) {
-    await unlink(filePath).catch(() => {});
-    throw error;
-  }
-}
-
-export async function persistOfficialCadastralGml({ analysis, userId, pool, storageDir = process.env.SOURCE_DOCUMENTS_DIR || '/app/data/source-documents', fetchImpl = fetch, maxBytes = 16777216 } = {}) {
-  const reference = String(analysis?.reference_catastral || analysis?.referenceCatastral || '').toUpperCase().replace(/\s/g, '').slice(0, 14);
-  if (!/^\d{5}[A-Z]\d{8}$/.test(reference)) throw new Error('La referencia catastral no permite identificar una parcela rústica válida de 14 caracteres.');
-  const url = new URL(CATASTRO_WFS_ROOT);
-  for (const [key, value] of Object.entries({ service: 'WFS', version: '2.0.0', request: 'GetFeature', STOREDQUERY_ID: 'GetParcel', refcat: reference, srsName: 'EPSG:4258' })) url.searchParams.set(key, value);
-  const response = await fetchImpl(url, { headers: { Accept: 'application/gml+xml, application/xml, text/xml' }, signal: AbortSignal.timeout(45000) });
-  if (!response.ok) throw new Error('Catastro WFS respondió HTTP ' + response.status + '.');
-  const declaredLength = Number(response.headers.get('content-length'));
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) throw new Error('El GML de Catastro supera el límite permitido.');
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (!bytes.length || bytes.length > maxBytes) throw new Error('El GML de Catastro está vacío o supera el límite permitido.');
-  const xml = bytes.toString('utf8');
-  if (!/<(?:(?:\w+):)?FeatureCollection\b/i.test(xml) || /ExceptionReport|ExceptionText/i.test(xml) || !/CadastralParcel/i.test(xml)) throw new Error('Catastro no ha devuelto un GML de parcela reconocible para esta referencia.');
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
-  const sourceKey = 'catastro-inspire-gml-' + reference;
-  const selectSql = 'SELECT id, analysis_id AS "analysisId", title, document_kind AS "documentKind", file_name AS "fileName", mime_type AS "mimeType", byte_length AS "byteLength", sha256, accessed_at AS "accessedAt", source_url AS "sourceUrl", official_url AS "officialUrl", license, attribution, created_at AS "createdAt" FROM source_documents WHERE analysis_id = $1 AND source_key = $2 AND sha256 = $3';
-  const existing = await pool.query(selectSql, [String(analysis.id), sourceKey, sha256]);
-  if (existing.rowCount) return existing.rows[0];
-  const id = randomUUID();
-  const storageKey = id + '.gml';
-  const root = path.resolve(storageDir);
-  const filePath = path.resolve(root, storageKey);
-  if (!filePath.startsWith(root + path.sep)) throw new Error('Ruta de almacenamiento documental no válida.');
-  await mkdir(root, { recursive: true });
-  await writeFile(filePath, bytes, { flag: 'wx', mode: 0o640 });
-  try {
-    const result = await pool.query(`INSERT INTO source_documents (id, analysis_id, created_by, source_key, document_kind, title, source_name, source_url, official_url, file_name, mime_type, storage_key, byte_length, sha256, accessed_at, license, attribution) VALUES ($1,$2,$3,$4,'official_original',$5,$6,$7,$8,$9,'application/gml+xml',$10,$11,$12,NOW(),$13,$14) ON CONFLICT (analysis_id, source_key, sha256) DO NOTHING RETURNING id, analysis_id AS "analysisId", title, document_kind AS "documentKind", file_name AS "fileName", mime_type AS "mimeType", byte_length AS "byteLength", sha256, accessed_at AS "accessedAt", source_url AS "sourceUrl", official_url AS "officialUrl", license, attribution, created_at AS "createdAt"`, [id, String(analysis.id), userId, sourceKey, 'GML oficial INSPIRE de parcela catastral', 'Dirección General del Catastro — WFS INSPIRE GetParcel', url.toString(), 'https://www.catastro.hacienda.gob.es/webinspire/index.html', reference + '.gml', storageKey, bytes.length, sha256, 'Licencia DGC INSPIRE v1.0 (julio 2016); consultar condiciones oficiales.', 'Dirección General del Catastro']);
-    if (result.rowCount) return result.rows[0];
-    const duplicate = await pool.query(selectSql, [String(analysis.id), sourceKey, sha256]);
-    await unlink(filePath).catch(() => {});
-    return duplicate.rows[0] || null;
   } catch (error) {
     await unlink(filePath).catch(() => {});
     throw error;
