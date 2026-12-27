@@ -1,3 +1,5 @@
+import {normalizeListing,normalizeStatisticsRow} from './market-data/normalization.js';
+import {normalizeRuralValuationInputs} from './valuation-engine/rural-valuation.js';
 import {installDemo} from './demo.js';
 import express from 'express';
 import session from 'express-session';
@@ -23,6 +25,10 @@ import { CESIUM_BASE_URL, cesiumConfigStatus, decryptCesiumToken, mergePublicCon
 
 const { Pool } = pg;
 const app = express();
+// Only used to retire legacy anonymous workspaces. Never grant shared access.
+const PUBLIC_ACCESS = process.env.PUBLIC_ACCESS === 'true';
+const retireGuests = PUBLIC_ACCESS && process.env.TASACIONES_PURGAR_TEMPORALES === '1';
+let marketEnabled = process.env.TASACIONES_MERCADO === '1';
 const PORT = Number(process.env.PORT || 3001);
 const SOURCE_DOCUMENTS_DIR = process.env.SOURCE_DOCUMENTS_DIR || '/app/data/source-documents';
 const MIGRATION_ADVISORY_LOCK = 2026120601;
@@ -101,6 +107,14 @@ async function migrate() {
 
     const schema = fs.readFileSync('/app/schema.sql', 'utf8');
     await migrationClient.query(schema);
+    if (process.env.TASACIONES_MERCADO == null) {
+      const existingMarket = await migrationClient.query("SELECT to_regclass('market_sources') IS NOT NULL AS present");
+      marketEnabled = existingMarket.rows[0].present;
+    }
+    if (marketEnabled) {
+      const marketSchema = fs.readFileSync('/app/market-data/schema.sql', 'utf8');
+      await migrationClient.query(marketSchema);
+    }
     // La migración solo se ejecuta al arrancar esta versión autorizada.
     await migrationClient.query(fs.readFileSync('/app/20261225_informes_emitidos.sql', 'utf8'));
 
@@ -505,14 +519,82 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
     id: user.id,
     email: user.username.includes('@') ? user.username : user.username + '@tecnologiaalcala.com',
     role: user.role,
+    marketEnabled, dossierOnly: DOSSIER_ONLY,
   });
 });
 
-app.post('/api/auth/logout', (req, res) => {
-  req.session.destroy(() => {
-    res.clearCookie('tasaciones.sid', { httpOnly: true, secure: 'auto', sameSite: 'strict', path: '/' });
-    res.json({ ok: true });
-  });
+// Authenticated rows retain a one-way tag, never the session cookie.
+function workspaceTag(req){
+  return createHash('sha256').update(req.sessionID).digest('hex');
+}
+async function purgeSessionWorkspace(sessionId) {
+  if (!retireGuests || !sessionId) return;
+  const client=await pool.connect();
+  let keys=[], removed=0;
+  try {
+    await client.query('BEGIN');
+    // Only anonymous rows. Preserve any mixed lots, private documents,
+    // private valuations and immutable reports, including indirect references.
+    const rows=await client.query(
+      'SELECT id FROM cadastral_analyses WHERE session_id=$1 AND created_by IS NULL FOR UPDATE',[sessionId]);
+    const ids=rows.rows.map(r=>r.id);
+    removed=ids.length;
+    if(!ids.length){ await client.query('COMMIT'); return; }
+    const lots=await client.query('SELECT id,created_by,member_analysis_ids FROM cadastral_lots WHERE member_analysis_ids ?| $1::text[] FOR UPDATE',[ids]);
+    if(lots.rows.some(l=>l.created_by!=null || !Array.isArray(l.member_analysis_ids) || l.member_analysis_ids.some(id=>!ids.includes(id)))){
+      await client.query('ROLLBACK'); return;
+    }
+    const lotIds=lots.rows.map(l=>l.id);
+    const entities=[...ids,...lotIds];
+    const protectedRows=await client.query(`
+      SELECT 1 FROM informes_emitidos WHERE entity_id=ANY($1) OR analysis_id=ANY($1)
+      UNION ALL SELECT 1 FROM valuation_cases WHERE analysis_id=ANY($1)
+      UNION ALL SELECT 1 FROM source_documents WHERE analysis_id=ANY($1) AND created_by IS NOT NULL
+      UNION ALL SELECT 1 FROM cadastral_reports WHERE analysis_id=ANY($1) AND generated_by IS NOT NULL
+      UNION ALL SELECT 1 FROM generated_reports WHERE entity_id=ANY($1) AND generated_by IS NOT NULL
+      LIMIT 1`,[entities]);
+    if(protectedRows.rowCount){ await client.query('ROLLBACK'); return; }
+    const docs=await client.query('SELECT storage_key FROM source_documents WHERE analysis_id=ANY($1::text[])',[ids]);
+    keys=docs.rows.map(d=>d.storage_key).filter(Boolean);
+    await client.query('DELETE FROM generated_reports WHERE entity_id = ANY($1::text[]) AND generated_by IS NULL',[entities]);
+    await client.query('DELETE FROM cadastral_lots WHERE id = ANY($1::text[]) AND created_by IS NULL',[lotIds]);
+    await client.query('DELETE FROM cadastral_analyses WHERE id = ANY($1::text[]) AND created_by IS NULL AND session_id=$2',[ids,sessionId]);
+    await client.query('COMMIT');
+  } catch(error) {
+    await client.query('ROLLBACK').catch(()=>{});
+    throw error;
+  } finally {client.release();}
+  let files = 0;
+  for (const key of keys) {
+    const file = resolveSourceDocumentPath(SOURCE_DOCUMENTS_DIR, key);
+    if (!file) continue;
+    try { await fs.promises.unlink(file); files += 1; } catch (error) { if (error.code !== 'ENOENT') console.error('No se pudo eliminar documento temporal:', error.message); }
+  }
+  return { analyses: removed, files };
+}
+
+async function purgeExpiredWorkspaces(){
+  if(!retireGuests) return;
+  const rows=await pool.query(`SELECT session_id FROM cadastral_analyses
+    WHERE created_by IS NULL AND session_id IS NOT NULL
+    GROUP BY session_id HAVING bool_and(created_at < NOW() - INTERVAL '12 hours') LIMIT 200`);
+  for(const row of rows.rows) await purgeSessionWorkspace(row.session_id);
+}
+
+app.post('/api/auth/logout', async (req,res,next)=>{
+  try {
+    if(retireGuests && req.session?.user?.role==='guest'){
+      const guest=await pool.query('SELECT 1 FROM cadastral_analyses WHERE session_id=$1 AND created_by IS NULL LIMIT 1',[req.sessionID]);
+      if(guest.rowCount){
+        if (req.sessionID) await purgeSessionWorkspace(req.sessionID);
+      }
+    }
+    req.session.destroy(error=>{
+      if(error) return next(error);
+      res.clearCookie('tasaciones.sid',{httpOnly:true,secure:'auto',sameSite:'strict',path:'/'});
+      res.json({ok:true});
+    });
+  } catch(error){next(error);}
 });
 
 app.post('/api/auth/change-password', requireAuth, async (req, res) => {
@@ -697,7 +779,7 @@ app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
             },
           };
           const id = randomUUID();
-          await pool.query('INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7)', [id, normalized, data.parcelReference, JSON.stringify(data), JSON.stringify(data.geometry || null), JSON.stringify(data.sources), req.session.user.id]);
+          await pool.query('INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by, session_id) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8)', [id, normalized, data.parcelReference, JSON.stringify(data), JSON.stringify(data.geometry || null), JSON.stringify(data.sources), req.session.user.id, workspaceTag(req)]);
           await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: normalized, batch: true, tipo_tasacion });
           results[index] = { reference: normalized, status: 'created', analysisId: id, parcelReference: data.parcelReference, municipality: data.cadastralUnits?.[0]?.municipality || null, tipoTasacion: tipo_tasacion };
         } catch (error) { results[index] = { reference, status: 'error', detail: error.message || 'Consulta fallida' }; }
@@ -920,8 +1002,8 @@ app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
     const id = randomUUID();
     const geometry = data.geometry || null;
     await pool.query(
-      'INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7)',
-      [id, reference, data.parcelReference, JSON.stringify(data), JSON.stringify(geometry), JSON.stringify(data.sources), req.session.user.id],
+      'INSERT INTO cadastral_analyses (id, reference_catastral, parcel_reference, data, geometry_geojson, source_metadata, created_by, session_id) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8)',
+      [id, reference, data.parcelReference, JSON.stringify(data), JSON.stringify(geometry), JSON.stringify(data.sources), req.session.user.id, workspaceTag(req)],
     );
     await audit(req, 'create', 'cadastral_analysis', id, { referenceCatastral: reference, tipo_tasacion, tipoSalida: initialAssumptions.tipoSalida, finalidad: initialAssumptions.finalidad });
     res.status(201).json({ id, referenceCatastral: reference, parcelReference: data.parcelReference, createdAt: new Date().toISOString(), data: { ...publicAnalysisData(data), salida: buildSalidaPayload(data) } });
@@ -1171,6 +1253,199 @@ app.post('/api/cadastre/lots/:id/territorial', requireAuth, async (req, res, nex
 
 
 // Transparent valuation workspace linked to one saved cadastral analysis.
+// Mercado privado. La demo queda fuera del grupo de rutas.
+app.use('/api/market', requireAuth, (_req,res,next)=>marketEnabled?next():res.sendStatus(404));
+app.post('/api/market/sources', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const code = String(req.body?.code || '').trim().toUpperCase();
+    const name = String(req.body?.name || '').trim().slice(0, 200);
+    const sourceType = String(req.body?.sourceType || '');
+    const accessMode = String(req.body?.accessMode || 'manual');
+    const baseUrl = req.body?.baseUrl ? String(req.body.baseUrl).trim() : null;
+    const termsUrl = req.body?.termsUrl ? String(req.body.termsUrl).trim() : null;
+    const storageAllowed = req.body?.storageAllowed === true;
+    if (!/^[A-Z0-9_]{3,60}$/.test(code) || !name) return res.status(422).json({ detail: 'Código y nombre de fuente obligatorios; el código solo admite letras, números y guion bajo.' });
+    if (!['listing_portal','transaction_source','manual'].includes(sourceType)) return res.status(422).json({ detail: 'Tipo de fuente no permitido.' });
+    if (!['open','licensed','manual'].includes(accessMode)) return res.status(422).json({ detail: 'Modo de acceso no permitido.' });
+    if (sourceType === 'listing_portal' && (!storageAllowed || !termsUrl)) return res.status(422).json({ detail: 'Un portal requiere permiso de almacenamiento confirmado y URL de condiciones.' });
+    if ((baseUrl && !/^https:\/\//i.test(baseUrl)) || (termsUrl && !/^https:\/\//i.test(termsUrl))) return res.status(422).json({ detail: 'Las URL de la fuente y sus condiciones deben usar HTTPS.' });
+    const result = await pool.query(`INSERT INTO market_sources (code,name,source_type,base_url,terms_url,access_mode,storage_allowed,metadata)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
+      ON CONFLICT (code) DO UPDATE SET name=EXCLUDED.name,base_url=EXCLUDED.base_url,terms_url=EXCLUDED.terms_url,
+        access_mode=EXCLUDED.access_mode,storage_allowed=EXCLUDED.storage_allowed,active=TRUE,updated_at=NOW()
+      WHERE market_sources.source_type=EXCLUDED.source_type
+      RETURNING code,name,source_type AS "sourceType",base_url AS "baseUrl",terms_url AS "termsUrl",
+        access_mode AS "accessMode",storage_allowed AS "storageAllowed",active`,
+    [code,name,sourceType,baseUrl,termsUrl,accessMode,storageAllowed,JSON.stringify({registeredBy:'administrator'})]);
+    if (!result.rowCount) return res.status(409).json({ detail: 'El código ya existe con otro tipo de fuente.' });
+    await audit(req,'register','market_source',code,{sourceType,accessMode,storageAllowed});
+    res.status(201).json(result.rows[0]);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/market/sources', requireAuth, async (_req, res, next) => {
+  try {
+    const result = await pool.query(`SELECT code, name, source_type AS "sourceType", base_url AS "baseUrl",
+      terms_url AS "termsUrl", metadata->>'documentUrl' AS "documentUrl", access_mode AS "accessMode", storage_allowed AS "storageAllowed", active
+      FROM market_sources WHERE active=TRUE ORDER BY source_type, name`);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/market/statistics', requireAuth, async (req, res, next) => {
+  try {
+    const values = [];
+    const clauses = [];
+    for (const [key, column] of [['year','dataset_year'],['provinceCode','province_code'],['cropGroup','crop_group'],['geographyLevel','geography_level']]) {
+      if (!req.query[key]) continue;
+      values.push(key === 'year' ? Number(req.query[key]) : String(req.query[key]).slice(0, 40));
+      clauses.push(column + '=$' + values.length);
+    }
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
+    const result = await pool.query(`SELECT s.code AS "sourceCode", s.name AS "sourceName",
+      m.dataset_year AS "datasetYear", m.base_year AS "baseYear", m.geography_level AS "geographyLevel",
+      m.region_code AS "regionCode", m.region_name AS "regionName", m.province_code AS "provinceCode",
+      m.province_name AS "provinceName", m.crop_group AS "cropGroup", m.crop_name AS "cropName",
+      m.price_eur_ha AS "priceEurHa", m.index_value AS "indexValue", m.variation_pct AS "variationPct",
+      m.imported_at AS "importedAt"
+      FROM market_price_statistics m JOIN market_sources s ON s.id=m.source_id
+      ${clauses.length ? 'WHERE ' + clauses.join(' AND ') : ''}
+      ORDER BY m.dataset_year DESC, m.province_name NULLS FIRST, m.crop_group LIMIT ${limit}`, values);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/market/listings', requireAuth, async (req, res, next) => {
+  try {
+    const values = [];
+    const clauses = ["s.storage_allowed=TRUE"];
+    const filters = [
+      ['provinceCode','l.province_code'], ['municipalityCode','l.municipality_code'],
+      ['cropGroup','l.crop_group'], ['irrigationType','l.irrigation_type'],
+      ['status','l.listing_status'],
+    ];
+    for (const [key, column] of filters) {
+      if (!req.query[key]) continue;
+      values.push(String(req.query[key]).slice(0, 40));
+      clauses.push(column + '=$' + values.length);
+    }
+    for (const [key, column, op] of [
+      ['minAreaHa','l.land_area_ha','>='], ['maxAreaHa','l.land_area_ha','<='],
+      ['minPriceEur','l.asking_price_eur','>='], ['maxPriceEur','l.asking_price_eur','<='],
+    ]) {
+      if (req.query[key] == null || req.query[key] === '') continue;
+      const number = Number(req.query[key]);
+      if (!Number.isFinite(number) || number < 0) return res.status(422).json({ detail: 'Filtro numérico no válido: ' + key });
+      values.push(number); clauses.push(column + op + '$' + values.length);
+    }
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+    const result = await pool.query(`SELECT l.id, s.code AS "sourceCode", s.name AS "sourceName",
+      l.external_id AS "externalId", l.canonical_url AS "canonicalUrl", l.title,
+      l.province_code AS "provinceCode", l.province_name AS "provinceName",
+      l.municipality_code AS "municipalityCode", l.municipality_name AS "municipalityName",
+      l.region_name AS "regionName", l.land_area_ha AS "landAreaHa",
+      l.asking_price_eur AS "askingPriceEur", l.asking_price_eur_ha AS "askingPriceEurHa",
+      l.crop_group AS "cropGroup", l.crop_description AS "cropDescription",
+      l.irrigation_type AS "irrigationType", l.water_rights AS "waterRights",
+      l.buildings_description AS "buildingsDescription", l.listing_status AS "listingStatus",
+      l.published_at AS "publishedAt", l.first_seen_at AS "firstSeenAt",
+      l.last_seen_at AS "lastSeenAt", l.evidence_level AS "evidenceLevel", l.notes
+      FROM market_listings l JOIN market_sources s ON s.id=l.source_id
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY l.last_seen_at DESC LIMIT ${limit}`, values);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.get('/api/market/listings/:id/history', requireAuth, async (req, res, next) => {
+  try {
+    const result = await pool.query(`SELECT h.observed_at AS "observedAt", h.asking_price_eur AS "askingPriceEur",
+      h.land_area_ha AS "landAreaHa", h.listing_status AS "listingStatus",
+      h.content_fingerprint AS "contentFingerprint", h.snapshot_metadata AS metadata
+      FROM market_listing_snapshots h JOIN market_listings l ON l.id=h.listing_id
+      JOIN market_sources s ON s.id=l.source_id
+      WHERE h.listing_id=$1 AND s.storage_allowed=TRUE ORDER BY h.observed_at DESC LIMIT 500`,[req.params.id]);
+    res.json(result.rows);
+  } catch (error) { next(error); }
+});
+
+app.post('/api/market/statistics/import', requireAuth, requireAdmin, async (req, res, next) => {
+  const client = await pool.connect();
+  const runId = randomUUID();
+  try {
+    const sourceCode = String(req.body?.sourceCode || '');
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : (Array.isArray(req.body?.records) ? req.body.records : []);
+    if (!rows.length || rows.length > 5000) return res.status(422).json({ detail: 'El lote debe contener entre 1 y 5.000 filas.' });
+    const source = await client.query("SELECT id, source_type, storage_allowed FROM market_sources WHERE code=$1 AND active=TRUE", [sourceCode]);
+    if (!source.rowCount || source.rows[0].source_type !== 'official_statistics' || !source.rows[0].storage_allowed) {
+      return res.status(422).json({ detail: 'La fuente no está habilitada para importar estadísticas.' });
+    }
+    const normalized = rows.map(normalizeStatisticsRow);
+    await client.query('BEGIN');
+    await client.query("INSERT INTO market_import_runs (id,source_id,import_type,status,records_seen) VALUES ($1,$2,'statistics','running',$3)", [runId, source.rows[0].id, normalized.length]);
+    let inserted = 0;
+    let updated = 0;
+    for (const row of normalized) {
+      const saved = await client.query(`INSERT INTO market_price_statistics
+        (source_id,dataset_year,base_year,geography_level,region_code,region_name,province_code,province_name,crop_group,crop_name,price_eur_ha,index_value,variation_pct,metadata)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb)
+        ON CONFLICT (source_id, dataset_year, geography_level,
+          (COALESCE(province_code, '')), (COALESCE(region_code, '')), crop_group)
+        DO UPDATE SET base_year=EXCLUDED.base_year, region_name=EXCLUDED.region_name,
+          province_name=EXCLUDED.province_name, crop_name=EXCLUDED.crop_name,
+          price_eur_ha=EXCLUDED.price_eur_ha, index_value=EXCLUDED.index_value,
+          variation_pct=EXCLUDED.variation_pct, metadata=EXCLUDED.metadata, imported_at=NOW()
+        RETURNING (xmax = 0) AS inserted`,
+      [source.rows[0].id,row.datasetYear,row.baseYear,row.geographyLevel,row.regionCode,row.regionName,row.provinceCode,row.provinceName,row.cropGroup,row.cropName,row.priceEurHa,row.indexValue,row.variationPct,JSON.stringify(row.metadata)]);
+      if (saved.rows[0].inserted) inserted += 1;
+      else updated += 1;
+    }
+    await client.query("UPDATE market_import_runs SET status='completed',records_inserted=$2,records_updated=$3,finished_at=NOW() WHERE id=$1", [runId, inserted, updated]);
+    await client.query('COMMIT');
+    await audit(req,'import','market_statistics',runId,{sourceCode,recordsSeen:normalized.length,inserted,updated});
+    res.status(201).json({ runId, sourceCode, imported: normalized.length, inserted, updated });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error instanceof Error && /Año estadístico|Nivel geográfico|La agrupación|precio estadístico|fila debe contener/.test(error.message)) return res.status(422).json({ detail: error.message });
+    next(error);
+  } finally { client.release(); }
+});
+
+app.post('/api/market/listings', requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const sourceCode = String(req.body?.sourceCode || '');
+    const source = await pool.query("SELECT id, source_type, storage_allowed FROM market_sources WHERE code=$1 AND active=TRUE", [sourceCode]);
+    if (!source.rowCount || !source.rows[0].storage_allowed || !['listing_portal','manual'].includes(source.rows[0].source_type)) {
+      return res.status(422).json({ detail: 'La fuente no está autorizada para almacenar anuncios.' });
+    }
+    const item = normalizeListing(req.body);
+    const id = randomUUID();
+    const existing = await pool.query(`SELECT id FROM market_listings WHERE source_id=$1 AND
+      (($2::text IS NOT NULL AND external_id=$2) OR ($3::text IS NOT NULL AND canonical_url=$3)) LIMIT 1`,
+    [source.rows[0].id,item.externalId,item.canonicalUrl]);
+    const listingId = existing.rows[0]?.id || id;
+    const saved = await pool.query(`INSERT INTO market_listings
+      (id,source_id,external_id,canonical_url,title,province_code,province_name,municipality_code,municipality_name,region_name,
+       land_area_ha,asking_price_eur,crop_group,crop_description,irrigation_type,water_rights,buildings_description,
+       listing_status,published_at,content_fingerprint,evidence_level,notes,metadata,last_seen_at,updated_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'unverified',$21,$22::jsonb,NOW(),NOW())
+      ON CONFLICT (id) DO UPDATE SET title=EXCLUDED.title,land_area_ha=EXCLUDED.land_area_ha,
+       asking_price_eur=EXCLUDED.asking_price_eur,crop_group=EXCLUDED.crop_group,crop_description=EXCLUDED.crop_description,
+       irrigation_type=EXCLUDED.irrigation_type,water_rights=EXCLUDED.water_rights,buildings_description=EXCLUDED.buildings_description,
+       listing_status=EXCLUDED.listing_status,content_fingerprint=EXCLUDED.content_fingerprint,notes=EXCLUDED.notes,
+       metadata=EXCLUDED.metadata,last_seen_at=NOW(),updated_at=NOW()
+      RETURNING id,asking_price_eur,land_area_ha,asking_price_eur_ha,listing_status`,
+    [listingId,source.rows[0].id,item.externalId,item.canonicalUrl,item.title,item.provinceCode,item.provinceName,item.municipalityCode,item.municipalityName,item.regionName,item.landAreaHa,item.askingPriceEur,item.cropGroup,item.cropDescription,item.irrigationType,item.waterRights,item.buildingsDescription,item.listingStatus,item.publishedAt,item.contentFingerprint,item.notes,JSON.stringify(item.metadata)]);
+    await pool.query(`INSERT INTO market_listing_snapshots (listing_id,asking_price_eur,land_area_ha,listing_status,content_fingerprint,snapshot_metadata)
+      VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,[listingId,item.askingPriceEur,item.landAreaHa,item.listingStatus,item.contentFingerprint,JSON.stringify({sourceCode})]);
+    await audit(req,existing.rowCount?'update':'create','market_listing',listingId,{sourceCode,askingPriceEur:item.askingPriceEur,landAreaHa:item.landAreaHa});
+    res.status(existing.rowCount?200:201).json(saved.rows[0]);
+  } catch (error) {
+    if (error instanceof Error && /título|URL del anuncio|superficie debe|precio anunciado|Tipo de riego|Estado del anuncio/.test(error.message)) return res.status(422).json({ detail: error.message });
+    next(error);
+  }
+});
+
 async function getOwnedAnalysis(req, analysisId) {
   const query = req.session.user.role === 'admin'
     ? 'SELECT id, data FROM cadastral_analyses WHERE id = $1'
@@ -1273,7 +1548,7 @@ app.put('/api/valuations/:id', requireAuth, dossierOnlyBlock, async (req, res, n
     const validation = validatePreTasacion(row.analysis_data || {});
     if (!validation.ok) return res.status(422).json({ detail: validation.message, validation });
     const body = req.body || {};
-    const allowedNumeric = ['surfaceM2', 'annualRentEur', 'capitalizationRatePct', 'replacementCostEur', 'improvementsCostEur', 'depreciationPct'];
+    const allowedNumeric = ['surfaceM2', 'annualRentEur', 'capitalizationRatePct', 'replacementCostEur', 'improvementsCostEur', 'depreciationPct', 'nominalDiscountRatePct', 'expectedInflationPct', 'riskFreeRatePct', 'riskFreeRateMaturityYears', 'riskFreeRatePeriodMonths', 'reversionValueEur'];
     const data = { ...(row.data || {}) };
     for (const key of allowedNumeric) {
       if (body[key] === '' || body[key] == null) { delete data[key]; continue; }
@@ -1286,6 +1561,15 @@ app.put('/api/valuations/:id', requireAuth, dossierOnlyBlock, async (req, res, n
     data.improvementsDescription = String(body.improvementsDescription || '').slice(0, 10000);
     data.reservesNotes = String(body.reservesNotes || '').slice(0, 10000);
     data.cropBudgets = body.cropBudgets === undefined ? (data.cropBudgets || []) : normalizeCropBudgets(body.cropBudgets, data.surfaceM2);
+    if (['ruralProfile','landClasses','landComparables','incomeFlows','ruralAssets'].some(key=>key in body)) {
+      const ruralBody={...data,...body};
+      const ruralInputs = normalizeRuralValuationInputs(ruralBody);
+      Object.assign(data, ruralInputs);
+      data.cashFlowBasis = ['real','nominal'].includes(ruralBody.cashFlowBasis) ? ruralBody.cashFlowBasis : '';
+      data.discountRateSource = String(ruralBody.discountRateSource || '').slice(0, 2000);
+      data.riskFreeRateSource = String(ruralBody.riskFreeRateSource || '').slice(0, 2000);
+      data.reversionJustification = String(ruralBody.reversionJustification || '').slice(0, 2000);
+    }
     const comparables = Array.isArray(body.comparables) ? body.comparables : [];
     if (comparables.length > 100) return res.status(422).json({ detail: 'Máximo 100 comparables por hoja.' });
     for (const item of comparables) {
@@ -1415,6 +1699,7 @@ app.use((error, _req, res, _next) => {
 });
 
 migrate().then(() => {
+  if(retireGuests) setInterval(() => purgeExpiredWorkspaces().catch(()=>console.error('Error al retirar sesiones temporales')),900000).unref();
   app.listen(PORT, '0.0.0.0', () => console.log('Tasaciones API escuchando en ' + PORT));
 }).catch(error => {
   console.error('No se pudo iniciar Tasaciones:', error);

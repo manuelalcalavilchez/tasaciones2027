@@ -86,6 +86,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const user = await r.json().catch(() => ({}));
       const target = document.querySelector('[data-user-email]');
       if (target && user.email) target.textContent = user.email;
+      if((location.pathname==='/app/mercado-agrario.html' && !user.marketEnabled) ||
+         (location.pathname==='/app/valoracion-rural.html' && user.dossierOnly!==false)){
+        location.replace('/app/analisis-catastral.html');
+        return;
+      }
+      for(const link of document.querySelectorAll('[data-market-link]')) link.hidden=!user.marketEnabled;
       if (user.role==='demo') {
         if(!['/app/analisis-catastral.html','/app/informes.html'].includes(location.pathname))
           location.replace('/app/analisis-catastral.html');
@@ -94,6 +100,12 @@ document.addEventListener('DOMContentLoaded', () => {
         account.href='/app/dashboard.html#cuenta';
         account.textContent='Mi cuenta';
         target.after(account);
+        if(user.dossierOnly===false){
+          const valuation=document.createElement('a');
+          valuation.href='/app/valoracion-rural.html';
+          valuation.textContent='Valoración rural';
+          account.after(valuation);
+        }
       }
     }).catch(() => {});
   }

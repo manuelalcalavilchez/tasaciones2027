@@ -585,6 +585,73 @@ export async function buildValuationPdf(row, comparables = [], options = {}) {
       paragraph(doc, `Reconciliación no disponible: ${rec.error}`, { size: 9, color: C.amber });
     }
 
+    const rural = calc.ruralArticle49;
+    if (rural) {
+      doc.addPage();
+      heading(doc,'Índice del informe de valoración rural');
+      paragraph(doc,'Artículo 49 · Identificación y documentación · Clases de tierra y testigos · Flujos de explotación · Construcciones · Requisitos y advertencias.');
+      heading(doc, 'Valoración de finca rústica · artículo 49', 'Estructura de cálculo conforme a la Sección 3.ª de la Orden ECO/805/2003.');
+      const stateLabel = rural.status === 'incomplete' ? 'INCOMPLETA · NO SE EMITE VALOR CONFORME' : 'CÁLCULO REALIZADO · PENDIENTE DE REVISIÓN PROFESIONAL';
+      doc.fillColor(rural.status === 'incomplete' ? C.amber : C.teal).font('Helvetica-Bold').fontSize(10).text(stateLabel, 48, doc.y, { width: 499 });
+      doc.moveDown(.6);
+      drawTable(doc, ['COMPONENTE ART. 49', 'VALOR'], [
+        ['a) Tierra: menor entre comparación y actualización', eur(rural.article49.landValueEur)],
+        ['b) Otras explotaciones económicas (máx. VRN)', eur(rural.article49.otherEconomicBuildingsValueEur)],
+        ['c) Otros edificios (método según finalidad)', eur(rural.article49.otherBuildingsValueEur)],
+        ['TOTAL ARTÍCULO 49', eur(rural.article49.totalValueEur)],
+      ], [345, 154]);
+      const rp = data.ruralProfile || {};
+      heading(doc, 'Identificación, superficies, explotación y documentación', 'Contenido específico de finca rústica · artículos 67 a 73 y 78.');
+      drawTable(doc, ['DATO', 'INFORMACIÓN DOCUMENTADA', 'DATO', 'INFORMACIÓN DOCUMENTADA'], [
+        ['Cliente / finalidad', `${rp.clientName || '—'} · ${initial.finalidad || '—'}`, 'Nivel II / clasificación', `${rp.urbanisticLevel || '—'} · ${rp.landClassification || '—'} · ${rp.protectionRegime || '—'}`],
+        ['Paraje / finca registral', rp.placeAndRegistryName || '—', 'Visita / inspector', `${rp.inspectionDate || '—'} · ${rp.inspectorName || '—'}`],
+        ['Superficie comprobada', `${fmt(rp.surfaceCheckedM2)} m² · ${rp.surfaceCheckMethod || '—'}`, 'Superficie Catastro / Registro', `${fmt(rp.cadastreSurfaceM2)} / ${fmt(rp.registrySurfaceM2)} m²`],
+        ['Régimen explotación', rp.exploitationRegime || '—', 'Ocupación / tenencia', `${rp.occupancyStatus || '—'} · ${rp.occupancyTitle || '—'}`],
+        ['Procedencia del agua', rp.waterSource || '—', 'Caudal / calidad', `${rp.waterFlow || '—'} · ${rp.waterQuality || '—'}`],
+        ['Extracción / distribución', rp.extractionAndDistribution || '—', 'Infraestructuras', rp.infrastructure || '—'],
+        ['Rotaciones / características', `${rp.rotationSystem || '—'} · ${rp.specialCharacteristics || '—'}`, 'Entorno / mercado', `${rp.environmentDescription || '—'} · ${rp.marketAnalysis || '—'}`],
+        ['Suelo / clase agrológica', `${rp.soilTexture || '—'} · ${rp.soilDepth || '—'} · ${rp.agrologicalClass || '—'}`, 'Pedregosidad / salinidad / pendiente', `${rp.stoniness || '—'} · ${rp.salinity || '—'} · ${rp.slope || '—'}`],
+      ], [105, 145, 105, 144]);
+      doc.moveDown(.4).fillColor(C.muted).font('Helvetica').fontSize(7.5).text(`Documentación registral: ${rp.documentsRegistry || 'No identificada'} · expedición ${rp.documentsRegistryDate || '—'}\nDocumentación catastral: ${rp.documentsCadastre || 'No identificada'} · obtención ${rp.documentsCadastreDate || '—'}\nDocumento gráfico catastral: ${rp.documentsCadastralGraphic || 'No identificado'}\nPlano a escala / croquis acotado: ${rp.scaledPlanOrSketch || 'No identificado'}\nRégimen de explotación: ${rp.exploitationDocuments || 'No identificado'}\nRendimiento: ${rp.documentsYield || 'No identificado'}\nDerecho de riego: ${rp.documentsWaterRight || rp.waterRightDocument || 'No identificado'}\nBalance y cuentas últimos tres años: ${rp.accountsLast3Years || 'No identificados'}\nEntorno rural: ${rp.environmentDescription || 'No descrito'}\nAnálisis de mercado: ${rp.marketAnalysis || 'No descrito'}\nEvolución del mercado: ${rp.marketTrendEvidence || 'No identificada'}\nCiclo de precios: ${rp.marketCycleAnalysis || 'No analizado'}\nHomogeneización: ${rp.comparisonHomogenizationMethod || 'No indicada'} · ${rp.comparisonHomogenizationJustification || 'No justificada'}\nRotaciones: ${rp.rotationSystem || 'No descritas'}\nCaracterísticas especiales: ${rp.specialCharacteristics || 'No descritas'}`, { width: 499, lineGap: 2 });
+      heading(doc, 'Artículo 49.a · Valoración de la tierra', 'La comparación se desglosa por clases de tierra y la actualización por flujos operativos y reversión.');
+      drawTable(doc, ['CLASE', 'USO', 'RÉGIMEN', 'HA', 'TESTIGOS', '€/HA', 'VALOR'], (rural.land.classes || []).map(x => [x.className, x.use, x.irrigationType, fmt(x.areaHa), String(x.comparableCount), eur(x.unitValueEurHa), eur(x.indicatedValueEur)]), [75, 88, 55, 42, 48, 85, 106]);
+      for (const landClass of (rural.land.classes || [])) {
+        const evidence = landClass.comparables || [];
+        if (evidence.length) {
+          heading(doc, `Testigos de mercado · ${landClass.className}`, 'Fuente, fecha, municipio, superficie, precio contado, visita y homogeneización utilizados para el valor unitario.');
+          drawTable(doc, ['FUENTE / REF.', 'FECHA / UBIC.', 'TIPO / VISITA', 'HA', 'OFERTA', 'NETO CONTADO', 'DESC. / COSTES', 'AJUSTE / MOTIVO', '€/HA'], evidence.map(x => [`${x.source} · ${x.reference}`, `${x.date} · ${x.province}/${x.municipality}`, `${x.priceType} · ${x.visitStatus}`, fmt(x.areaHa), eur(x.offeredPriceEur), eur(x.priceEur), `${fmt(x.negotiationDiscountPct)} % · ${eur(x.brokerageEur)} · ${eur(x.otherAdjustmentsEur)}`, `${fmt(x.adjustmentPct)} % · ${x.adjustmentNotes}`, eur(x.adjustedEurHa)]), [62, 60, 55, 30, 48, 55, 68, 80, 41]);
+        }
+      }
+      drawTable(doc, ['ACTUALIZACIÓN', 'IMPORTE'], [
+        ['Valor actual de los flujos operativos', eur(rural.land.presentValueOfFlowsEur)],
+        ['Valor actual de reversión', eur(rural.land.presentValueOfReversionEur)],
+        ['Tipo nominal / tipo libre de riesgo', `${fmt(rural.land.nominalDiscountRatePct)} % / ${fmt(rural.land.riskFreeRatePct)} % · vencimiento ${fmt(rural.land.riskFreeRateMaturityYears,0)} años · media ${fmt(rural.land.riskFreeRatePeriodMonths,0)} meses`],
+        ['Inflación esperada / tipo real derivado', `${fmt(rural.land.expectedInflationPct)} % / ${fmt(rural.land.derivedRealRatePct)} %`],
+        ['Base de los flujos / tipo aplicado', `${rural.land.discountRateType || '—'} · ${fmt(rural.land.discountRatePct)} %`],
+        ['Fuente y justificación del tipo', `${data.riskFreeRateSource || 'No indicada'} · ${data.discountRateSource || 'No indicada'}`],
+        ['Valor actualizado de la explotación', eur(rural.land.updatedExploitationValueEur)],
+      ], [345, 154]);
+      if ((rural.land.cashFlows || []).length) drawTable(doc, ['AÑO', 'FLUJO OPERATIVO NETO', 'FUENTE'], rural.land.cashFlows.map(x => [String(x.year), eur(x.netOperatingCashFlowEur), x.source]), [70, 160, 269]);
+      heading(doc, 'Edificios e instalaciones · artículos 49.b y 49.c', 'Se separan las instalaciones no agrarias y los demás edificios. Las instalaciones agrarias necesarias quedan integradas en el componente tierra y no se suman de nuevo.');
+      if ((rural.buildings.assets || []).length) {
+        drawTable(doc, ['ELEMENTO', 'TIPO / TRATAMIENTO', 'MÉTODO', 'VRB', 'DEP. FÍSICA', 'DEP. FUNCIONAL', 'VRN', 'VALOR'], rural.buildings.assets.map(x => [x.name, `${x.category} · ${x.treatment}`, x.valuationMethod === 'coste_explotacion' ? 'Coste / explotación' : x.valuationMethod || 'Incluida en tierra', eur(x.replacementGrossEur), eur(x.physicalDepreciationEur), eur(x.functionalDepreciationEur), eur(x.replacementNetEur), eur(x.adoptedValueEur)]), [62, 85, 55, 55, 58, 60, 55, 40]);
+        drawTable(doc, ['SUPERFICIE', 'DESCRIPCIÓN', 'ADECUACIÓN', 'ANTIGÜEDAD', 'VIDA ÚTIL', 'CONSERVACIÓN', 'USO'], rural.buildings.assets.map(x => [`${fmt(x.areaM2)} m²`, x.constructionDescription, x.adequacySufficiency, `${fmt(x.antiquityYears,0)} años`, `${fmt(x.usefulLifeYears,0)} años`, x.conservationState, x.use]), [55, 95, 78, 60, 55, 75, 52]);
+      }
+      else doc.fillColor(C.muted).font('Helvetica').fontSize(8).text('No se han declarado edificios o instalaciones. Debe constar la confirmación del inventario.', 48, doc.y, { width: 499 });
+      doc.moveDown(.4).fillColor(C.muted).font('Helvetica').fontSize(7.5).text(`Inspección: ${rp.inspectionDate || 'No indicada'} · ${rp.inspectorName || 'Inspector no identificado'} (${rp.inspectorQualification || 'Titulación no indicada'}). Responsable que suscribe: ${rp.signatoryName || 'No identificado'} (${rp.signatoryQualification || 'Cargo/titulación no indicada'}).`, { width: 499, lineGap: 2 });
+      heading(doc, 'Control de suficiencia documental y metodológica');
+      if (rural.blockers.length) {
+        doc.fillColor(C.amber).font('Helvetica-Bold').fontSize(8).text('BLOQUEOS · NO DEBE PRESENTARSE COMO TASACIÓN CONFORME', 48, doc.y, { width: 499 });
+        doc.moveDown(.3).fillColor(C.ink).font('Helvetica').fontSize(8).text(rural.blockers.map((x,i)=>`${i+1}. ${x}`).join('\n'), { width: 499, lineGap: 3 });
+      } else {
+        doc.fillColor(C.teal).font('Helvetica-Bold').fontSize(8).text('No hay bloqueos automáticos en los datos aportados. El cálculo sigue pendiente de comprobación documental, inspección y revisión profesional.', 48, doc.y, { width: 499 });
+      }
+      if (rural.warnings.length) {
+        doc.moveDown(.6).fillColor(C.amber).font('Helvetica-Bold').fontSize(8).text('ADVERTENCIAS', 48, doc.y, { width: 499 });
+        doc.moveDown(.25).fillColor(C.muted).font('Helvetica').fontSize(7.5).text(rural.warnings.map((x,i)=>`${i+1}. ${x}`).join('\n'), { width: 499, lineGap: 2 });
+      }
+      doc.moveDown(.7).fillColor(C.muted).font('Helvetica').fontSize(7.5).text('El programa no es una sociedad de tasación homologada ni certifica por sí mismo la suficiencia de los documentos, la autenticidad de testigos, la inspección física, los derechos de agua o la adecuación jurídica del inmueble. La marca de verificación corresponde al técnico responsable. La aplicación del método y la firma del informe requieren revisión profesional y cumplimiento íntegro de la normativa aplicable.', { width: 499, lineGap: 3 });
+    }
     const cropBudgets = list(data.cropBudgets);
     if (cropBudgets.length) {
       heading(doc, 'Presupuestos agrarios por cultivo y campaña',

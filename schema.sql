@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS cadastral_analyses (
   created_by BIGINT REFERENCES app_users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE cadastral_analyses ADD COLUMN IF NOT EXISTS session_id TEXT;
+CREATE INDEX IF NOT EXISTS cadastral_analyses_session_idx ON cadastral_analyses (session_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS cadastral_analyses_reference_idx ON cadastral_analyses (reference_catastral);
 CREATE INDEX IF NOT EXISTS cadastral_analyses_created_idx ON cadastral_analyses (created_at DESC);
 CREATE INDEX IF NOT EXISTS cadastral_analyses_data_gin ON cadastral_analyses USING GIN (data);

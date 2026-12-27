@@ -1,3 +1,4 @@
+import {calculateRuralValuation} from './rural-valuation.js';
 import { calcularComparacion } from './comparacion.js';
 import { calcularCapitalizacion } from './capitalizacion.js';
 import { calcularCoste } from './coste.js';
@@ -172,7 +173,9 @@ export function calculateValuation(input = {}) {
     });
   }
 
-  return { surfaceM2: finitePositive(surfaceM2) ? surfaceM2 : null, comparison, income, agrarianIncome, cost, ...nuevos, computedAt: new Date().toISOString(), rulesVersion: '1.2.0' };
+  return { surfaceM2: finitePositive(surfaceM2) ? surfaceM2 : null, comparison, income, agrarianIncome, cost, ...nuevos,
+    ...(input.ruralProfile || input.landClasses?.length ? {ruralArticle49:calculateRuralValuation(input)} : {}),
+    computedAt: new Date().toISOString(), rulesVersion: '1.2.0' };
 }
 
 function round(value) { return Math.round((value + Number.EPSILON) * 100) / 100; }
