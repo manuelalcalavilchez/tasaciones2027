@@ -1382,6 +1382,9 @@ app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next
   } catch (error) { next(error); }
 });
 
+import { instalar as instalarTestigos } from './testigos/api.js'
+instalarTestigos(app, pool, requireAuth)
+
 app.use('/api', (_req, res) => res.status(404).json({ detail: 'Endpoint no encontrado' }));
 app.use((error, _req, res, _next) => {
   if (error?.type === 'entity.parse.failed' || error instanceof SyntaxError) {

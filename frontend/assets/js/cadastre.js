@@ -20,6 +20,10 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentAnalysisId = null;
   let preTasacionRequest = 0;
   let currentLotId = null;
+  document.querySelector('#buscar-testigos')?.addEventListener('click', () => {
+    const id = currentLotId || currentAnalysisId;
+    if (id && !document.querySelector('#unified-process')?.disabled) document.dispatchEvent(new CustomEvent('testigos:buscar', { detail: { id, modo: currentLotId ? 'lote' : 'finca' } }));
+  });
   let currentConstructionsCount = null;
   let currentBuiltSurfaceM2 = null;
   const selectedAnalysisIds = new Set();
@@ -556,6 +560,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const data = payload.data || payload;
     const outOfScope = Boolean(data.tipo_tasacion && String(data.tipo_tasacion).toLowerCase() !== 'rural');
     currentAnalysisId = payload.id || null;
+    document.querySelector('#buscar-testigos')?.toggleAttribute('disabled', document.querySelector('#unified-process')?.disabled || !(currentLotId || currentAnalysisId));
     const units = Array.isArray(data.cadastralUnits) ? data.cadastralUnits : [];
     const hasBuildings = (data.constructions || []).length > 0 || units.some(unit => Number(unit.yearBuilt) > 0);
     const initialAssumptions = data.initialAssumptions || {};
@@ -879,6 +884,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderLot(lot) {
     currentLotId = lot.id;
+    document.querySelector('#buscar-testigos')?.toggleAttribute('disabled', document.querySelector('#unified-process')?.disabled || !(currentLotId || currentAnalysisId));
     document.querySelector('#analysis-result').classList.add('lot-map-only');
     document.querySelector('#generate-analysis-report').hidden = true;
     currentGeometry = lot.geometry || null;
@@ -1220,10 +1226,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (mode) { mode.value = $('#unified-sigpac-lot') && $('#unified-sigpac-lot').checked ? 'sigpac' : 'cadastral'; mode.dispatchEvent(new Event('change', { bubbles: true })); }
         const refsEl = $('#batch-references'); if (refsEl) refsEl.value = refs.join('\n');
         const nameEl = $('#batch-lot-name'); if (nameEl) nameEl.value = lotName;
-        state.memberIds = [];
+        state.memberIds = []; state.lastLotId = null;
         const form = $('#batch-form'); const batchBtn = $('#batch-button');
         if (form) form.requestSubmit();
-        const ok = await waitFor(() => batchBtn && !batchBtn.disabled && /lote creado|procesad/i.test(($('#batch-status') || {}).textContent || ''), 300000);
+        const ok = await waitFor(() => batchBtn && !batchBtn.disabled && state.lastLotId && visible($('#lot-result')), 300000);
         if (!ok) { failStep('catastro', ($('#batch-status') || {}).textContent || 'no se pudo crear el lote', processUnified); return; }
         setStep('catastro', 'done', `${refs.length} análisis creados y lote «${lotName}» guardado`);
         const openBtn = (state.lastLotId && document.querySelector(`[data-open-lot="${state.lastLotId}"]`)) || document.querySelector('#saved-lots [data-open-lot]');
