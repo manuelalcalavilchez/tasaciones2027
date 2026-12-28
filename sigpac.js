@@ -310,8 +310,11 @@ function normalizeCrop(feature) {
   return {
     id: feature.id ?? p.dn_pk ?? null,
     sigpacReference: sigpacKey(p),
-    declaredAreaAre: declaredArea,
-    declaredAreaM2: declaredArea === null ? null : Number((declaredArea * 100).toFixed(2)),
+    // OGC no documenta la unidad del atributo; las fichas de descargas y
+    // teselas discrepan. Conservar el valor sin convertir hasta contrastarla.
+    declaredAreaRaw: declaredArea,
+    declaredAreaUnit: null,
+    declaredAreaM2: null,
     exploitationSystem: firstValue(p, ['parc_sistexp']),
     productCode: firstValue(p, ['parc_producto']),
     cultivo_declarado: firstValue(p, ['parc_producto']),

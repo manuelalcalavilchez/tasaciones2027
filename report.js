@@ -769,13 +769,14 @@ export async function buildCadastralPdf(analysis, options = {}) {
     const sigpacSolapeM2 = data.sigpac?.recinto_principal?.solape_m2
       ?? (recintoPrincipalContraste ? solapeM2De(recintoPrincipalContraste) : null);
     const sigpacSurfaceM2 = sigpacPrincipalM2;
-    const contrasteBase = data.contrasteSuperficies?.superficies
-      ? data.contrasteSuperficies
-      : contrasteSuperficies({
+    // Recalcular también los contrastes históricos: comparaban un recinto
+    // individual con toda la parcela y podían crear avisos falsos.
+    const contrasteBase = contrasteSuperficies({
         catastralM2: parcelSurfaceM2,
         geometricaInspireM2: geometricM2,
         sigpacPrincipalM2,
         sigpacSolapeM2,
+        sigpacSolapeTotalM2: data.sigpac?.cobertura?.solape_total_m2 ?? null,
         fechaConsulta: data.sigpac?.fecha_consulta || data.sigpac?.queriedAt || null,
       });
     // Fuente común única: si el contraste guardado traía la superficie ya
@@ -794,7 +795,7 @@ export async function buildCadastralPdf(analysis, options = {}) {
         const comun = valoresComunesContraste[item.clave];
         if (comun == null || !Number.isFinite(Number(comun))) return item;
         const valorComun = Number(comun);
-        const diferenciaComun = parcelSurfaceM2 ? valorComun - parcelSurfaceM2 : null;
+        const diferenciaComun = item.clave === 'geometrica_inspire' && parcelSurfaceM2 ? valorComun - parcelSurfaceM2 : null;
         return {
           ...item,
           superficie_m2: valorComun,
@@ -809,7 +810,7 @@ export async function buildCadastralPdf(analysis, options = {}) {
     const filasContraste = contraste.superficies.map(item => [
       item.clave === 'geometrica_inspire' ? 'Geométrica INSPIRE' : String(item.nombre).replaceAll('∩', 'intersección con'),
       item.superficie_m2 == null ? 'No disponible' : `${fmt(item.superficie_m2)} m²`,
-      item.clave === 'catastral' || item.diferencia_m2 == null ? '—'
+      item.clave.startsWith('sigpac_') ? 'No comparable' : item.clave === 'catastral' || item.diferencia_m2 == null ? '—'
         : `${fmt(item.diferencia_m2)} m² (${fmt(item.diferencia_pct_vs_catastral, 1)} %)`,
       item.superficie_m2 == null
         ? (item.clave === 'geometrica_inspire'
@@ -989,11 +990,9 @@ export async function buildCadastralPdf(analysis, options = {}) {
     }
     if (sigpac.cobertura) {
       const cob = sigpac.cobertura;
-      paragraph(doc, `Cobertura SIGPAC sobre la superficie geométrica de la parcela (${fmt(cob.superficie_parcela_geometrica_m2)} m², denominador geométrico, no catastral): `
-        + `solape total ${fmt(cob.solape_total_m2)} m² (${fmt(cob.cobertura_pct, 1)} %); `
-        + (cob.superficie_no_cubierta_m2 == null
-          ? 'superficie sin cubrir no calculable de forma fiable (la suma de solapes supera el área de la parcela; no se ha normalizado).'
-          : `superficie sin cubrir ${fmt(cob.superficie_no_cubierta_m2)} m².`)
+      paragraph(doc, `Suma de solapes SIGPAC sobre la superficie geométrica de la parcela (${fmt(cob.superficie_parcela_geometrica_m2)} m², denominador geométrico, no catastral): `
+        + `${fmt(cob.solape_total_m2)} m² (${fmt(cob.cobertura_pct, 1)} %). `
+        + 'Es una suma, no una unión geométrica: si los recintos se superponen puede contar área más de una vez. No determina por sí sola el área sin cubrir.'
         + ` Método: ${String(cob.metodo || 'área geodésica de la intersección parcela con recinto; porcentaje sobre el área geométrica de la parcela.').replaceAll('∩', 'intersección con')}`,
       { size: 8.5, color: COLORS.muted });
     }
@@ -1257,7 +1256,7 @@ export async function buildCadastralPdf(analysis, options = {}) {
       derivados.push(`Solape SIGPAC del recinto principal con la parcela: ${solapeTexto(recintoPrincipal, parcelSurfaceM2)} (intersección geométrica calculada; denominador y método en la sección SIGPAC).`);
     }
     if (sigpac.cobertura) {
-      derivados.push(`Cobertura SIGPAC calculada: ${fmt(sigpac.cobertura.cobertura_pct, 1)} % de la superficie geométrica de la parcela.`);
+      derivados.push(`Suma de solapes SIGPAC: ${fmt(sigpac.cobertura.cobertura_pct, 1)} % de la superficie geométrica de la parcela; no equivale necesariamente a la unión de recintos.`);
     }
     if (contraste.aviso) derivados.push(contraste.aviso);
     if (!derivados.length) derivados.push('Sin cálculos derivados cuantificados en los datos guardados (solapes, cobertura o superficie geométrica no constan calculados).');

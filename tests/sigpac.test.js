@@ -15,7 +15,9 @@ test('SIGPAC intersects parcel recintos and joins declared crops by official SIG
   assert.equal(result[0].areaM2,12000);
   assert.deepEqual(result[0].geometry, recinto.geometry);
   assert.equal(result[0].cropDeclarations.length,1);
-  assert.equal(result[0].cropDeclarations[0].declaredAreaM2,4000);
+  assert.equal(result[0].cropDeclarations[0].declaredAreaM2,null);
+  assert.equal(result[0].cropDeclarations[0].declaredAreaRaw,40);
+  assert.equal(result[0].cropDeclarations[0].declaredAreaUnit,null);
   assert.equal(result[0].cropDeclarations[0].exploitationSystem,'R');
 });
 

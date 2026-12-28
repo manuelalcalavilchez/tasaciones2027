@@ -246,9 +246,9 @@ test('T09 contraste de superficies: diferencia abs/% vs catastral y aviso >2 % o
   assert.equal(geo.aviso_revision, false);
   assert.ok(geo.fuente && geo.metodo);
   const sig = r.superficies.find(s => s.clave === 'sigpac_principal');
-  assert.equal(sig.aviso_revision, true);
-  assert.equal(r.aviso_revision, true);
-  assert.match(r.aviso, /no se declara automáticamente/);
+  assert.equal(sig.aviso_revision, false);
+  assert.equal(sig.diferencia_m2, null);
+  assert.equal(r.aviso_revision, false);
   // Umbral OR: 60 m² sobre 10.000 (0,6 %) también avisa.
   const r2 = contrasteSuperficies({ catastralM2: 10000, geometricaInspireM2: 10060 });
   assert.equal(r2.superficies[1].aviso_revision, true);

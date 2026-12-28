@@ -22,3 +22,8 @@ test('SIGPAC UI no presenta candidatos históricos sin solape como intersectados
  assert.match(html,/resultados históricos sin solape verificado/);assert.doesNotMatch(html,/historico-no-verificado/);
  assert.match(html,/no equivale a ausencia de recintos/);
 });
+test('SIGPAC UI no muestra la superficie antigua multiplicada sin unidad acreditada',()=>{
+ const html=render({recintos:[{clasificacion:'interseccion',solape_m2:9317,solape_pct:52.6,cropDeclarations:[{productCode:326,declaredAreaM2:930000}]}]});
+ assert.doesNotMatch(html,/930000 m² declarados/);
+ assert.match(html,/Superficie declarada: unidad sin confirmar/);
+});

@@ -495,20 +495,23 @@ export function intersectionDetails(parcelGeometry, sourceGeometry) {
 }
 
 // ---------- Contraste de superficies (T09) ----------
-export function contrasteSuperficies({ catastralM2 = null, geometricaInspireM2 = null, sigpacPrincipalM2 = null, sigpacSolapeM2 = null, fechaConsulta = null, umbralPct = 2, umbralM2 = 50 } = {}) {
+export function contrasteSuperficies({ catastralM2 = null, geometricaInspireM2 = null, sigpacPrincipalM2 = null, sigpacSolapeM2 = null, sigpacSolapeTotalM2 = null, fechaConsulta = null, umbralPct = 2, umbralM2 = 50 } = {}) {
   const definiciones = [
     { clave: 'catastral', nombre: 'Superficie catastral', valor: catastralM2, fuente: 'Dirección General del Catastro (Consulta_DNPRC / INSPIRE)', metodo: 'Atributo oficial de superficie de la parcela.' },
     { clave: 'geometrica_inspire', nombre: 'Superficie geométrica INSPIRE', valor: geometricaInspireM2, fuente: 'Geometría INSPIRE de parcela (Catastro WFS GetParcel)', metodo: 'Área geodésica calculada (@turf/area, WGS84) sobre el contorno INSPIRE.' },
     { clave: 'sigpac_principal', nombre: 'Superficie del recinto SIGPAC principal', valor: sigpacPrincipalM2, fuente: 'SIGPAC (FEGA), recinto de mayor solape', metodo: 'Atributo oficial del recinto o, si falta, área calculada desde su geometría (etiquetada en el bloque SIGPAC).' },
     { clave: 'sigpac_solape', nombre: 'Solape SIGPAC principal ∩ parcela', valor: sigpacSolapeM2, fuente: 'Cálculo propio sobre geometrías INSPIRE y SIGPAC', metodo: 'Área geodésica de la intersección geométrica parcela ∩ recinto principal.' },
   ];
+  if (sigpacSolapeTotalM2 != null) definiciones.push({ clave:'sigpac_solape_total', nombre:'Suma de solapes SIGPAC con parcela', valor:sigpacSolapeTotalM2, fuente:'Cálculo propio', metodo:'Suma de intersecciones; puede incluir solapamientos entre recintos y no representa necesariamente una unión geométrica.' });
   const superficies = definiciones.map(def => {
     // Sin redondeo intermedio a 0,1 m²: 1.639,49 -> 1.639,5 -> 1.640 al
     // presentar, mientras el resto del informe redondeaba el valor crudo
     // a 1.639. Se conserva el valor calculado (2 decimales) y la
     // presentación hace un único redondeo a 1 m² en todas las secciones.
     const valor = Number.isFinite(Number(def.valor)) && def.valor != null ? Number(Number(def.valor).toFixed(2)) : null;
-    const diferencia = valor != null && catastralM2 ? Number((valor - catastralM2).toFixed(2)) : null;
+    // Los recintos individuales son partes de la parcela, no superficies equivalentes.
+    const comparable = def.clave === 'geometrica_inspire';
+    const diferencia = comparable && valor != null && catastralM2 ? Number((valor - catastralM2).toFixed(2)) : null;
     const diferenciaPct = diferencia != null && catastralM2 ? Number((100 * diferencia / catastralM2).toFixed(2)) : null;
     const aviso = def.clave !== 'catastral' && diferencia != null && (Math.abs(diferenciaPct) > umbralPct || Math.abs(diferencia) > umbralM2);
     return {

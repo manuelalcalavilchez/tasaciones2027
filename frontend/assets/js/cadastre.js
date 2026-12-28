@@ -510,7 +510,7 @@ document.addEventListener('DOMContentLoaded', () => {
         crop.productCode ? `Producto ${crop.productCode}` : null,
         crop.secondaryProductCode ? `Secundario ${crop.secondaryProductCode}` : null,
         crop.exploitationSystem === 'R' ? 'Regadío' : crop.exploitationSystem === 'S' ? 'Secano' : null,
-        crop.declaredAreaM2 == null ? null : `${number(crop.declaredAreaM2)} m² declarados`,
+        crop.declaredAreaUnit === 'm2' && crop.declaredAreaM2 != null ? `${number(crop.declaredAreaM2)} m² declarados` : 'Superficie declarada: unidad sin confirmar',
         crop.campaignYear || crop.campana ? `Campaña de declaración ${crop.campaignYear || crop.campana}` : null,
       ].filter(Boolean).join(' · ')).map(esc).join('<br>');
       const ref = item.sigpacReference || item.id || 'No disponible';

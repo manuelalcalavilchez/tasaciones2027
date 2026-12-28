@@ -24,7 +24,7 @@ test('corrección 1a: contraste no pre-redondea a 0,1 m² (sin doble redondeo)',
   assert.equal(solape.superficie_m2, 1639.49);
   // Un único redondeo de presentación desde el valor crudo: 1.639, no 1.640.
   assert.equal(formatEsNumber(solape.superficie_m2), '1.639');
-  assert.equal(formatEsNumber(solape.diferencia_m2), '-4');
+  assert.equal(solape.diferencia_m2, null);
   assert.match(r.nota, /sin redondeo intermedio/);
 });
 
@@ -88,6 +88,9 @@ test('corrección 1b: dossier con contraste guardado antiguo lee el mismo solape
   const lecturas = text.match(/1\.639 m²/g) || [];
   assert.ok(lecturas.length >= 3,
     `resumen/contraste/tabla/conclusión deben leer 1.639 m² (lecturas: ${lecturas.length})`);
+  assert.match(text, /Suma de solapes SIGPAC/);
+  assert.doesNotMatch(text, /Revisar: Superficie del recinto SIGPAC principal difiere/);
+  assert.doesNotMatch(text, /Cobertura SIGPAC calculada/);
 });
 
 test('corrección 2: fórmula de normalización de pesos legible y completa en el PDF', async () => {

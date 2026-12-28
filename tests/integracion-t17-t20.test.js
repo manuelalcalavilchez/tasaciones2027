@@ -102,7 +102,8 @@ test('cableado dossier: salida/CEE, principal destacado, afecciones por capa, no
   assert.match(text, /Uso SIGPAC:/);
   assert.match(text, /Cultivo declarado:/);
   assert.match(text, /Campaña 2026/);
-  assert.match(text, /Cobertura SIGPAC/);
+  assert.match(text, /Suma de solapes SIGPAC/);
+  assert.match(text, /no una unión geométrica/);
   assert.match(text, /DETALLE TÉCNICO SIGPAC: CANDIDATOS NO INTERSECTADOS/);
   assert.match(text, /563\/1/); // solo en detalle técnico
   assert.equal((text.match(/563\/1/g) || []).length, 1);
