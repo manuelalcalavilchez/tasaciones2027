@@ -58,3 +58,23 @@ test('market workspace never silently fills missing official provincial values',
   assert.match(html, /No se interpolan datos ausentes/);
   assert.match(js, /No se estiman valores ausentes/);
 });
+
+test('Un fallo del catálogo o de ofertas permite consultar las compraventas', async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const nodes=new Map();
+  const select=id=>{
+    if(!nodes.has(id)) nodes.set(id,{value:'',classList:{toggle(){}},replaceChildren(){},addEventListener(){}});
+    return nodes.get(id);
+  };
+  runInNewContext(js,{
+    URLSearchParams, document:{querySelector:select,addEventListener:(_,fn)=>fn()},
+    fetch:async url=>{
+      if(url.includes('/sources')||url.includes('/listings')) throw Error('sin conexión');
+      return {ok:true,json:async()=>url.includes('/transactions')?[{id:'prueba'}]:[]};
+    }
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(select('#market-notices').textContent,/catálogo/);
+  assert.match(select('#market-transactions').innerHTML,/prueba/);
+  assert.match(select('#listing-summary').textContent,/sin conexión/);
+});

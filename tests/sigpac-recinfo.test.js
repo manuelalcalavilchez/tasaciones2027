@@ -95,3 +95,26 @@ test('recinfo reintenta 429 y 503 y conserva campañas distintas separadas', asy
   assert.equal(mismatch.features[0], historical);
   assert.equal(mismatch.sources[0].status, 'partial');
 });
+
+test('seis parcelas con 16 recintos y un fallo recinfo aislado conservan 95 respuestas', async()=>{
+  for(let i=0;i<6;i++){
+    const features=Array.from({length:16},(_,j)=>({...principal,properties:{...codes,parcela:561+i,recinto:j+1}}));
+    const result=await completarRecintosRecinfo(features,analyzeSigpacFeatures(features,[],parcel),async url=>{
+      const recinto=Number(url.match(/\/(\d+)\.json$/)[1]);
+      if(i===2&&recinto===5) throw Error('No disponible');
+      return [{...codes,parcela:561+i,recinto,uso_sigpac:'FO'}];
+    });
+    assert.equal(result.features.filter(x=>x.recinfo).length,i===2?15:16);
+  }
+});
+
+test('un recinto secundario sin uso impide declarar completa la consulta',()=>{
+  const complete={...codes,superficie:100,uso_sigpac:'FO',campana:2025};
+  const result=analyzeSigpacFeatures([
+    {...principal,properties:complete,geometry:square(-4.37,41.48,.00065)},
+    {...principal,properties:{...complete,recinto:2,uso_sigpac:null},geometry:square(-4.3693,41.48,.00025)}
+  ],[],parcel);
+  assert.equal(result.recinto_principal.estado_atributos,'correcto');
+  assert.equal(result.estado,'parcial');
+  assert.match(result.avisos.join(' '),/1 de 2 recintos/);
+});

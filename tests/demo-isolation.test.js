@@ -40,6 +40,10 @@ test('Demo temporal: sin privilegios, sin cruces de sesión, sin persistencia de
     }
   }
   const {id}=await (await a('cadastre/analyses','POST',{referenceCatastral:'30030A04400047'})).json();
+  assert.deepEqual((await (await a('cadastre/analyses?mine=1')).json()).map(x=>x.id),[id]);
+  assert.deepEqual(await (await b('cadastre/analyses?mine=1')).json(),[]);
+  for(const path of ['market/sources','valuations','admin/users'])
+    assert.equal((await b(path)).status,403);
   const path='cadastre/analyses/'+id;
   assert.equal((await a(path)).status,200);
   assert.equal((await b(path)).status,404);

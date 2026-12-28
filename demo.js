@@ -36,7 +36,7 @@ export function installDemo(app, services) {
     }
     if(!enabled || !room || room.until<=Date.now()) return res.sendStatus(401);
     if(route==='GET /auth/verify') return res.sendStatus(204);
-    if(route==='GET /auth/me') return res.json({role:'demo',email:'Demo · 30 min'});
+    if(route==='GET /auth/me') return res.json({role:'demo',email:'Acceso público · 30 min'});
     if(route==='GET /map-config') return res.json({demo:true,baseUrl:services.CESIUM_BASE_URL,configured:false,message:'Vista 3D sin elevación. Consulta el análisis del relieve en los resultados.'});
     if(route==='GET /source-documents/resources') return res.json(services.OFFICIAL_SOURCE_RESOURCES);
     if(route==='GET /reports') return res.json([...room.reports.values()].reverse().map(r=>r.meta));
@@ -46,7 +46,13 @@ export function installDemo(app, services) {
       const file=room.analyses.get(extract[1])?.extract;
       return file?res.attachment(file.meta.fileName).send(file.bytes):res.sendStatus(404);
     }
-    if(['GET /cadastre/lots','GET /cadastre/analyses'].includes(route)) return res.json([]);
+    const lotSummary = row => ({id:row.id,type:row.lot_type,name:row.name,
+      memberCount:row.member_analysis_ids.length,areaM2:row.area_m2,createdAt:row.created_at});
+    if(route==='GET /cadastre/lots') return res.json([...room.lots.values()].reverse().map(lotSummary));
+    if(route==='GET /cadastre/analyses') return res.json([...room.analyses.values()].reverse().map(row=>({
+      id:row.id,referenceCatastral:row.reference_catastral,parcelReference:row.parcel_reference,
+      createdAt:row.created_at,areaM2:row.data.parcel?.areaM2,municipality:row.data.cadastralUnits?.[0]?.municipality
+    })));
     const download=route.match(/^GET \/reports\/([\da-f-]+)\/download$/);
     if(download){
       const report=room.reports.get(download[1]);
@@ -61,7 +67,7 @@ export function installDemo(app, services) {
     const refs=batch?req.body.references:create?[req.body.referenceCatastral]:[];
     if(!Array.isArray(refs)||refs.length>20||(batch&&!refs.length)) return res.sendStatus(422);
     if(room.busy||active>=3||room.budget<Math.max(1,refs.length)||room.analyses.size+refs.length>20||
-       (lot&&room.lots.size>=5)) return res.status(429).json({detail:'Límite de demo o consulta en curso.'});
+       (lot&&room.lots.size>=5)) return res.status(429).json({detail:'Límite de acceso público o consulta en curso.'});
     room.budget-=Math.max(1,refs.length);
     room.busy=true; active++;
     const {analyses,lots,reports}=room;
@@ -99,13 +105,15 @@ export function installDemo(app, services) {
       const {id,data}=row;
       if(validation) return res.json({...services.validatePreTasacion(data),salida:services.buildSalidaPayload(data)});
       const action=match[3];
+      if(!action && group && req.method==='GET') return res.json({...lotSummary(row),
+        memberAnalysisIds:row.member_analysis_ids,geometry:row.geometry_geojson,memberGeometries:row.memberGeometries,data});
       if(!action && !group && req.method==='GET') return res.json(present(row));
       if(action==='assumptions'&&!group&&req.method==='PUT'){
         Object.assign(data,services.normalizeAssumptionsWithSalida(req.body));
         return res.json({...present(row),validation:{...services.validatePreTasacion(data),salida:services.buildSalidaPayload(data)}});
       }
       if(action==='report.pdf'&&req.method==='GET'){
-        if(reports.size>=4) return res.status(429).json({detail:'Máximo de cuatro PDF por demo.'});
+        if(reports.size>=4) return res.status(429).json({detail:'Máximo de cuatro PDF por sesión pública.'});
         const rid=randomUUID(), opts={informeId:rid};
         const pdf=group?await services.buildLotPdf(row,row.member_analysis_ids.map(i=>analyses.get(i)),opts):await services.buildCadastralPdf(row,opts);
         const fileName='dossier-'+rid+'.pdf';
@@ -129,7 +137,7 @@ export function installDemo(app, services) {
       data.dataVersion=randomUUID();
       return res.json({...data[action],dataVersion:data.dataVersion});
     }catch{
-      return res.status(502).json({detail:'No se pudo completar la operación de demo.'});
+      return res.status(502).json({detail:'No se pudo completar la operación de acceso público.'});
     }finally{room.busy=false;active--;}
   });
 }

@@ -794,7 +794,7 @@ app.post('/api/cadastre/batch', requireAuth, async (req, res, next) => {
 
 app.get('/api/cadastre/analyses', requireAuth, async (_req, res, next) => {
   try {
-    const isAdmin = _req.session.user.role === 'admin';
+    const isAdmin = _req.session.user.role === 'admin' && _req.query.mine !== '1';
     const query = isAdmin
       ? 'SELECT id, reference_catastral, parcel_reference, created_at, data FROM cadastral_analyses ORDER BY created_at DESC LIMIT 200'
       : 'SELECT id, reference_catastral, parcel_reference, created_at, data FROM cadastral_analyses WHERE created_by = $1 ORDER BY created_at DESC LIMIT 200';
@@ -1035,7 +1035,7 @@ app.post('/api/cadastre/analyses', requireAuth, async (req, res, next) => {
 
 app.get('/api/cadastre/analyses/:id', requireAuth, async (req, res, next) => {
   try {
-    const isAdmin = req.session.user.role === 'admin';
+    const isAdmin = req.session.user.role === 'admin' && req.query.mine !== '1';
     const query = isAdmin
       ? 'SELECT * FROM cadastral_analyses WHERE id = $1'
       : 'SELECT * FROM cadastral_analyses WHERE id = $1 AND created_by = $2';
@@ -1111,7 +1111,7 @@ async function getLotRows(req, ids) {
 
 app.get('/api/cadastre/lots', requireAuth, async (req, res, next) => {
   try {
-    const isAdmin = req.session.user.role === 'admin';
+    const isAdmin = req.session.user.role === 'admin' && req.query.mine !== '1';
     const query = isAdmin
       ? 'SELECT id, lot_type, name, member_analysis_ids, area_m2, data, created_at FROM cadastral_lots ORDER BY created_at DESC LIMIT 100'
       : 'SELECT id, lot_type, name, member_analysis_ids, area_m2, data, created_at FROM cadastral_lots WHERE created_by=$1 ORDER BY created_at DESC LIMIT 100';
@@ -1181,7 +1181,7 @@ async function createLot(req,res,demoRows,demoLots) {
     const id = randomUUID();
     if(demoLots){
       const createdAt=new Date().toISOString();
-      demoLots.set(id,{id,lot_type:type,name,member_analysis_ids:rows.map(r=>r.id),geometry_geojson:merged.geometry,area_m2:merged.areaM2,data:lotData,created_at:createdAt});
+      demoLots.set(id,{id,memberGeometries:lotMemberGeometries(rows),lot_type:type,name,member_analysis_ids:rows.map(r=>r.id),geometry_geojson:merged.geometry,area_m2:merged.areaM2,data:lotData,created_at:createdAt});
       return res.status(201).json({id,type,name,memberCount:rows.length,areaM2:merged.areaM2,geometry:merged.geometry,memberGeometries:lotMemberGeometries(rows),data:lotData,createdAt});
     }
     const result = await pool.query(
@@ -1201,7 +1201,7 @@ async function createLot(req,res,demoRows,demoLots) {
 
 app.get('/api/cadastre/lots/:id', requireAuth, async (req, res, next) => {
   try {
-    const isAdmin = req.session.user.role === 'admin';
+    const isAdmin = req.session.user.role === 'admin' && req.query.mine !== '1';
     const query = isAdmin ? 'SELECT * FROM cadastral_lots WHERE id=$1' : 'SELECT * FROM cadastral_lots WHERE id=$1 AND created_by=$2';
     const result = await pool.query(query, isAdmin ? [req.params.id] : [req.params.id, req.session.user.id]);
     if (!result.rowCount) return res.status(404).json({ detail: 'Lote no encontrado.' });

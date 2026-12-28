@@ -9,7 +9,7 @@ fetch('/api/demo/status').then(r=>r.ok?r.json():{}).then(({enabled})=>{
         const r=await fetch('/api/demo/start',{method:'POST',headers:{'X-Demo':'start'}});
         if(r.status===403){const user=await fetch('/api/auth/me').then(r=>r.json());if(user.role==='demo') return location.assign('/app/analisis-catastral.html');}
         if(r.ok) return location.assign('/app/analisis-catastral.html');
-        throw Error(r.status===403?'Cierra tu sesión privada antes de entrar en la demo.':'Demo ocupada. Inténtalo más tarde.');
+        throw Error(r.status===403?'Cierra tu sesión privada antes de usar el acceso público.':'Acceso público ocupado. Inténtalo más tarde.');
       }catch(error){alert(error.message);buttons.forEach(el=>el.disabled=false);}
     });
   }

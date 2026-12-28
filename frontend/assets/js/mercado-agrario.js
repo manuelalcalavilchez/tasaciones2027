@@ -8,6 +8,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let stats = [];
   let listings = [];
   let sources = [];
+  let statsRequest=0, listingsRequest=0;
   let latestTransactionsRequest = 0;
 
   async function api(url) {
@@ -53,6 +54,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }).join('');
   }
   async function loadStats() {
+    const request=++statsRequest;
     const year = $('#market-year').value;
     const provinceCode = $('#market-geography').value === 'province' ? $('#market-province').value : '';
     const geographyLevel = $('#market-geography').value;
@@ -60,9 +62,12 @@ document.addEventListener('DOMContentLoaded', () => {
     setStatus('Consultando estadísticas oficiales…');
     try {
       const rows = await api('/api/market/statistics?' + queryString({year,provinceCode,geographyLevel,cropGroup,limit:500}));
+      if(request!==statsRequest) return;
       renderStats(rows);
       setStatus(rows.length + ' registros estadísticos');
     } catch (error) {
+      if(request!==statsRequest) return;
+      renderStats([]);
       $('#market-stat-rows').innerHTML = '<tr><td colspan="7" class="table-empty">' + esc(error.message) + '</td></tr>';
       setStatus(error.message, true);
     }
@@ -86,6 +91,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }).join('');
   }
   async function loadListings() {
+    const request=++listingsRequest;
     const values = {
       provinceCode: $('#listing-province').value,
       cropGroup: $('#listing-crop').value,
@@ -96,8 +102,10 @@ document.addEventListener('DOMContentLoaded', () => {
     $('#listing-summary').textContent = 'Buscando en el registro local…';
     try {
       const rows = await api('/api/market/listings?' + queryString(values));
+      if(request!==listingsRequest) return;
       renderListings(rows);
     } catch (error) {
+      if(request!==listingsRequest) return;
       $('#listing-summary').textContent = error.message;
       $('#market-listings').innerHTML = '<p class="market-empty">' + esc(error.message) + '</p>';
     }
@@ -119,35 +127,29 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
   async function init() {
-    try {
-      let provinceStats;
-      [sources, stats, listings, provinceStats] = await Promise.all([
-        api('/api/market/sources'),
-        api('/api/market/statistics?year=2024&provinceCode=04&geographyLevel=province&limit=500'),
-        api('/api/market/listings?provinceCode=04&status=active&limit=100'),
-        api('/api/market/statistics?year=2024&geographyLevel=province&limit=500')
-      ]);
-      const provinces = [...new Map(provinceStats.filter(r=>r.provinceCode).map(r=>[r.provinceCode,r.provinceName])).entries()];
-      const provinceOptions = provinces.length ? provinces : [['04','Almería']];
-      for (const id of ['market-province','listing-province']) {
-        const select = $('#' + id);
-        const first = id === 'listing-province' ? '<option value="">Todas</option>' : '';
-        select.innerHTML = first + provinceOptions.map(([code,name])=>'<option value="' + esc(code) + '">' + esc(name) + '</option>').join('');
-        if (provinceOptions.some(([code])=>code==='04')) select.value='04';
-      }
-      populateOptions(provinceStats, $('#market-crop'), 'cropGroup', 'cropName');
-      populateOptions(provinceStats, $('#listing-crop'), 'cropGroup', 'cropName');
-      renderStats(stats);
-      renderListings(listings);
-      void loadTransactions();
-      setStatus(stats.length + ' registros estadísticos');
-    } catch (error) {
-      setStatus(error.message, true);
-      $('#market-stat-rows').innerHTML = '<tr><td colspan="7" class="table-empty">' + esc(error.message) + '</td></tr>';
-      renderListings([]);
-      $('#listing-summary').textContent = 'No se pudo consultar la API.';
+    const [catalog,options] = await Promise.allSettled([
+      api('/api/market/sources'),
+      api('/api/market/statistics?year=2024&geographyLevel=province&limit=500')
+    ]);
+    sources = catalog.value || [];
+    const provinceStats = options.value || [];
+    const notices = [];
+    if (catalog.status==='rejected') notices.push('No se pudo cargar el catálogo de fuentes.');
+    if (options.status==='rejected') notices.push('Filtros provinciales incompletos.');
+    $('#market-notices').textContent=notices.join(' ');
+    const provinces = [...new Map(provinceStats.filter(r=>r.provinceCode).map(r=>[r.provinceCode,r.provinceName])).entries()];
+    const provinceOptions = provinces.length ? provinces : [['04','Almería']];
+    for (const id of ['market-province','listing-province']) {
+      const select = $('#' + id);
+      const first = '<option value="">Todas</option>';
+      select.innerHTML = first + provinceOptions.map(([code,name])=>'<option value="' + esc(code) + '">' + esc(name) + '</option>').join('');
+      if (provinceOptions.some(([code])=>code==='04')) select.value='04';
     }
+    populateOptions(provinceStats, $('#market-crop'), 'cropGroup', 'cropName');
+    populateOptions(provinceStats, $('#listing-crop'), 'cropGroup', 'cropName');
+    await Promise.all([loadStats(),loadListings(),loadTransactions()]);
   }
+  $('#market-province').addEventListener('change', loadStats);
   $('#market-search').addEventListener('click', loadStats);
   $('#market-year').addEventListener('change', loadStats);
   $('#market-geography').addEventListener('change', () => {
