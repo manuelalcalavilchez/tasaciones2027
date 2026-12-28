@@ -517,8 +517,15 @@ document.addEventListener('DOMContentLoaded', () => {
       return `<tr><td><strong>${esc(ref)}</strong>${item.es_principal ? '<br><small>Recinto principal</small>' : ''}</td><td>${esc(item.uso_sigpac || item.useCode || 'No disponible')}</td><td>${esc(sigpacSuperficie(item))}</td><td>${esc(`${number(item.solape_m2)} m² (${number(item.solape_pct)} %)`)}</td><td>${esc(sigpacMedida(item.pendiente_valor ?? item.slopePermille,item.pendiente_unidad))}</td><td>${esc(sigpacMedida(item.altitud_valor ?? item.altitudeM,item.altitud_unidad))}</td><td>${cropText || 'No disponible (sin declaración recuperada)'}</td></tr>`;
     }).join('');
     const estado = guardados.some(item => !item.clasificacion || item.solape_m2 == null) ? 'Parcial · resultados históricos sin solape verificado' : sigpacEstado(sigpac.estado || sigpac.status);
+    const datasets = sigpac.campaignMetadata?.datasets;
+    const campanasCatalogo = [
+      datasets?.recintos?.campaignYear && `Recintos ${datasets.recintos.campaignYear}`,
+      datasets?.cultivoDeclarado?.campaignYear && `Cultivos declarados ${datasets.cultivoDeclarado.campaignYear}`,
+    ].filter(Boolean);
     host.innerHTML = `<div class="territorial-stats"><article><span>Recintos intersectados (área positiva)</span><strong>${number(recintos.length)}</strong></article><article><span>Declaraciones de cultivo</span><strong>${number(sigpac.cropDeclarationsCount ?? recintos.reduce((total,item) => total + (item.cropDeclarations || []).length, 0))}</strong></article><article><span>Estado de consulta</span><strong>${esc(estado)}</strong></article></div>
-      <p class="muted">Campaña: ${esc(sigpac.campana_etiqueta || 'No identificada por el servicio')} · Candidatos evaluados: ${esc(sigpac.candidatos_count ?? 'No consta')}</p>
+      <p class="muted">Campaña del recinto principal: ${esc(sigpac.campana_etiqueta || 'No identificada por el servicio')} · Candidatos evaluados: ${esc(sigpac.candidatos_count ?? 'No consta')}</p>
+      ${campanasCatalogo.length ? `<p class="muted">Campañas de referencia del catálogo FEGA · ${esc(campanasCatalogo.join(' · '))}</p>` : ''}
+      ${datasets?.recintos?.campaignYear && sigpac.campaignNotice ? `<p class="muted">${esc(sigpac.campaignNotice)}</p>` : ''}
       ${rows ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Referencia SIGPAC</th><th>Uso SIGPAC</th><th>Superficie del recinto y fuente</th><th>Solape con la parcela</th><th>Pendiente media</th><th>Altitud media</th><th>Cultivo declarado</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No constan intersecciones verificadas en los datos guardados. Si la fuente no respondió o el análisis es histórico, vuelva a consultar: no equivale a ausencia de recintos.</p>'}
       <p class="muted">Se distingue la superficie oficial o calculada del recinto completo y su superficie de solape geométrico con la parcela. No se asigna a un vecino el uso de esta parcela. El cultivo declarado y el uso son datos distintos.</p>
       ${(sigpac.warnings || []).map(warning => `<p class="notice">${esc(warning)}</p>`).join('')}
@@ -1204,7 +1211,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if(step==='sigpac' && result.campaignOnly) return setStep(step,'warning',result.recintos.length+' recintos con uso y superficie oficial. '+result.warnings[0]);
     const notes=[result,result.terrain,result.protectedAreas].filter(x=>x && /error|unavailable|failed|partial|no_disponible/i.test(x.status)).map(x=>x.warning || x.warnings?.[0] || x.message || (x.status==='partial'?'Datos parciales. Revisa las fuentes.':'Fuente no disponible'));
     if(notes.length) return failStep(step,notes.join(' · '));
-    setStep(step,'done',step==='sigpac' ? (result.recintos?.length ?? 0)+' recintos' : 'Consulta finalizada');
+    if (step === 'sigpac') {
+      const year = result.campaignMetadata?.datasets?.recintos?.campaignYear;
+      const count = (result.recintos?.length ?? 0) + ' recintos';
+      return setStep(step, 'done', year ? `${count} · campaña de referencia FEGA ${year}` : count);
+    }
+    setStep(step, 'done', 'Consulta finalizada');
   }
 
   async function sigpacMembers(memberIds) {

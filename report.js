@@ -418,25 +418,28 @@ function completeness(data, { geometry, map, annexes }) {
     || (list(recintoRef?.cropDeclarations).length ? 'declarado' : null);
   const campanaSigpacRef = sigpac.campana || recintoRef?.campana
     || recintoRef?.campana_recinto || null;
+  const catalogYear = sigpac.campaignMetadata?.datasets?.recintos?.campaignYear;
   const superficieRecintoRef = recintoRef ? superficieRecintoM2(recintoRef) : null;
   const solapeRecintoRef = recintoRef ? solapeM2De(recintoRef) : null;
   const faltanSigpac = [
     !usoSigpacRef && 'uso SIGPAC',
     !cultivoSigpacRef && 'cultivo declarado',
-    !campanaSigpacRef && 'campaña',
+    !campanaSigpacRef && !catalogYear && 'campaña',
     superficieRecintoRef == null && 'superficie del recinto',
   ].filter(Boolean);
   // Esenciales de plantilla: uso, superficie y campaña (el cultivo se
   // consigna en el motivo aunque por sí solo no bloquee la completitud).
   const sigpacAttrsMissing = recintos.length > 0
-    && (!usoSigpacRef || !campanaSigpacRef || superficieRecintoRef == null);
+    && (!usoSigpacRef || (!campanaSigpacRef && !catalogYear) || superficieRecintoRef == null);
   const sigpacMotivo = !recintos.length
     ? 'Consulta sin recintos asociados en los datos guardados.'
     : faltanSigpac.length
       ? `Geometría de recinto${solapeRecintoRef != null ? ` y solape calculados (${fmt(solapeRecintoRef)} m²)` : ' calculada'}`
         + `${superficieRecintoRef != null ? `; superficie del recinto ${fmt(superficieRecintoRef)} m² (${recintoRef.superficie_recinto_fuente || 'fuente no etiquetada en datos guardados'})` : ''}`
         + `; el servicio no devolvió ${faltanSigpac.join(', ')} (atributos null en los datos guardados): no se atribuyen ni se inventan.`
-      : 'Recinto principal con uso SIGPAC, cultivo declarado, superficie y campaña en los datos guardados.';
+      : catalogYear && !campanaSigpacRef
+        ? `Recinto principal con uso, cultivo declarado y superficie. Campaña de referencia del catálogo FEGA ${catalogYear}.`
+        : 'Recinto principal con uso SIGPAC, cultivo declarado, superficie y campaña en los datos guardados.';
   const sigpacEstado = sigpac.estado || sigpac.status;
   const protection = data.territorial?.protectedAreas || {};
   const terrain = data.territorial?.terrain || {};
@@ -951,14 +954,19 @@ export async function buildCadastralPdf(analysis, options = {}) {
     const campanaIdentificada = Boolean(sigpac.campana || recintoPrincipal?.campana || recintoPrincipal?.campana_recinto);
     const campanaTexto = !campanaIdentificada ? null
       : /^campaña/i.test(String(campaign || '')) ? campaign : `Campaña ${campaign}`;
+    const datasets = sigpac.campaignMetadata?.datasets;
+    const catalogYear = datasets?.recintos?.campaignYear;
+    const cropCatalogYear = datasets?.cultivoDeclarado?.campaignYear;
     const sigpacFecha = sigpac.fecha_consulta || sigpac.queriedAt || null;
     const principalAtributos = orderedRecintos.find(isPrincipal) || orderedRecintos[0] || null;
-    const faltanAtributosSigpac = principalAtributos ? [
-      !(principalAtributos.uso_sigpac || principalAtributos.useCode || principalAtributos.useDescription) && 'uso SIGPAC',
+    const faltaUso = principalAtributos && !(principalAtributos.uso_sigpac || principalAtributos.useCode || principalAtributos.useDescription);
+    const faltaCampana = principalAtributos && !campanaIdentificada && !catalogYear;
+    const sigpacSinAtributos = faltaUso || faltaCampana;
+    const faltanAtributosSigpac = sigpacSinAtributos ? [
+      faltaUso && 'uso SIGPAC',
       !cultivoDeclaradoTexto(principalAtributos).replace('No disponible', '') && 'cultivo declarado',
-      !campanaIdentificada && 'campaña',
+      faltaCampana && 'campaña',
     ].filter(Boolean) : [];
-    const sigpacSinAtributos = faltanAtributosSigpac.length > 0;
     keyValueGrid(doc, [
       ['Estado de consulta SIGPAC', sigpacSinAtributos
         ? `Parcial (geometría y solape calculados; el servicio no devolvió ${faltanAtributosSigpac.join(', ')})`
@@ -970,8 +978,13 @@ export async function buildCadastralPdf(analysis, options = {}) {
       ['Declaraciones de cultivo', sigpac.cropDeclarationsCount
         ?? orderedRecintos.reduce((count, item) => count + list(item.cropDeclarations).length, 0)],
       ['Fecha de consulta SIGPAC', sigpacFecha ? formatEsDateTime(sigpacFecha) : 'No consta'],
-      ['Campaña SIGPAC', campaign || 'No disponible (campaña no identificada por el servicio)'],
+      ['Campaña del recinto principal', campaign || 'No disponible (campaña no identificada por el servicio)'],
+      ...(catalogYear ? [['Campaña de recintos · catálogo FEGA', catalogYear]] : []),
+      ...(cropCatalogYear ? [['Campaña de cultivos declarados · catálogo FEGA', cropCatalogYear]] : []),
     ]);
+    if (catalogYear && sigpac.campaignNotice) {
+      paragraph(doc, sigpac.campaignNotice, { size: 8.5, color: COLORS.muted });
+    }
     if (recintoPrincipal) {
       const principalInfo = sigpac.recinto_principal || {};
       warningBox(doc, `RECINTO PRINCIPAL: ${recintoPrincipal.sigpacReference || recintoPrincipal.reference} `
@@ -1235,7 +1248,7 @@ export async function buildCadastralPdf(analysis, options = {}) {
       const faltanConclusion = principal ? [
         !(principal.uso_sigpac || principal.useCode || principal.useDescription) && 'uso SIGPAC',
         cultivoDeclaradoTexto(principal) === 'No disponible' && 'cultivo declarado',
-        !campanaIdentificada && 'campaña',
+        !campanaIdentificada && !catalogYear && 'campaña',
       ].filter(Boolean) : [];
       confirmed.push(`SIGPAC: ${pluralEs(orderedRecintos.length, 'recinto')} con geometría${solapeM2De(principal || {}) != null ? ' y solape calculados' : ''} en los datos guardados`
         + `${principal ? `, con recinto principal ${principal.sigpacReference || principal.reference}` : ''}`

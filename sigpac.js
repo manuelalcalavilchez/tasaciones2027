@@ -238,6 +238,13 @@ function firstValue(properties, names) {
   }
   return null;
 }
+function campanaDelRecinto(properties) {
+  for (const key of ['campana', 'ano_campana', 'anio_campana']) {
+    const year = String(properties?.[key] ?? '').trim();
+    if (/^(19|20)\d{2}$/.test(year)) return year;
+  }
+  return null;
+}
 function sigpacKey(properties = {}) {
   const fields = ['provincia', 'municipio', 'agregado', 'zona', 'poligono', 'parcela', 'recinto'];
   if (fields.some(field => properties[field] === undefined || properties[field] === null)) return null;
@@ -255,7 +262,7 @@ function normalizeRecinto(feature) {
   const pendienteUnidad = firstValue(p, ['pendiente_unidad', 'unidad_pendiente']);
   const altitudValor = numberOrNull(firstValue(p, ['altitud']));
   const altitudUnidad = firstValue(p, ['altitud_unidad', 'unidad_altitud']);
-  const campanaRecinto = firstValue(p, ['campana', 'ano_campana', 'exp_ano']) ?? recinfo?.campana ?? null;
+  const campanaRecinto = campanaDelRecinto(p) ?? recinfo?.campana ?? null;
   return {
     id: feature.id ?? p.dn_pk ?? null,
     sigpacReference: sigpacKey(p),
@@ -280,7 +287,7 @@ function normalizeRecinto(feature) {
     atributos_recinfo: recinfo ? { url: recinfo.url, fecha_consulta: recinfo.fecha_consulta,
       superficie_ha: recinfo.superficie_ha, uso_sigpac: recinfo.uso_sigpac,
       campana: recinfo.campana, metodo: 'Consulta oficial por identidad completa de recinto' } : null,
-    campana_recinto_alcance: recinfo ? 'Campaña vigente según el catálogo del servicio de consultas; año no inferido.' : null,
+    campana_recinto_alcance: campanaRecinto ? 'atributo_individual' : 'no_publicada_por_servicio',
     cultivo_declarado: null,
     // Campos heredados (compatibilidad): la unidad NO está confirmada por el
     // servicio; los campos pendiente_*/altitud_* son los autoritativos.
@@ -401,8 +408,7 @@ export function normalizarRecinfo(rows, expectedKey, fechaConsulta) {
   const ha = numberOrNull(row.superficie);
   const surfaceM2 = ha != null && ha > 0 && Number.isFinite(ha * 10000) ? Number((ha * 10000).toFixed(4)) : null;
   const uso = typeof row.uso_sigpac === 'string' && /^[A-Z0-9]{2,3}$/.test(row.uso_sigpac) ? row.uso_sigpac : null;
-  const year = firstValue(row, ['campana', 'ano_campana', 'exp_ano']);
-  const campana = /^\d{4}$/.test(String(year ?? '')) ? String(year) : null;
+  const campana = campanaDelRecinto(row);
   if (surfaceM2 == null && !uso && !campana) return null;
   return { url: RECINFO_BASE + expectedKey + '.json', fecha_consulta: fechaConsulta,
     superficie_ha: surfaceM2 != null ? ha : null, superficie_m2: surfaceM2, uso_sigpac: uso, campana };
@@ -483,7 +489,7 @@ export async function completarRecintosRecinfo(features, analisis, get = getJson
   // Se consultan únicamente recintos con intersección positiva significativa,
   // ordenados por solape. No se consultan candidatos, tocantes ni residuales.
   const needed = analisis.recintos.filter(r => r.clasificacion === 'interseccion'
-    && r.sigpacReference && (!r.uso_sigpac || r.superficie_recinto_oficial_m2 == null || !r.campana_recinto));
+    && r.sigpacReference && (!r.uso_sigpac || r.superficie_recinto_oficial_m2 == null));
   const distinct = [...new Map(needed.map(r => [recinfoCacheKey(r.sigpacReference, r.campana_recinto), r])).entries()];
   const deadline = Date.now() + RECINFO_BUDGET_MS;
   const results = new Map();
@@ -498,7 +504,7 @@ export async function completarRecintosRecinfo(features, analisis, get = getJson
   return {
     features: features.map(feature => {
       const properties = feature.properties;
-      const year = firstValue(properties, ['campana', 'ano_campana', 'exp_ano']);
+      const year = campanaDelRecinto(properties) ?? feature.recinfo?.campana ?? null;
       const record = results.get(recinfoCacheKey(sigpacKey(properties), year))?.record;
       return record ? { ...feature, recinfo: record } : feature;
     }),
@@ -519,7 +525,7 @@ function resumenCandidato(recinto) {
   };
 }
 
-function enriquecerAtributos(recinto, cropDeclarations, fechaConsulta) {
+function enriquecerAtributos(recinto, cropDeclarations, fechaConsulta, tieneCampanaReferencia) {
   const cultivos = [...new Set(cropDeclarations.map(c => c.cultivo_declarado).filter(Boolean).map(String))];
   // La campaña publicada para cultivo declarado puede ser anterior a la
   // del recinto. No trasladar un año de declaración al recinto.
@@ -536,7 +542,7 @@ function enriquecerAtributos(recinto, cropDeclarations, fechaConsulta) {
   };
   const esencialesOk = atributos_estado.uso_sigpac === 'correcto'
     && atributos_estado.superficie_recinto === 'correcto'
-    && atributos_estado.campana === 'correcto';
+    && (campana || tieneCampanaReferencia);
   return {
     ...recinto,
     cropDeclarations,
@@ -555,7 +561,8 @@ function enriquecerAtributos(recinto, cropDeclarations, fechaConsulta) {
 
 // T05+T06: separa candidatos bbox / tocantes (solape 0) / residuales por
 // tolerancia / intersecciones con área positiva / recinto principal.
-export function analyzeSigpacFeatures(recintoFeatures = [], cropFeatures = [], parcelGeometry, { toleranciaM2 = TOLERANCIA_SOLAPE_M2, fechaConsulta = new Date().toISOString() } = {}) {
+export function analyzeSigpacFeatures(recintoFeatures = [], cropFeatures = [], parcelGeometry, { toleranciaM2 = TOLERANCIA_SOLAPE_M2, fechaConsulta = new Date().toISOString(), campaignMetadata = null } = {}) {
+  const catalogYear = campaignMetadata?.datasets?.recintos?.campaignYear;
   const areaParcela = geometryAreaM2(parcelGeometry);
   const avisos = [];
   if (!areaParcela) {
@@ -606,7 +613,7 @@ export function analyzeSigpacFeatures(recintoFeatures = [], cropFeatures = [], p
     cropsByRecinto.set(crop.sigpacReference, items);
   }
   const conAtributos = (recinto, orden) => ({
-    ...enriquecerAtributos(recinto, recinto.sigpacReference ? (cropsByRecinto.get(recinto.sigpacReference) || []) : [], fechaConsulta),
+    ...enriquecerAtributos(recinto, recinto.sigpacReference ? (cropsByRecinto.get(recinto.sigpacReference) || []) : [], fechaConsulta, Boolean(catalogYear)),
     orden_solape: orden,
   });
   const recintos = intersectados.map((r, i) => conAtributos(r, i + 1));
@@ -636,10 +643,15 @@ export function analyzeSigpacFeatures(recintoFeatures = [], cropFeatures = [], p
   };
   const campana = principal?.campana ?? null;
   const incompletos = recintos.filter(r => r.estado_atributos !== 'correcto');
-  for (const [field,label] of [['uso_sigpac','uso'],['superficie_recinto','superficie'],['campana','año de campaña del recinto']]) {
+  for (const [field,label] of [['uso_sigpac','uso'],['superficie_recinto','superficie']]) {
     const count = incompletos.filter(r => r.atributos_estado[field] !== 'correcto').length;
     if (count) avisos.push(`${count} de ${recintos.length} recintos sin ${label} disponible en SIGPAC.`);
   }
+  const sinCampana = recintos.filter(r => !r.campana_recinto).length;
+  const campaignNotice = sinCampana
+    ? `${sinCampana} de ${recintos.length} recintos sin año de campaña del recinto publicado por el servicio.`
+    : null;
+  if (campaignNotice && !catalogYear) avisos.push(campaignNotice);
   const estado = noCalculables.length || sumaSupera || incompletos.length || (principal && principal.estado_atributos !== 'correcto') ? 'parcial' : 'correcto';
   return {
     estado,
@@ -669,6 +681,7 @@ export function analyzeSigpacFeatures(recintoFeatures = [], cropFeatures = [], p
     } : null,
     cobertura,
     campana,
+    campaignNotice,
     campana_etiqueta: principal?.campana_etiqueta || 'campaña no identificada por el servicio',
     avisos,
   };
@@ -690,6 +703,7 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
   ]);
   const recintoResult = collections[0].status === 'fulfilled' ? collections[0].value : null;
   const cropResult = collections[1].status === 'fulfilled' ? collections[1].value : null;
+  const campaignMetadata = collections[2].status === 'fulfilled' ? collections[2].value : null;
   const sources = [
     sourceRecord('recintos', recintoResult ? (recintoResult.truncated ? 'partial' : 'ok') : 'unavailable', accessedAt, collections[0].status === 'rejected' ? collections[0].reason.message : null),
     sourceRecord('cultivo_declarado', cropResult ? (cropResult.truncated ? 'partial' : 'ok') : 'unavailable', accessedAt, collections[1].status === 'rejected' ? collections[1].reason.message : null),
@@ -700,10 +714,9 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
       recintos: [], recintosCount: 0, candidatos_count: 0, tocantes: [], descartados: [], residuales: [],
       recinto_principal: null, cobertura: null,
       campana: null, campana_etiqueta: 'campaña no identificada por el servicio',
-      cropDeclarationsCount: 0, sources, warnings: sources.map(source => source.warning),
+      campaignMetadata, cropDeclarationsCount: 0, sources, warnings: sources.map(source => source.warning),
     };
   }
-  const campaignMetadata=collections[2].value ?? null;
   let originalFeatures = recintoResult?.features || [];
   // Complementar solo atributos ausentes. La campaña del catálogo no acredita la de una finca.
   if(originalFeatures.some(f=>!firstValue(f.properties||{},['uso_sigpac','uso']))){
@@ -721,7 +734,7 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
     });
   }
   const cropFeatures = cropResult?.features || [];
-  let analisis = analyzeSigpacFeatures(originalFeatures, cropFeatures, parcelGeometry, { fechaConsulta: accessedAt });
+  let analisis = analyzeSigpacFeatures(originalFeatures, cropFeatures, parcelGeometry, { fechaConsulta: accessedAt, campaignMetadata });
   const supplement = await completarRecintosRecinfo(originalFeatures, analisis);
   if (supplement.sources.length) {
     // Una sola fila en la trazabilidad general; cada consulta con su URL,
@@ -733,7 +746,7 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
       url: RECINFO_DOC, accessTimes: supplement.sources.map(source => source.accessedAt),
       status: allGood ? 'ok' : allFailed ? 'unavailable' : 'partial',
       warning: allGood ? null : 'Hay consultas de atributos no disponibles o parciales.' });
-    analisis = analyzeSigpacFeatures(supplement.features, cropFeatures, parcelGeometry, { fechaConsulta: accessedAt });
+    analisis = analyzeSigpacFeatures(supplement.features, cropFeatures, parcelGeometry, { fechaConsulta: accessedAt, campaignMetadata });
   }
   const truncated = Boolean(recintoResult?.truncated || cropResult?.truncated);
   const parcial = Boolean(supplement.skipped) || supplement.sources.some(s => s.status !== 'ok') || !recintoResult || !cropResult || truncated || analisis.estado !== 'correcto';
@@ -746,8 +759,8 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
   if (truncated) warnings.push('La consulta SIGPAC ha alcanzado el límite de páginas o elementos; los resultados pueden estar incompletos.');
   if (recintoResult?.numberMatched !== null && recintoResult?.numberMatched !== undefined && recintoResult.numberMatched > recintoResult.features.length) warnings.push('La colección de recintos contiene más candidatos que los recuperados.');
   if (cropResult?.numberMatched !== null && cropResult?.numberMatched !== undefined && cropResult.numberMatched > cropResult.features.length) warnings.push('La colección de cultivos declarados contiene más candidatos que los recuperados.');
-  const campaignOnly = parcial && warnings.length === 1 && analisis.recintos.some(r=>!r.campana_recinto) &&
-    analisis.recintos.every(r=>r.uso_sigpac && r.superficie_recinto_oficial_m2>0);
+  const campaignOnly = parcial && warnings.length === 1 && warnings[0] === analisis.campaignNotice &&
+    analisis.recintos.every(r => r.uso_sigpac && r.superficie_recinto_oficial_m2 > 0);
   return {
     status,
     campaignOnly,
@@ -755,6 +768,7 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
     queriedAt: accessedAt,
     fecha_consulta: accessedAt,
     campaignMetadata,
+    campaignNotice: analisis.campaignNotice,
     agrarianCoverageStatus: !analisis.recintos.length ? 'partial' :
       analisis.recintos.some(item=>!item.useCode)?'unverified':
       analisis.recintos.every(item=>item.useCode==='ZU')?'urban_only':

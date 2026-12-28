@@ -86,13 +86,13 @@ test('recinfo reintenta 429 y 503 y conserva campañas distintas separadas', asy
   const get = async () => {
     attempts++;
     if (attempts <= 2) throw Object.assign(new Error('SIGPAC no disponible'), { status: attempts === 1 ? 429 : 503 });
-    return [{ ...codes, uso_sigpac: 'FO', exp_ano: 2025 }];
+    return [{ ...codes, uso_sigpac: 'FO', anio_campana: 2025 }];
   };
   let attempts = 0;
   const result = await completarRecintosRecinfo([principal], analyzeSigpacFeatures([principal], [], parcel), get);
   assert.equal(attempts, 3);
   assert.equal(result.features[0].recinfo.campana, '2025');
-  const historical = { ...principal, properties: { ...codes, exp_ano: 2024 } };
+  const historical = { ...principal, properties: { ...codes, campana: 2024 } };
   const mismatch = await completarRecintosRecinfo([historical], analyzeSigpacFeatures([historical], [], parcel), get);
   assert.equal(mismatch.features[0], historical);
   assert.equal(mismatch.sources[0].status, 'partial');
@@ -119,4 +119,44 @@ test('un recinto secundario sin uso impide declarar completa la consulta',()=>{
   assert.equal(result.recinto_principal.estado_atributos,'correcto');
   assert.equal(result.estado,'parcial');
   assert.match(result.avisos.join(' '),/1 de 2 recintos/);
+});
+
+test('la campaña FEGA se muestra como referencia y exp_ano solo se conserva en las declaraciones', () => {
+  const feature = {
+    ...principal,
+    properties: { ...codes, dn_surface: 1643, uso_sigpac: 'FO', exp_ano: 2024 },
+  };
+  const crop = { ...principal, properties: { ...codes, exp_ano: 2025 } };
+  const campaignMetadata = { datasets: { recintos: { campaignYear: 2026 } } };
+  const result = analyzeSigpacFeatures([feature], [crop], parcel, { campaignMetadata });
+  assert.equal(result.estado, 'correcto');
+  assert.equal(result.recinto_principal.campana, null);
+  assert.equal(result.recintos[0].campana_recinto, null);
+  assert.equal(result.recintos[0].cropDeclarations[0].campaignYear, 2025);
+  assert.match(result.campaignNotice, /1 de 1 recintos sin año/);
+  assert.deepEqual(result.avisos, []);
+  const sinCatalogo = analyzeSigpacFeatures([feature], [crop], parcel);
+  assert.equal(sinCatalogo.estado, 'parcial');
+  assert.deepEqual(sinCatalogo.avisos, [sinCatalogo.campaignNotice]);
+  const recinfo = normalizarRecinfo([{ ...codes, exp_ano: 2025, uso_sigpac: 'FO' }], key, date);
+  assert.equal(recinfo.campana, null);
+  assert.equal(recinfo.superficie_m2, null);
+});
+
+test('la referencia de campaña no oculta recintos sin uso ni duplica consultas de atributos completos', async () => {
+  const feature = {
+    ...principal,
+    properties: { ...codes, dn_surface: 1643, uso_sigpac: 'FO' },
+  };
+  const options = { campaignMetadata: { datasets: { recintos: { campaignYear: 2026 } } } };
+  const complete = analyzeSigpacFeatures([feature], [], parcel, options);
+  const recinfo = await completarRecintosRecinfo([feature], complete, () => {
+    assert.fail('No se consulta Recinfo solo para buscar la campaña');
+  });
+  assert.deepEqual(recinfo.sources, []);
+  const incomplete = analyzeSigpacFeatures([
+    { ...feature, properties: { ...feature.properties, uso_sigpac: null } },
+  ], [], parcel, options);
+  assert.equal(incomplete.estado, 'parcial');
+  assert.match(incomplete.avisos[0], /sin uso/);
 });

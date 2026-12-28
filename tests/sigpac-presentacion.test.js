@@ -22,3 +22,18 @@ test('SIGPAC UI no presenta candidatos históricos sin solape como intersectados
  assert.match(html,/resultados históricos sin solape verificado/);assert.doesNotMatch(html,/historico-no-verificado/);
  assert.match(html,/no equivale a ausencia de recintos/);
 });
+
+test('SIGPAC UI distingue los años de referencia FEGA del año individual', () => {
+  const html = render({
+    status: 'ok',
+    campaignMetadata: { datasets: {
+      recintos: { campaignYear: 2026 },
+      cultivoDeclarado: { campaignYear: 2025 },
+    } },
+    campaignNotice: '1 de 1 recintos sin año de campaña del recinto publicado por el servicio.',
+    recintos: [{ sigpacReference: '47/173/0/0/19/561/1', clasificacion: 'interseccion', solape_m2: 1643 }],
+  });
+  assert.match(html, /Campaña del recinto principal: No identificada por el servicio/);
+  assert.match(html, /FEGA · Recintos 2026 · Cultivos declarados 2025/);
+  assert.equal((html.match(/1 de 1 recintos sin año/g) || []).length, 1);
+});

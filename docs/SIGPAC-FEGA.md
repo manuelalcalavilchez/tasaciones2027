@@ -4,6 +4,8 @@
 
 El módulo consulta el catálogo Atom oficial de FEGA y selecciona el año más reciente por conjunto de datos, no la última entrada del XML. La campaña de recintos y la campaña de declaraciones pueden ser distintas. A 6 de diciembre de 2026, el catálogo devuelve recintos 2026 y cultivo declarado 2025. Los metadatos de campaña se cachean durante seis horas para evitar repetir las descargas del catálogo en análisis por lotes.
 
+La campaña del catálogo se informa como referencia de cada conjunto. Cuando el servicio omite el año individual de los recintos, se conserva vacío y se indica una sola vez. Si el catálogo está disponible, esta limitación es informativa. Los fallos de geometría, cobertura o atributos se evalúan por separado. El campo `exp_ano` se interpreta exclusivamente en las declaraciones de cultivo.
+
 La fuente se identifica como Fondo Español de Garantía Agraria (FEGA), licencia CC BY 4.0. Los informes deben mantener la atribución: «Fondo Español de Garantía Agraria (FEGA) — autor y propietario de la información».
 
 ## Unidades
