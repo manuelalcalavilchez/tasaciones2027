@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Histórico de accesos | Análisis territorial</title>
+<link rel="stylesheet" href="/assets/css/main.css?v=relieve-3d-cesium-v1">
+<style>
+.app-main{min-width:0;padding:clamp(16px,3vw,42px)}
+h1{font-size:clamp(29px,4vw,47px);letter-spacing:-.04em}
+.app-top,.app-user,form,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+form{align-items:end}label{display:grid;gap:6px;font-size:13px;font-weight:600;min-width:0}
+form label:first-child{flex:1 1 200px}input,select{min-width:0;font:inherit;border:1px solid #aac3bc;padding:10px;border-radius:8px;background:white}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}
+.metrics article{padding:16px;background:#e6f3eb;border-radius:12px;color:#164833;font-size:14px}
+.metrics article:last-child{background:#fcf1e4;color:#884121}.metrics strong{display:block;font-size:29px}
+.scroll{overflow:auto;max-height:62vh}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+td,th{padding:12px 9px;border-bottom:1px solid #dde7e3;vertical-align:top;max-width:260px;overflow-wrap:anywhere}
+th{position:sticky;top:0;background:#163e38;color:white}td:first-child{white-space:nowrap}td small{display:block;color:#546960;margin-top:4px}
+summary{cursor:pointer;color:#125b48}details{min-width:110px}details[open]{min-width:210px}
+.bad{color:#9e321b;font-weight:bold}nav{justify-content:end;margin-top:16px}button:disabled{opacity:.5}
+@media(max-width:640px){.metrics{gap:4px}.metrics article{font-size:12px;padding:8px}.metrics strong{font-size:22px}form label{flex:1 1 125px}.app-shell{display:block}.sidebar{position:static;height:auto;width:auto}.app-user{overflow-wrap:anywhere}}
+</style></head>
+<body><div class="app-shell"><aside class="sidebar"><a class="brand" href="/">ANÁLISIS TERRITORIAL</a>
+<a class="item" href="/app/analisis-catastral.html">Fincas rústicas</a>
+<a class="item" href="/app/informes.html">Informes</a><a class="item active" data-access-link href="/app/accesos.html">Histórico de accesos</a></aside>
+<main class="app-main"><header class="app-top"><div><p class="eyebrow">ADMINISTRACIÓN · ÚLTIMOS 90 DÍAS</p><h1>Histórico de accesos</h1></div>
+<div class="app-user"><span data-user-email></span><button class="button" data-logout-button>Cerrar sesión</button></div></header>
+<p id="message" role="status">Comprobando permisos…</p>
+<section class="panel" id="history" hidden>
+<form id="filters">
+<label>Buscar<input name="q" type="search" maxlength="120" placeholder="Cuenta, IP, sesión o ruta"></label>
+<label>Desde<input name="from" type="date"></label><label>Hasta<input name="to" type="date"></label>
+<label>Actividad<select name="event"><option value="auth">Accesos y salidas</option><option value="">Toda la actividad</option><option value="login">Inicios de sesión</option><option value="demo">Demo</option><option value="logout">Salidas</option><option value="page">Páginas privadas</option><option value="download">Descargas</option><option value="password">Contraseñas cambiadas o intentadas</option><option value="history">Consulta del histórico</option><option value="api">API</option></select></label>
+<label>Resultado<select name="result"><option value="">Todos</option><option value="ok">Correctos</option><option value="error">Incidencias</option></select></label>
+<button class="button primary">Aplicar</button><button type="reset" class="button">Restablecer</button></form>
+<div class="metrics"><article>Eventos<strong id="total">—</strong></article><article>Entradas correctas<strong id="logins">—</strong></article><article>Incidencias<strong id="failures">—</strong></article></div>
+<p class="muted">Hora de Madrid. La IP comunicada y el país proceden de cabeceras sin verificar. La IP observada puede ser la de un proxy. Los intentos fallidos muestran la cuenta introducida, sin acreditar su identidad.</p>
+<div class="scroll"><table><thead><tr><th>Fecha y hora</th><th>Cuenta</th><th>Actividad</th><th>Resultado</th><th>IP comunicada</th><th>Detalles</th></tr></thead><tbody id="rows"></tbody></table></div>
+<nav><button class="button" id="prev">Anterior</button><span id="page"></span><button class="button" id="next">Siguiente</button></nav>
+<p class="muted">Los registros anteriores a la activación solo incluyen los accesos e intentos conservados. Cerrar la pestaña no equivale a cerrar sesión.</p>
+</section></main></div>
+<script src="/assets/js/finalidad-sesion.js"></script><script src="/assets/js/app.js?v=accesos1"></script><script src="/assets/js/accesos.js"></script></body></html>

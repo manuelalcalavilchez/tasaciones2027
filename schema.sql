@@ -167,3 +167,28 @@ CREATE TABLE IF NOT EXISTS source_documents (
 );
 CREATE INDEX IF NOT EXISTS source_documents_analysis_idx ON source_documents (analysis_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS source_documents_owner_idx ON source_documents (created_by, created_at DESC);
+
+-- Accesos técnicos. Las credenciales y los identificadores de sesión quedan fuera.
+CREATE TABLE IF NOT EXISTS access_history (
+  id BIGSERIAL PRIMARY KEY,
+  occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  account TEXT, account_id BIGINT, profile TEXT, correlation TEXT,
+  event TEXT NOT NULL, method TEXT NOT NULL, route TEXT, page TEXT,
+  status SMALLINT NOT NULL, duration_ms INTEGER, bytes BIGINT, format TEXT,
+  observed_ip INET, reported_ip INET, agent TEXT, language TEXT, country TEXT,
+  source TEXT NOT NULL DEFAULT 'api'
+);
+CREATE INDEX IF NOT EXISTS access_history_recent ON access_history (occurred_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS access_history_event ON access_history (event,occurred_at DESC);
+CREATE TABLE IF NOT EXISTS access_history_initialization (id INT PRIMARY KEY);
+-- Solo en el primer arranque, sin volver a importar al caducar los registros.
+WITH initial AS (
+  INSERT INTO access_history_initialization VALUES (1) ON CONFLICT DO NOTHING RETURNING id
+)
+INSERT INTO access_history(occurred_at,account,account_id,event,method,status,source)
+SELECT e.created_at,u.username,e.user_id,'login','POST',200,'auditoria'
+FROM app_audit_events e LEFT JOIN app_users u ON u.id=e.user_id
+WHERE e.action='login' AND e.created_at>=NOW()-INTERVAL '90 days' AND EXISTS (SELECT 1 FROM initial)
+UNION ALL
+SELECT attempted_at,left(email,254),NULL,'login','POST',401,'intentos'
+FROM auth_login_attempts WHERE attempted_at>=NOW()-INTERVAL '90 days' AND EXISTS (SELECT 1 FROM initial);

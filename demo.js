@@ -1,3 +1,4 @@
+import {dossierZip} from './dossier-zip.js';
 import {buildDossier} from './dossier.js';
 import {thunderbit} from './testigos/thunderbit.js';
 import {practice} from './practice.js';
@@ -148,9 +149,11 @@ export function installDemo(app, services) {
         }
         if(reports.size>=4) return res.status(429).json({detail:'Máximo de cuatro PDF por sesión pública.'});
         const rid=randomUUID(), opts={informeId:rid};
-        const pdf=group?await services.buildLotPdf(row,row.member_analysis_ids.map(i=>analyses.get(i)),opts):await services.buildCadastralPdf(row,opts);
+        const bundle=req.query.format==='zip' ? await dossierZip(row,group?row.member_analysis_ids.map(i=>analyses.get(i)):undefined,rid) : null;
+        const pdf=bundle?.pdf ?? (group?await services.buildLotPdf(row,row.member_analysis_ids.map(i=>analyses.get(i)),opts):await services.buildCadastralPdf(row,opts));
         const fileName='dossier-'+rid+'.pdf';
         reports.set(rid,{pdf,meta:{id:rid,fileName,reportType:group?'lot':'cadastral',entityId:id,byteLength:pdf.length,generatedAt:new Date(),referenceCatastral:row.name||row.reference_catastral,parcelReference:row.name||row.parcel_reference}});
+        if(bundle) return res.attachment('dossier-'+rid+'.zip').send(bundle.zip);
         return res.attachment(fileName).send(pdf);
       }
       if(req.method!=='POST'||!(action==='territorial'||(!group&&action==='sigpac'))) return res.sendStatus(403);

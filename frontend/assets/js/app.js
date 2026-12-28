@@ -105,13 +105,21 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       for(const link of document.querySelectorAll('[data-market-link]')) link.hidden=!user.marketEnabled;
+      if(user.role==='admin' && !document.querySelector('[data-access-link]')){
+        const link=document.createElement('a');
+        link.className='item';
+        link.href='/app/accesos.html';
+        link.textContent='Histórico de accesos';
+        link.dataset.accessLink='';
+        document.querySelector('.sidebar')?.append(link);
+      }
       if (user.role==='demo') {
         document.documentElement.dataset.practice=user.practiceContext;
         const main=document.querySelector('.app-main');
         const notice=document.createElement('section');
         notice.className='panel';
         const until=new Date(user.expiresAt).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
-        notice.textContent='Sesión temporal hasta las '+until+'. Descarga tus informes antes de salir. Los datos se eliminan al terminar la sesión. Evita datos personales. ';
+        notice.textContent='Sesión temporal hasta las '+until+'. Descarga tus informes antes de salir. Los expedientes temporales se eliminan al terminar. Se registran accesos técnicos durante 90 días. Evita datos personales. ';
         const link=document.createElement('a');
         link.href='/app/valoracion-rural.html';
         link.textContent='Valoración rural';

@@ -217,7 +217,7 @@ document.addEventListener('DOMContentLoaded', () => {
     parcelLayer = null;
 
     const L = window.L;
-    mapInstance = L.map('parcel-map', { zoomControl: true, maxZoom: 23, preferCanvas: true });
+    mapInstance = L.map('parcel-map', { scrollWheelZoom:false, zoomControl: true, maxZoom: 23, preferCanvas: true });
     const pnoa = L.tileLayer.wms('https://www.ign.es/wms-inspire/pnoa-ma', {
       layers: 'OI.OrthoimageCoverage', format: 'image/png', transparent: false, version: '1.3.0', maxZoom: 23, attribution: '© IGN/CNIG · PNOA (CC BY 4.0) / Copernicus Sentinel-2 (aviso legal propio) · <a href="https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice" target="_blank" rel="noopener">condiciones Sentinel</a>',
     });
@@ -1055,12 +1055,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const endpoint = isLot
         ? `/api/cadastre/lots/${encodeURIComponent(entityId)}/report.pdf`
         : `/api/cadastre/analyses/${encodeURIComponent(entityId)}/report.pdf`;
-      const response = await fetch(format === 'json' ? endpoint+'?format=json' : endpoint, { credentials: 'same-origin' });
+      const response = await fetch(format === 'pdf' ? endpoint : endpoint+'?format='+format, { credentials: 'same-origin' });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
         throw new Error(error.detail || 'No se pudo generar el informe PDF.');
       }
-      const expected = format === 'json' ? 'application/json' : 'application/pdf';
+      const expected = format === 'zip' ? 'application/zip' : format === 'json' ? 'application/json' : 'application/pdf';
       if (response.headers.get('content-type')?.split(';')[0].trim() !== expected) {
         throw new Error('El servidor no ha devuelto un '+format.toUpperCase()+' válido. Actualiza la página y comprueba la sesión.');
       }
@@ -1087,12 +1087,23 @@ document.addEventListener('DOMContentLoaded', () => {
   for (const kind of ['analysis','lot']) {
     const pdf = document.querySelector('#generate-'+kind+'-report');
     if (!pdf) continue;
+    const zip = document.createElement('button');
+    zip.type='button';
+    zip.dataset.dossier='zip';
+    zip.className=pdf.className;
+    zip.textContent='Descargar ZIP';
+    zip.title='PDF, JSON, imágenes, cartografía y manifiesto';
+    zip.hidden=pdf.hidden;
+    zip.addEventListener('click',()=>void generatePdfReport(kind,'zip'));
+    pdf.before(zip);
+    pdf.classList.remove('primary');
     const json = document.createElement('button');
     json.type = 'button';
+    json.dataset.dossier='json';
     json.className = pdf.className;
     json.textContent = 'Descargar JSON';
     json.hidden = pdf.hidden;
-    new MutationObserver(()=>{json.hidden=pdf.hidden; json.disabled=pdf.disabled;})
+    new MutationObserver(()=>{zip.hidden=json.hidden=pdf.hidden; zip.disabled=json.disabled=pdf.disabled;})
       .observe(pdf,{attributes:true,attributeFilter:['hidden','disabled']});
     json.addEventListener('click',()=>void generatePdfReport(kind,'json'));
     pdf.after(json);
