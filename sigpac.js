@@ -739,9 +739,12 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
     analisis = analyzeSigpacFeatures(supplement.features, cropFeatures, parcelGeometry, { fechaConsulta: accessedAt });
   }
   const truncated = Boolean(recintoResult?.truncated || cropResult?.truncated);
-  const parcial = Boolean(supplement.skipped) || supplement.sources.some(s => s.status !== 'ok') || !recintoResult || !cropResult || truncated || analisis.estado !== 'correcto';
+  const superficiesSinUnidad = analisis.recintos.flatMap(r => r.cropDeclarations || [])
+    .filter(c => c.declaredAreaRaw != null && c.declaredAreaUnit == null).length;
+  const parcial = Boolean(supplement.skipped) || supplement.sources.some(s => s.status !== 'ok') || !recintoResult || !cropResult || truncated || analisis.estado !== 'correcto' || superficiesSinUnidad > 0;
   const status = parcial ? 'partial' : 'ok';
   const warnings = [...analisis.avisos];
+  if (superficiesSinUnidad) warnings.push(`${superficiesSinUnidad} declaraciones con superficie sin unidad confirmada; no se ha convertido a m².`);
   if (supplement.skipped) warnings.push('Tiempo de consulta de atributos recinfo agotado; algunos recintos conservan atributos parciales.');
   if (supplement.sources.some(source => source.status !== 'ok')) warnings.push('Alguna consulta oficial de atributos por código no devolvió datos utilizables; no se han inventado.');
   if (!recintoResult) warnings.push(`No se han podido consultar los recintos SIGPAC: ${sources[0].warning}`);
