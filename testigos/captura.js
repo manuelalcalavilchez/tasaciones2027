@@ -267,8 +267,12 @@ export function instalarCaptura(app, db, requireAuth, habilitado) {
 
 export async function capturaParaPdf(db, perfil, autor) {
   const available = await db.query("SELECT to_regclass('testigos.candidatos_mercado') IS NOT NULL AS ready");
-  if (!available.rows[0]?.ready) return [];
-  return (await db.query(`SELECT ${fields} ${join} WHERE c.autor=$1 AND c.modo=$2 AND c.id_analisis=$3
-    AND c.expira>now() AND NOT c.es_duplicado AND c.estado='aceptado' AND c.ficha->>'permite_pdf'='true' ORDER BY c.id`,
-  [autor,perfil.modo,perfil.id_analisis])).rows;
+  if (!available.rows[0]?.ready) return {};
+  const { rows } = await db.query(`SELECT ${fields} ${join} WHERE c.autor=$1 AND c.modo=$2 AND c.id_analisis=$3
+    AND c.expira>now() AND c.id_uhv=ANY($4::text[]) ORDER BY c.id`,
+  [autor,perfil.modo,perfil.id_analisis,perfil.unidades_homogeneas.map(u=>u.id_uhv)]);
+  const suficiencia_captura = Object.fromEntries(perfil.unidades_homogeneas.map(u =>
+    [u.id_uhv, resumen(rows.filter(c=>c.id_uhv===u.id_uhv))]));
+  const captura_asistida = rows.filter(c=>!c.es_duplicado && c.estado==='aceptado' && c.ficha.permite_pdf===true);
+  return { captura_asistida, suficiencia_captura };
 }

@@ -159,9 +159,9 @@ export function instalar(app, pool, requireAuth, testigosPool = pool, enabled = 
       await testigosPool.query('SELECT * FROM testigos.decision WHERE sesion=$1 ORDER BY id', [sid])
     ).rows;
     if (accion === 'revisar') return res.json(p);
-    const captura_asistida = await capturaParaPdf(testigosPool, p, user.id);
+    const captura = await capturaParaPdf(testigosPool, p, user.id);
     const id = randomUUID(),
-      snapshot = JSON.stringify({ ...p, captura_asistida, id, autor: user.id, emitido: new Date() }),
+      snapshot = JSON.stringify({ ...p, ...captura, id, autor: user.id, emitido: new Date() }),
       h = hash(snapshot);
     const pdf = await anexo(JSON.parse(snapshot), h);
     await testigosPool.query('INSERT INTO testigos.anexo VALUES($1,$2,$3,$4,$5,$6)', [
