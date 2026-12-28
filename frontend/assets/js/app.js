@@ -18,6 +18,12 @@
     document.querySelectorAll('[data-user-email]').forEach((node) => { node.textContent = ''; });
   }
   window.fetch = async (...args) => {
+    const context=document.documentElement.dataset.practice;
+    if(context && typeof args[0]==='string' && args[0].startsWith('/api/')){
+      const headers=new Headers(args[1]?.headers);
+      headers.set('X-Practice-Context',context);
+      args[1]={...args[1],headers};
+    }
     const response = await originalFetch(...args);
     const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
     const t10 = window.TasacionesT10;
@@ -87,7 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const target = document.querySelector('[data-user-email]');
       if (target && user.email) target.textContent = user.email;
       if (location.pathname === '/app/valoraciones.html') {
-        if (user.dossierOnly === false && user.role !== 'demo') {
+        if (user.dossierOnly === false) {
           location.replace('/app/valoracion-rural.html' + location.search + location.hash);
           return;
         }
@@ -100,8 +106,49 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       for(const link of document.querySelectorAll('[data-market-link]')) link.hidden=!user.marketEnabled;
       if (user.role==='demo') {
-        if(!['/app/analisis-catastral.html','/app/informes.html'].includes(location.pathname))
+        document.documentElement.dataset.practice=user.practiceContext;
+        const main=document.querySelector('.app-main');
+        const notice=document.createElement('section');
+        notice.className='panel';
+        const until=new Date(user.expiresAt).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
+        notice.textContent='Práctica hasta las '+until+'. Solo esta sesión. Mercado y valoración son simulaciones sin validez. No introduzcas datos personales ni confidenciales. ';
+        const link=document.createElement('a');
+        link.href='/app/valoracion-rural.html';
+        link.textContent='Valoración rural';
+        notice.append(link);
+        main?.prepend(notice);
+        const loadTransactions=document.querySelector('#load-market-transactions');
+        if(loadTransactions) loadTransactions.textContent='Buscar compraventas simuladas';
+        const download=document.querySelector('#download-valuation-report');
+        if(download) download.textContent='Descargar simulación PDF';
+        setTimeout(()=>location.replace('/app/login.html'),Math.max(0,user.expiresAt-Date.now()));
+        window.addEventListener('pageshow',e=>{if(e.persisted) location.reload();});
+        if(!['/app/analisis-catastral.html','/app/informes.html','/app/mercado-agrario.html','/app/valoracion-rural.html'].includes(location.pathname))
           location.replace('/app/analisis-catastral.html');
+        const form=document.querySelector('#practice-market');
+        if(form){
+          form.hidden=false;
+          document.querySelector('.market-intro')?.remove();
+          document.querySelector('.market-panel')?.setAttribute('hidden','');
+          document.querySelector('.market-live-status')?.setAttribute('hidden','');
+          document.querySelector('#market-transactions-heading').textContent='Compraventas simuladas';
+          document.querySelector('.market-page h1').textContent='Mercado · ejercicios ficticios';
+          document.querySelector('.market-page h1 + p').textContent='Sin estadísticas privadas ni operaciones reales. Usa cifras inventadas para practicar.';
+          form.addEventListener('submit',async e=>{
+            e.preventDefault();
+            const btn=form.querySelector('button');
+            btn.disabled=true;
+            const {kind,...data}=Object.fromEntries(new FormData(form));
+            try {
+              const r=await fetch('/api/market/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+              if(!r.ok) throw Error('No se pudo añadir. Revisa los valores y el límite de 20 ejercicios.');
+              form.reset();
+              document.querySelector('#listing-search').click();
+              form.querySelector('output').textContent='Ejercicio añadido. Revisa los filtros para verlo.';
+            }catch(err){form.querySelector('output').textContent=err.message;}
+            finally{btn.disabled=false;}
+          });
+        }
       } else if(target && !document.querySelector('[data-dashboard-summary]')){
         const account=document.createElement('a');
         account.href='/app/dashboard.html#cuenta';
