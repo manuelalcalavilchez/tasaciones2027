@@ -47,7 +47,7 @@
 <details class="optional-data"><summary>Opción avanzada SIGPAC</summary>
 <label><input type="checkbox" id="unified-sigpac-lot"> Agrupar como lote SIGPAC unificado en lugar de lote catastral (solo con varias referencias)</label>
 </details>
-<div class="form-actions"><button class="button primary" type="button" id="unified-process">Analizar</button><button class="button small-button" type="button" id="process-retry" hidden>Reintentar</button><span id="unified-status" class="muted" role="status" aria-live="polite"></span></div>
+<div class="form-actions"><button class="button primary" type="button" id="unified-process">Analizar</button><button type="button" class="button" id="tb-open">Buscar ofertas con Thunderbit</button><button class="button small-button" type="button" id="process-retry" hidden>Reintentar</button><span id="unified-status" class="muted" role="status" aria-live="polite"></span></div>
 <ol class="process-steps" id="process-steps" aria-live="polite">
 <li data-step="catastro" data-state="pending"><span class="step-state">○</span><span>Catastro / INSPIRE</span><span class="muted step-message"></span></li>
 <li data-step="mapa" data-state="pending"><span class="step-state">○</span><span>Mapa</span><span class="muted step-message"></span></li>
@@ -123,6 +123,21 @@
 <p id="lot-territorial-status" class="analysis-status" role="status" aria-live="polite"></p><div id="lot-territorial-summary" hidden></div>
 <section id="lot-sources-panel" class="panel source-list-panel"><h3>Fuentes, licencias, trazabilidad y limitaciones</h3><div id="lot-source-list" class="source-list"><p class="muted">Las fuentes se recuperarán de los análisis que componen el lote.</p></div></section>
 </section>
+<dialog id="tb-panel" aria-labelledby="tb-title" style="width:min(640px,92vw);max-height:88vh;overflow:auto;border:0;border-radius:16px;padding:24px;color:#183d39">
+<button type="button" id="tb-close" style="float:right" class="button">Cerrar</button>
+<h2 id="tb-title">Ofertas de fincas · Thunderbit</h2>
+<p>La búsqueda usa la provincia del análisis. Puedes elegir municipio o ampliar a toda la provincia. Cada consulta consume créditos de tu cuenta.</p>
+<form id="tb-form" autocomplete="off">
+<label for="tb-query">Consulta que se enviará a Thunderbit</label>
+<select id="tb-query" style="display:block;width:100%;margin:8px 0 16px" required></select>
+<label for="tb-key">Clave API de Thunderbit</label>
+<input id="tb-key" style="display:block;width:100%;margin:8px 0" type="password" placeholder="tb_…" autocomplete="off" required maxlength="35" pattern="tb_[a-fA-F0-9]{32}" title="tb_ seguido de 32 caracteres hexadecimales">
+<p class="muted">Solo para esta búsqueda. La aplicación no guarda la clave. <a href="https://app.thunderbit.com/console" target="_blank" rel="noopener noreferrer">Obtener clave</a></p>
+<button class="button primary" disabled id="tb-go">Buscar hasta 10 resultados</button>
+</form>
+<p id="tb-note"></p><p role="status" id="tb-status"></p>
+<ol id="tb-results" style="overflow-wrap:anywhere"></ol>
+</dialog>
 <dialog id="history-details" aria-labelledby="archive-title">
 <form method="dialog"><button class="button">Cerrar</button></form>
 <h2 id="archive-title">Consultas guardadas</h2>
@@ -168,7 +183,7 @@
 <script src="/assets/vendor/leaflet/leaflet.js"></script>
 <script src="/assets/js/finalidad-sesion.js"></script><script src="/assets/js/app.js?v=privado6-practice1"></script>
 <script src="/assets/js/kml-export.js?v=kml-parcelas-v1"></script>
-<script src="/assets/js/coverage-registry.js?v=cobertura-espana-v1"></script><script src="/assets/js/parcel-plots.js"></script><script src="/assets/js/cadastre.js?v=fincas5-archivo2"></script>
+<script src="/assets/js/coverage-registry.js?v=cobertura-espana-v1"></script><script src="/assets/js/parcel-plots.js"></script><script src="/assets/js/cadastre.js?v=fincas5-thunderbit1"></script>
 <script type="module" src="/assets/js/testigos.js?v=captura-1"></script>
 <script src="/assets/js/relieve3d.js?v=fincas5"></script>
 </body>

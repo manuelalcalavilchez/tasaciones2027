@@ -1,3 +1,4 @@
+import {thunderbit} from './testigos/thunderbit.js';
 import {normalizeListing,normalizeStatisticsRow} from './market-data/normalization.js';
 import {normalizeRuralValuationInputs} from './valuation-engine/rural-valuation.js';
 import {installDemo} from './demo.js';
@@ -1497,6 +1498,19 @@ async function getOwnedAnalysis(req, analysisId) {
   const result = await pool.query(query, req.session.user.role === 'admin' ? [analysisId] : [analysisId, req.session.user.id]);
   return result.rows[0] || null;
 }
+
+app.post('/api/thunderbit', requireAuth, async (req,res)=>{
+  if (!req.is('application/json')) return res.sendStatus(415);
+  const {id,lot}=req.body;
+  if (typeof id!=='string' || !id) return res.sendStatus(400);
+  try {
+    if (!lot) return await thunderbit(req,res,[await getOwnedAnalysis(req,id)]);
+    const user=req.session.user;
+    const result=await pool.query('SELECT member_analysis_ids FROM cadastral_lots WHERE id=$1 AND (created_by=$2 OR $3)',[id,user.id,user.role==='admin']);
+    if (!result.rows.length) return res.sendStatus(404);
+    return await thunderbit(req,res,await getLotRows(req,result.rows[0].member_analysis_ids));
+  } catch {return res.status(422).json({detail:'No se pudo recuperar el análisis.'});}
+});
 
 app.put('/api/cadastre/analyses/:id/assumptions', requireAuth, async (req, res, next) => {
   try {

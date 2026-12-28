@@ -27,6 +27,62 @@ document.addEventListener('DOMContentLoaded', () => {
     const detail = { id, modo: currentLotId ? 'lote' : 'finca' };
     document.dispatchEvent(new CustomEvent('testigos:buscar', { detail }));
   });
+  document.querySelector('#tb-open')?.addEventListener('click', async () => {
+    const el = name => document.getElementById('tb-' + name);
+    const dialog = el('panel'), form = el('form'), select = el('query'), key = el('key');
+    const status = el('status'), results = el('results'), button = el('go');
+    const context = {id:currentLotId || currentAnalysisId, lot:Boolean(currentLotId)};
+    const controller = new AbortController();
+    const send = async payload => {
+      const response = await fetch('/api/thunderbit', {
+        method:'POST', headers:{'Content-Type':'application/json'}, redirect:'error',
+        signal:controller.signal, body:JSON.stringify({...context,...payload})
+      });
+      const data = await response.json().catch(()=>null);
+      if (!response.ok || !data) throw new Error(data?.detail || 'Consulta no disponible. Comprueba tu sesión o vuelve a intentarlo más tarde.');
+      return data;
+    };
+    dialog.onclose = () => { controller.abort(); key.value=''; results.replaceChildren(); form.onsubmit=null; };
+    el('close').onclick = () => dialog.close();
+    select.disabled=false; select.replaceChildren(); results.replaceChildren(); el('note').textContent='';
+    key.value=''; button.disabled=true; form.hidden=true;
+    dialog.showModal();
+    if (!context.id || mapPanel.hidden || document.querySelector('#unified-process').disabled) {
+      status.textContent='Primero analiza una finca o un lote, o abre un análisis guardado.';
+      return;
+    }
+    status.textContent='Consultando el análisis…';
+    try {
+      const {options,missing} = await send({preview:true});
+      if (controller.signal.aborted) return;
+      if (!options.length) {status.textContent='El análisis no indica la provincia. Revisa los datos catastrales.';return;}
+      if (missing) el('note').textContent=missing+' finca(s) sin provincia excluidas.';
+      for (const q of options) select.add(new Option(q,q));
+      status.textContent=''; form.hidden=false; button.disabled=false;
+      select.onchange=()=>{results.replaceChildren();status.textContent='';};
+    } catch (e) {if (!controller.signal.aborted) status.textContent=e.message; return;}
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if (button.disabled) return;
+      button.disabled=true; select.disabled=true; results.replaceChildren();
+      status.textContent='Buscando ofertas…';
+      try {
+        const pending=send({query:select.value,key:key.value});
+        key.value='';
+        const data=await pending;
+        if(controller.signal.aborted) return;
+        status.textContent=(data.results.length ? 'Candidatos sin verificar. Comprueba ubicación, precio y vigencia. No acreditan una compraventa.' : 'Sin resultados. Prueba otra consulta.')+
+          ' · '+new Date(data.date).toLocaleString('es-ES')+(Number.isFinite(data.credits)?' · Créditos: '+data.credits:'');
+        for(const item of data.results){
+          const li=document.createElement('li'), a=document.createElement('a'), p=document.createElement('p');
+          a.href=item.url; a.target='_blank'; a.rel='noopener noreferrer'; a.textContent=item.title;
+          p.textContent=new URL(item.url).hostname+' · '+(item.read?'':'Solo índice de búsqueda · ')+item.text;
+          li.append(a,p); results.append(li);
+        }
+      } catch(e){if(!controller.signal.aborted) status.textContent=e.message;}
+      finally {if(!controller.signal.aborted){button.disabled=false;select.disabled=false;}}
+    };
+  });
   let currentConstructionsCount = null;
   let currentBuiltSurfaceM2 = null;
   const selectedAnalysisIds = new Set();

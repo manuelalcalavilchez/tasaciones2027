@@ -1,3 +1,4 @@
+import {thunderbit} from './testigos/thunderbit.js';
 import {practice} from './practice.js';
 import {buildSigpacFeatureCollection} from './source-documents.js';
 import {createHash} from 'node:crypto';
@@ -70,6 +71,15 @@ export function installDemo(app, services) {
     const batch=route==='POST /cadastre/batch';
     const create=route==='POST /cadastre/analyses';
     const lot=route==='POST /cadastre/lots';
+    if(route==='POST /thunderbit'){
+      if(!req.is('application/json')) return res.sendStatus(415);
+      if(room.budget<1) return res.sendStatus(429);
+      const {id,lot:group}=req.body;
+      const ids=group ? room.lots.get(id)?.member_analysis_ids : [id];
+      if(!ids) return res.sendStatus(404);
+      if(!req.body.preview) room.budget--;
+      return thunderbit(req,res,ids.map(key=>room.analyses.get(key)));
+    }
     const exercise=/^\/(market|valuations)(\/|$)/.test(req.path);
     if(exercise){
       if(req.method!=='GET' && !req.is('application/json')) return res.sendStatus(415);

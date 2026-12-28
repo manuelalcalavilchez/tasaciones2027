@@ -46,6 +46,8 @@ test('Demo temporal: sin privilegios, sin cruces de sesión, sin persistencia de
   for(const path of ['market/listings/foreign/history','admin/users','testigos/config'])
     assert.equal((await b(path)).status,403);
   const path='cadastre/analyses/'+id;
+  assert.equal((await a('thunderbit','POST',{id,preview:true})).status,200);
+  assert.equal((await b('thunderbit','POST',{id,preview:true})).status,404);
   for(const kind of ['transactions','listings']){
     const url='market/'+kind;
     assert.equal((await a(url,'POST',{landAreaHa:2,priceEur:10000})).status,201);
