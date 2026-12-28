@@ -202,6 +202,7 @@ export function contrasteSuperficiesParcela({ superficieCatastralM2 = null, geom
     ...contrasteSuperficies({
       catastralM2: superficieCatastralM2,
       geometricaInspireM2: geometrica.superficie_m2,
+      sigpacTotalM2: sigpac?.cobertura?.solape_total_m2 ?? null,
       sigpacPrincipalM2: principal?.superficie_recinto_m2 ?? null,
       sigpacSolapeM2: principal?.solape_m2 ?? null,
       fechaConsulta: fechaConsulta || sigpac?.fecha_consulta || sigpac?.queriedAt || null,

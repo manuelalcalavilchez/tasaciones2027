@@ -208,8 +208,10 @@ test('T01/T02/T04: parcela auditada sin páginas en blanco, con aviso de fechas 
   // Dirección normalizada y acentos.
   assert.match(text, /CERCAS\. TORRESCARCELA/);
   assert.match(text, /Campaña: 2026/);
-  // SIGPAC honesto: recinto principal, sin uso/superficie, solape no cuantificado.
-  assert.match(text, /47\/173\/0\/0\/19\/561\/1 \(recinto principal\)/);
+  // Con un solo candidato sin medición no hay principal verificable.
+  assert.match(text, /47\/173\/0\/0\/19\/561\/1/);
+  assert.doesNotMatch(text, /\(recinto principal\)/);
+  assert.match(text, /No se ha identificado recinto principal por mayor solape/);
   assert.match(text, /No cuantificado/);
   assert.match(text, /Sin intersección detectada en estas capas concretas/);
   // Conclusión e inspección.
@@ -228,7 +230,7 @@ test('T03: Valladolid sin enlaces de Andalucía, anexo deduplicado y hash sin pr
   assert.ok(uris.every(uri => !/andaluc/i.test(uri)), `URI sin Andalucía: ${uris.join(', ')}`);
   assert.ok(uris.every(uri => uri.startsWith('https://')), 'todas las URI son https');
   assert.ok(uris.some(uri => uri.includes('sigpac-hubcloud.es/salidasgraficassigpac')),
-    'salida gráfica oficial del recinto principal enlazada');
+    'salida gráfica del candidato enlazada para cotejo');
   // Destino anunciado = destino real: portales genéricos dichos como tales y
   // ninguna URL larga impresa como texto.
   assert.match(text, /portal genérico/);

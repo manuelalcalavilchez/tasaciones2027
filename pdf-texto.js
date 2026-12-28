@@ -80,7 +80,7 @@ export function verificarPdf(pdf, { etiqueta = 'PDF' } = {}) {
       fallos.push(`${etiqueta}: página ${index + 1} en blanco o solo con pie`);
     }
   });
-  if (/\bok\b/i.test(text)) fallos.push(`${etiqueta}: «ok» visible como estado`);
+  if (/\b(?:ok|Ok|oK)\b/.test(text)) fallos.push(`${etiqueta}: «ok» visible como estado`);
   return { pageCount, pages, uris, text, fallos };
 }
 

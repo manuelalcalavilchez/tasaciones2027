@@ -471,16 +471,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const elevations=terrain.elevationM||{};
     const slope=terrain.slopeDegrees||{};
     const protectedRows=protectedAreas.intersections||[];
-    const terrainCards=terrain.status==='ok'?[
+    const terrainCards=terrain.status==='ok' && terrain.cobertura && !terrain.unidad_verificada ? [['Relieve','Revisar unidad MDT'],['Detalle',terrain.limitacion_altitud]] : terrain.status==='ok'?[
       ['Altitud media',`${number(elevations.mean)} m`],['Altitud mín. / máx.',`${number(elevations.min)} / ${number(elevations.max)} m`],['Pendiente media / máx.',slope?`${number(slope.mean)}° / ${number(slope.max)}°`:'No calculada'],['Orientación media',terrain.aspectDirection?`${terrain.aspectDirection} · ${number(terrain.aspectDegrees)}°`:'No definida'],['Resolución MDT',`${terrain.resolutionM} m · ${number(terrain.sampledCells)} celdas`],
     ]:[['Relieve','No disponible'],['Detalle',terrain.warning||'El servicio no ha devuelto datos suficientes.']];
     const protectionMessage=protectedAreas.status==='ok'&&!protectedAreas.layers?.some(x=>x.truncated)
       ?(protectedRows.length?`Se han detectado ${protectedRows.length} intersecciones espaciales.`:'No se han detectado intersecciones en las capas consultadas. Esto no sustituye certificados ni comprobaciones administrativas.')
       :'Consulta parcial: alguna capa no respondió o devolvió resultados limitados. No puede concluirse ausencia de afecciones.';
     const affectionMaps = renderAffectionMaps(currentGeometry, protectedRows);
-    host.innerHTML=`<div class="territorial-stats">${terrainCards.map(([label,value])=>`<article><span>${esc(label)}</span><strong>${esc(value)}</strong></article>`).join('')}</div><div class="territorial-protection"><h3>Afecciones ambientales, hidráulicas y pecuarias</h3><p class="muted">${esc(protectionMessage)}</p>${affectionMaps}${protectedRows.length?`<div class="table-scroll"><table class="data-table"><thead><tr><th>Tipo de afección</th><th>Elemento / espacio</th><th>Superficie de solape</th><th>% del recinto</th><th>Ámbito / año</th></tr></thead><tbody>${protectedRows.map(x=>`<tr><td>${esc(x.category)}</td><td><strong>${esc(x.name||'—')}</strong><br><small>${esc(x.reference||'')}</small></td><td>${x.intersectionMeasure==='linear'?'Cruce lineal':x.intersectionAreaM2==null?'No calculable · repetir análisis':`${number(x.intersectionAreaM2)} m² (${number(x.intersectionAreaM2/10000)} ha)`}</td><td>${x.intersectionPercent==null?'—':`${number(x.intersectionPercent)} %`}</td><td>${esc([x.scope,x.designationYear].filter(Boolean).join(' · ')||'—')}</td></tr>`).join('')}</tbody></table></div><p class="muted">Las superficies se calculan sobre la geometría vectorial de intersección. Los porcentajes por elemento pueden solaparse entre sí y no deben sumarse como superficie única.</p>`:''}<div class="territorial-sources">${(protectedAreas.layers||[]).map(x=>renderSourceLine({...x.source,status:x.status,warning:x.warning||`${x.candidateCount} entidades candidatas`},true)).join('')}${renderSourceLine({...terrain.source,status:terrain.status,warning:[terrain.warning,terrain.source?.metadataWarning].filter(Boolean).join(' · ')},true)}</div></div>`;
+    host.innerHTML=`<div class="territorial-stats">${terrainCards.map(([label,value])=>`<article><span>${esc(label)}</span><strong>${esc(value)}</strong></article>`).join('')}</div><div class="territorial-protection"><h3>Afecciones ambientales, hidráulicas y pecuarias</h3><p class="muted">${esc(protectionMessage)}</p>${affectionMaps}${protectedRows.length?`<div class="table-scroll"><table class="data-table"><thead><tr><th>Tipo de afección</th><th>Elemento / espacio</th><th>Solape</th><th>% del área o del trazado completo</th><th>Ámbito / año</th></tr></thead><tbody>${protectedRows.map(x=>`<tr><td>${esc(x.category)}</td><td><strong>${esc(x.name||'—')}</strong><br><small>${esc(x.reference||'')}</small></td><td>${x.intersectionMeasure==='linear'?(x.longitud_m==null?'Cruce lineal':number(x.longitud_m)+' m lineales'):x.intersectionAreaM2==null?'No calculable · repetir análisis':`${number(x.intersectionAreaM2)} m² (${number(x.intersectionAreaM2/10000)} ha)`}</td><td>${x.intersectionMeasure==='linear'?(x.longitud_fuente_m>0 && x.longitud_m!=null?number(100*x.longitud_m/x.longitud_fuente_m)+' %':'N/D'):(x.solape_pct ?? x.intersectionPercent)==null?'—':number(x.solape_pct ?? x.intersectionPercent)+' %'}</td><td>${esc([x.scope,x.designationYear].filter(Boolean).join(' · ')||'—')}</td></tr>`).join('')}</tbody></table></div><p class="muted">Las superficies se calculan sobre la geometría vectorial de intersección. Los porcentajes por elemento pueden solaparse entre sí y no deben sumarse como superficie única.</p>`:''}<div class="territorial-sources">${(protectedAreas.layers||[]).map(x=>renderSourceLine({...x.source,status:x.status,warning:x.warning||`${x.candidateCount} entidades candidatas`},true)).join('')}${renderSourceLine({...terrain.source,status:terrain.status,warning:[terrain.warning,terrain.source?.metadataWarning].filter(Boolean).join(' · ')},true)}</div></div>`;
     host.hidden=false;
-    host.innerHTML += coverageHtml(reference); status.textContent=territorial.queriedAt?`Consulta realizada: ${new Date(territorial.queriedAt).toLocaleString('es-ES')}`:'Contexto territorial guardado.';
+    host.innerHTML += '<p>Catálogo territorial general. Las comprobaciones específicas y sus resultados figuran arriba.</p>'+coverageHtml(reference); status.textContent=territorial.queriedAt?`Consulta realizada: ${new Date(territorial.queriedAt).toLocaleString('es-ES')}`:'Contexto territorial guardado.';
     button.disabled=!currentGeometry;
   }
 
@@ -507,14 +507,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const recintos = guardados.filter(item => item.clasificacion === 'interseccion' && Number(item.solape_m2) > 0);
     const rows = recintos.map(item => {
       const cropText = (item.cropDeclarations || []).map(crop => [
-        crop.productCode ? `Producto ${crop.productCode}` : null,
+        crop.productCode ? [crop.cropDescription, `Producto ${crop.productCode}`].filter(Boolean).join(' · ') : null,
         crop.secondaryProductCode ? `Secundario ${crop.secondaryProductCode}` : null,
         crop.exploitationSystem === 'R' ? 'Regadío' : crop.exploitationSystem === 'S' ? 'Secano' : null,
-        crop.declaredAreaM2 == null ? null : `${number(crop.declaredAreaM2)} m² declarados`,
+
         crop.campaignYear || crop.campana ? `Campaña de declaración ${crop.campaignYear || crop.campana}` : null,
       ].filter(Boolean).join(' · ')).map(esc).join('<br>');
       const ref = item.sigpacReference || item.id || 'No disponible';
-      return `<tr><td><strong>${esc(ref)}</strong>${item.es_principal ? '<br><small>Recinto principal</small>' : ''}</td><td>${esc(item.uso_sigpac || item.useCode || 'No disponible')}</td><td>${esc(sigpacSuperficie(item))}</td><td>${esc(`${number(item.solape_m2)} m² (${number(item.solape_pct)} %)`)}</td><td>${esc(sigpacMedida(item.pendiente_valor ?? item.slopePermille,item.pendiente_unidad))}</td><td>${esc(sigpacMedida(item.altitud_valor ?? item.altitudeM,item.altitud_unidad))}</td><td>${cropText || 'No disponible (sin declaración recuperada)'}</td></tr>`;
+      return `<tr><td><strong>${esc(ref)}</strong>${item.es_principal ? '<br><small>Recinto principal</small>' : ''}</td><td>${esc(item.useDescription || item.uso_sigpac || item.useCode || 'No disponible')}</td><td>${esc(sigpacSuperficie(item))}</td><td>${esc(`${number(item.solape_m2)} m² (${number(item.solape_pct)} %)`)}</td><td>${esc(sigpacMedida(item.pendiente_valor ?? item.slopePermille,item.pendiente_unidad))}</td><td>${esc(sigpacMedida(item.altitud_valor ?? item.altitudeM,item.altitud_unidad))}</td><td>${cropText || 'No disponible (sin declaración recuperada)'}</td></tr>`;
     }).join('');
     const estado = guardados.some(item => !item.clasificacion || item.solape_m2 == null) ? 'Parcial · resultados históricos sin solape verificado' : sigpacEstado(sigpac.estado || sigpac.status);
     const datasets = sigpac.campaignMetadata?.datasets;
@@ -1041,7 +1041,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('#map-panel').scrollIntoView({block:'start'});
   }
 
-  async function generatePdfReport(kind) {
+  async function generatePdfReport(kind, format = 'pdf') {
     const isLot = kind === 'lot';
     if (!isLot && currentLotId) return;
     const entityId = isLot ? currentLotId : currentAnalysisId;
@@ -1055,7 +1055,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const endpoint = isLot
         ? `/api/cadastre/lots/${encodeURIComponent(entityId)}/report.pdf`
         : `/api/cadastre/analyses/${encodeURIComponent(entityId)}/report.pdf`;
-      const response = await fetch(endpoint, { credentials: 'same-origin' });
+      const response = await fetch(format === 'json' ? endpoint+'?format=json' : endpoint, { credentials: 'same-origin' });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
         throw new Error(error.detail || 'No se pudo generar el informe PDF.');
@@ -1068,7 +1068,7 @@ document.addEventListener('DOMContentLoaded', () => {
         : document.querySelector('#result-reference')?.textContent || 'finca-rustica';
       const prefix = isLot ? 'informe-lote-agrario' : 'informe-agrario';
       link.href = url;
-      link.download = `${prefix}-${title.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+      link.download = `${prefix}-${title.replace(/[^a-zA-Z0-9_-]/g, '_')}.${format}`;
       document.body.append(link);
       link.click();
       link.remove();
@@ -1078,6 +1078,20 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       button.disabled = false;
     }
+  }
+
+  for (const kind of ['analysis','lot']) {
+    const pdf = document.querySelector('#generate-'+kind+'-report');
+    if (!pdf) continue;
+    const json = document.createElement('button');
+    json.type = 'button';
+    json.className = pdf.className;
+    json.textContent = 'Descargar JSON';
+    json.hidden = pdf.hidden;
+    new MutationObserver(()=>{json.hidden=pdf.hidden; json.disabled=pdf.disabled;})
+      .observe(pdf,{attributes:true,attributeFilter:['hidden','disabled']});
+    json.addEventListener('click',()=>void generatePdfReport(kind,'json'));
+    pdf.after(json);
   }
 
   document.querySelector('#generate-analysis-report')?.addEventListener('click', () => { void generatePdfReport('analysis'); });
