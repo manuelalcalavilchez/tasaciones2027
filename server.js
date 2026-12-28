@@ -1731,7 +1731,32 @@ app.post('/api/cadastre/analyses/:id/sigpac', requireAuth, async (req, res, next
 });
 
 import { instalar as instalarTestigos } from './testigos/api.js';
-instalarTestigos(app, pool, requireAuth);
+const testigosConfigPath = process.env.TESTIGOS_CONFIG_FILE || '/run/tasaciones-testigos.json';
+let testigosConfig = {};
+if (fs.existsSync(testigosConfigPath)) {
+  try {
+    testigosConfig = JSON.parse(fs.readFileSync(testigosConfigPath, 'utf8')) || {};
+  } catch {
+    console.error('No se pudo leer la configuración del buscador de testigos.');
+  }
+}
+const testigosEnabled = process.env.TESTIGOS == null ? testigosConfig.enabled === true : process.env.TESTIGOS === '1';
+const testigosHost = process.env.TESTIGOS_DATABASE_HOST || testigosConfig.host;
+const testigosPassword = testigosEnabled
+  ? readSecret('TESTIGOS_DATABASE_PASSWORD_FILE', 'TESTIGOS_DATABASE_PASSWORD') || testigosConfig.password
+  : '';
+const testigosPool = testigosHost && testigosPassword
+  ? new Pool({
+      host: testigosHost,
+      port: Number(process.env.TESTIGOS_DATABASE_PORT || 5432),
+      database: process.env.TESTIGOS_DATABASE_NAME || 'testigos2027',
+      user: process.env.TESTIGOS_DATABASE_USER || 'testigos_api',
+      password: testigosPassword,
+      max: 4, connectionTimeoutMillis: 5000, statement_timeout: 15000,
+    })
+  : process.env.NODE_ENV === 'production' ? null : pool;
+testigosPool?.on('error', () => console.error('Error de conexión en el pool de búsqueda de testigos.'));
+instalarTestigos(app, pool, requireAuth, testigosPool, testigosEnabled);
 
 app.use('/api', (_req, res) => res.status(404).json({ detail: 'Endpoint no encontrado' }));
 app.use((error, _req, res, _next) => {

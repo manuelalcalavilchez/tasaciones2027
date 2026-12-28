@@ -12,7 +12,7 @@ SELECT d.id,d.licencia,l.fuente,l.vigente_hasta,l.conservar_hasta,d.finca,d.tipo
  WHERE propia AND almacenar AND comercial AND app AND pdf AND auditoria AND vigente_hasta>now()
  AND ST_DWithin(punto,g,$3) AND current_date-d.fecha BETWEEN 0 AND $4`;
 
-export function instalar(app, pool, requireAuth) {
+export function instalar(app, pool, requireAuth, testigosPool = pool, enabled = process.env.TESTIGOS === '1') {
   const base = '/api/testigos';
   const habilitado = (user) =>
     user.role === 'admin' ||
@@ -20,9 +20,9 @@ export function instalar(app, pool, requireAuth) {
       user.id != null &&
       (process.env.TESTIGOS_REVISORES || '').split(',').includes(String(user.id)));
   app.get(base, requireAuth, (req, res) =>
-    res.json({ activo: process.env.TESTIGOS === '1' && habilitado(req.session.user) }),
+    res.json({ activo: Boolean(testigosPool) && enabled && habilitado(req.session.user) }),
   );
-  if (process.env.TESTIGOS !== '1') return;
+  if (!enabled || !testigosPool) return;
   function ruta(path, fn) {
     app.post(base + path, requireAuth, async (req, res, next) => {
       if (!habilitado(req.session.user)) return res.sendStatus(403);
@@ -76,7 +76,7 @@ export function instalar(app, pool, requireAuth) {
       purgar = Date.now() + 86400000 * 30;
     p.licencias = [];
     p.fuentesActivas = (
-      await pool.query(
+      await testigosPool.query(
         'SELECT DISTINCT fuente FROM testigos.licencia WHERE propia AND almacenar AND comercial AND app AND pdf AND auditoria AND vigente_hasta>now()',
       )
     ).rows.map((r) => r.fuente);
@@ -88,7 +88,7 @@ export function instalar(app, pool, requireAuth) {
       if (!cache.has(clave))
         cache.set(
           clave,
-          u.centro ? (await pool.query(consulta, [...u.centro, km * 1000, dias])).rows : [],
+          u.centro ? (await testigosPool.query(consulta, [...u.centro, km * 1000, dias])).rows : [],
         );
       const datos = cache.get(clave);
       for (const r of datos) {
@@ -98,7 +98,7 @@ export function instalar(app, pool, requireAuth) {
       }
       Object.assign(u, escalonar(u, datos, p, km, dias, body.progresiva === true));
     }
-    await pool.query(
+    await testigosPool.query(
       'INSERT INTO testigos.sesion(id,autor,contenido,caduca,purgar) VALUES($1,$2,$3,$4,$5)',
       [p.sesion, user.id, p, new Date(caduca), new Date(purgar)],
     );
@@ -108,13 +108,13 @@ export function instalar(app, pool, requireAuth) {
     const { sid, accion } = params;
     if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(sid)) return res.sendStatus(404);
     const p = (
-      await pool.query(
+      await testigosPool.query(
         'SELECT contenido FROM testigos.sesion WHERE id=$1 AND autor=$2 AND caduca>now()',
         [sid, user.id],
       )
     ).rows[0]?.contenido;
     if (!p) return res.sendStatus(404);
-    const permisos = await pool.query(
+    const permisos = await testigosPool.query(
       'SELECT id FROM testigos.licencia WHERE id=ANY($1::text[]) AND propia AND almacenar AND comercial AND app AND pdf AND auditoria AND vigente_hasta>now()',
       [p.licencias],
     );
@@ -141,7 +141,7 @@ export function instalar(app, pool, requireAuth) {
         (decision === 'Aceptar' && c.motivos.length)
       )
         return res.sendStatus(422);
-      await pool.query(
+      await testigosPool.query(
         'INSERT INTO testigos.decision(sesion,unidad,dato,autor,accion,motivo) VALUES($1,$2,$3,$4,$5,$6)',
         [
           sid,
@@ -154,14 +154,14 @@ export function instalar(app, pool, requireAuth) {
       );
     } else if (accion !== 'pdf') return res.sendStatus(404);
     p.decisiones = (
-      await pool.query('SELECT * FROM testigos.decision WHERE sesion=$1 ORDER BY id', [sid])
+      await testigosPool.query('SELECT * FROM testigos.decision WHERE sesion=$1 ORDER BY id', [sid])
     ).rows;
     if (accion === 'revisar') return res.json(p);
     const id = randomUUID(),
       snapshot = JSON.stringify({ ...p, id, autor: user.id, emitido: new Date() }),
       h = hash(snapshot);
     const pdf = await anexo(JSON.parse(snapshot), h);
-    await pool.query('INSERT INTO testigos.anexo VALUES($1,$2,$3,$4,$5,$6)', [
+    await testigosPool.query('INSERT INTO testigos.anexo VALUES($1,$2,$3,$4,$5,$6)', [
       id,
       sid,
       snapshot,
