@@ -107,6 +107,23 @@ export async function anexo(p, h) {
           : 'Pendiente',
       );
     }
+    const suficiencia = p.suficiencia_captura?.[u.id_uhv];
+    if (suficiencia) {
+      linea(`Captura asistida · ${suficiencia.registros_totales} registros · ${suficiencia.registros_unicos} únicos · ${suficiencia.pendientes_revision} pendientes · ${suficiencia.aceptados}/${suficiencia.umbral} aceptados · ${suficiencia.rechazados_o_descartados} rechazados o descartados`);
+      linea(suficiencia.alertas.join(' '));
+    }
+    const captura = (p.captura_asistida || []).filter(c => c.id_uhv === u.id_uhv);
+    if (captura.length) {
+      if (doc.y > 490) doc.addPage();
+      titulo('Anuncios de oferta seleccionados');
+      for (const c of captura) {
+        if (doc.y > 500) doc.addPage();
+        linea(`Anuncio de oferta · ${c.portal} · Consulta ${c.consulta}\n${c.url}`);
+        linea(`${c.precio} EUR · ${c.m2} m² · ${c.precio_eur_ha} EUR/ha · Distancia ${c.distancia_km == null ? 'sin comprobar' : c.distancia_km + ' km'}`);
+        if (c.hash_sha256) linea('SHA-256 de la evidencia: ' + c.hash_sha256);
+        linea(c.alertas.join(' ') + '\nMotivo de inclusión: ' + c.motivo + ' · Revisor ' + c.revisor + ' · ' + c.revisado);
+      }
+    }
   }
   doc.end();
   return done;

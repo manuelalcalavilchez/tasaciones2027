@@ -1,0 +1,11 @@
+{
+  "rango": [0.3, 2.5],
+  "pesos": {"distancia": 4, "superficie": 3, "cultivo": 2, "regimen": 1},
+  "distancia_km": 50,
+  "umbral": 6,
+  "portales": [
+    {"id":"idealista","nombre":"idealista","dominio":"idealista.com","especificos":{"almeria":"https://www.idealista.com/venta-terrenos/almeria-provincia/"},"categoria":"terrenos en venta"},
+    {"id":"milanuncios","nombre":"Milanuncios","dominio":"milanuncios.com","categoria":"fincas rústicas en venta"},
+    {"id":"cocampo","nombre":"Cocampo","dominio":"cocampo.com","municipios":{"almeria/almeria":"https://www.cocampo.com/es/es/explorar/comprar/fincas-rusticas/espana/andalucia/almeria/almeria/"},"categoria":"fincas rústicas en venta"}
+  ]
+}

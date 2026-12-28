@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { perfil, escalonar } from './motor.js';
 import { anexo } from './pdf.js';
+import { capturaParaPdf, instalarCaptura } from './captura.js';
 
 const hash = (x) => createHash('sha256').update(x).digest('hex');
 const consulta = `WITH origen AS (SELECT ST_SetSRID(ST_Point($1,$2),4326)::geography AS g)
@@ -23,6 +24,7 @@ export function instalar(app, pool, requireAuth, testigosPool = pool, enabled = 
     res.json({ activo: Boolean(testigosPool) && enabled && habilitado(req.session.user) }),
   );
   if (!enabled || !testigosPool) return;
+  instalarCaptura(app, testigosPool, requireAuth, habilitado);
   function ruta(path, fn) {
     app.post(base + path, requireAuth, async (req, res, next) => {
       if (!habilitado(req.session.user)) return res.sendStatus(403);
@@ -157,8 +159,9 @@ export function instalar(app, pool, requireAuth, testigosPool = pool, enabled = 
       await testigosPool.query('SELECT * FROM testigos.decision WHERE sesion=$1 ORDER BY id', [sid])
     ).rows;
     if (accion === 'revisar') return res.json(p);
+    const captura = await capturaParaPdf(testigosPool, p, user.id);
     const id = randomUUID(),
-      snapshot = JSON.stringify({ ...p, id, autor: user.id, emitido: new Date() }),
+      snapshot = JSON.stringify({ ...p, ...captura, id, autor: user.id, emitido: new Date() }),
       h = hash(snapshot);
     const pdf = await anexo(JSON.parse(snapshot), h);
     await testigosPool.query('INSERT INTO testigos.anexo VALUES($1,$2,$3,$4,$5,$6)', [
