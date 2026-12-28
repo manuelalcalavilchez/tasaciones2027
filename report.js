@@ -309,6 +309,12 @@ function renderFirma(doc, firma) {
 }
 
 // Norte y escala gráfica sobre la ortofoto (absolutas solo aquí, T01/T07).
+function escalaImpresa(info) {
+  if (!info?.ancho_terreno_m) return info;
+  const scale=Math.round(info.ancho_terreno_m/(CONTENT_WIDTH*0.0254/72));
+  return {...info,escala_texto:'1:'+scale.toLocaleString('es-ES')};
+}
+
 function drawMapDecorations(doc, mapaInfo, box) {
   const [x, y, width, height] = box;
   // Norte: el WMS EPSG:3857 se sirve con el norte hacia arriba.
@@ -528,9 +534,9 @@ export async function buildLotPdf(lot, analysisRows = [], options = {}) {
   const date = options.generatedAt ? new Date(options.generatedAt) : new Date();
   const geometry = lot.geometry_geojson;
   let map = options.map;
-  let failure = null;
+  let failure = options.mapError || null;
   if (geometry && map === undefined && !options.skipMap) {
-    try { map = await fetchPnoaMap(geometry); } catch (error) { failure = error.message; }
+    try { map = await fetchPnoaMap(geometry,1500,1500); } catch (error) { failure = error.message; }
   }
   const doc = new PDFDocument({size:'A4',bufferPages:true,margins:{top:MARGIN,left:MARGIN,right:MARGIN,bottom:64},
     info:{Title:'Dossier agrario · '+safe(lot.id),CreationDate:date}});
@@ -585,11 +591,11 @@ export async function buildLotPdf(lot, analysisRows = [], options = {}) {
   doc.addPage();
   sectionTitle(doc,'Cartografía y trazabilidad',model.tipo==='sigpac'?'Unión de recintos SIGPAC seleccionados':'Unión de parcelas catastrales INSPIRE');
   if (map?.buffer) {
-    const box=[MARGIN,doc.y,CONTENT_WIDTH,300];
+    const box=[MARGIN,doc.y,CONTENT_WIDTH,CONTENT_WIDTH];
     doc.image(map.buffer,box[0],box[1],{width:box[2],height:box[3]});
     if (geometry) drawMapOverlay(doc,{bbox:map.mapa?.bbox || map.bbox},geometry,box);
-    drawMapDecorations(doc,map.mapa || map,box);
-    doc.y=box[1]+310;
+    drawMapDecorations(doc,escalaImpresa(map.mapa || map),box);
+    doc.y=box[1]+box[3]+10;
     paragraph(doc,'© IGN / CNIG · PNOA. Fecha de vuelo no disponible en la imagen WMS.',small);
   } else paragraph(doc,'PNOA no disponible · '+(failure || map?.motivo || 'Sin imagen guardada ni respuesta WMS.'),small);
   const dates = xs=>[...new Set(xs.filter(Boolean).map(x=>formatEsDate(x)))].join(', ') || 'N/D';
@@ -614,17 +620,17 @@ export async function buildCadastralPdf(analysis, options = {}) {
   const geometry = analysis.geometry_geojson || data.geometry || null;
   const generatedAt = options.generatedAt ? new Date(options.generatedAt) : new Date();
   let map = null;
-  let mapError = null;
+  let mapError = options.mapError || null;
   if (options.map !== undefined) map = options.map;
   else if (geometry && !options.skipMap) {
     // fetchPnoaMap delega en obtenerMapaParcela (mapa-parcela.js, WMS PNOA
     // validado con caché) y devuelve su resultado en map.mapa: escala,
     // centroide, atribución y fecha de consulta para el pie del mapa.
-    try { map = await fetchPnoaMap(geometry); } catch (error) { map = null; mapError = error.message; }
+    try { map = await fetchPnoaMap(geometry,1500,1500); } catch (error) { map = null; mapError = error.message; }
   }
   if (map && map.estado === 'no_disponible') { mapError = map.motivo || mapError; }
-  const mapaInfo = map?.mapa || (map && (map.centroide || map.escala_texto) ? map : null)
-    || options.mapaInfo || null;
+  const mapaInfo = escalaImpresa(map?.mapa || (map && (map.centroide || map.escala_texto) ? map : null)
+    || options.mapaInfo || null);
   if (map && !map.buffer) map = null;
   const salida = salidaDe(data, analysis);
   const informeId = options.informeId || options.informe?.id || data.informeId || analysis.informe_id || null;
@@ -901,12 +907,12 @@ export async function buildCadastralPdf(analysis, options = {}) {
       { emptyText: 'No constan subparcelas en los datos guardados: queda como no comprobado en esta generación, no como ausencia acreditada.' });
 
     // --- Mapa y trazabilidad ----------------------------------------------
-    if (map) ensureSpace(doc, 440); // titular + ortofoto, juntos
+    if (map) ensureSpace(doc, 610); // titular + ortofoto, juntos
     sectionTitle(doc, 'Contexto cartográfico',
       'Geometría parcelaria INSPIRE y ortofotografía PNOA cuando el servicio está disponible.');
     if (map) {
-      ensureSpace(doc, 375);
-      const mapBox = { x: MARGIN, y: doc.y, width: CONTENT_WIDTH, height: 345 };
+      ensureSpace(doc, 530);
+      const mapBox = { x: MARGIN, y: doc.y, width: CONTENT_WIDTH, height: CONTENT_WIDTH };
       doc.image(map.buffer, mapBox.x, mapBox.y, { width: mapBox.width, height: mapBox.height });
       if (geometry) drawMapOverlay(doc, { bbox: mapaInfo?.bbox || map.bbox }, geometry, [mapBox.x, mapBox.y, mapBox.width, mapBox.height]);
       drawMapDecorations(doc, mapaInfo || map, [mapBox.x, mapBox.y, mapBox.width, mapBox.height]);

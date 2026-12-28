@@ -1,3 +1,5 @@
+import {accessLogger,historyHandler,pruneHistory} from './access-history.js';
+import {dossierZip} from './dossier-zip.js';
 import { buildDossier } from './dossier.js';
 import {thunderbit} from './testigos/thunderbit.js';
 import {normalizeListing,normalizeStatisticsRow} from './market-data/normalization.js';
@@ -437,6 +439,7 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
+app.use(accessLogger(pool,SESSION_SECRET));
 installDemo(app, {CESIUM_BASE_URL,OFFICIAL_SOURCE_RESOURCES,createLot, normaliseReference, fetchCadastralData, normalizeAssumptionsWithSalida,
   publicAnalysisData, buildSalidaPayload, validatePreTasacion, buildLotPdf, buildCadastralPdf,
   analyzeTerritorialContext, fetchSigpacAnalysis});
@@ -482,6 +485,7 @@ app.use('/api', (req, res, next) => {
 
 app.get('/api/auth/verify', requireAuth, (_req, res) => res.status(204).end());
 
+app.get('/api/admin/access-history', requireAuth, requireAdmin, historyHandler(pool));
 app.get('/api/admin/users', requireAuth, requireAdmin, async (_req, res, next) => {
   try {
     const result = await pool.query(
@@ -1068,7 +1072,8 @@ app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, n
     }
     const documentedAnalysis = await attachSourceDocuments(row, req.session.user.id);
     const reportId = randomUUID();
-    const pdf = await buildCadastralPdf(documentedAnalysis, { informeId: reportId });
+    const bundle = req.query.format === 'zip' ? await dossierZip(documentedAnalysis, undefined, reportId) : null;
+    const pdf = bundle?.pdf ?? await buildCadastralPdf(documentedAnalysis, { informeId: reportId });
     const fileName = `dossier-catastral-${row.parcel_reference}.pdf`;
     const archivo = await archivarReporteDb(pool, { id: reportId, tipo: 'cadastral', entidad: row.id,
       usuario: req.session.user.id, fileName, pdf, tipoSalida: 'dossier_sin_valor',
@@ -1076,6 +1081,10 @@ app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, n
       snapshot: { analysisId: row.id, data: publicAnalysisData(documentedAnalysis.data), geometry: row.geometry_geojson, createdAt: row.created_at } });
     res.setHeader('X-Content-SHA256', archivo.hashSha256);
     await audit(req, 'generate_pdf', 'cadastral_analysis', row.id, { reportId, fileName, byteLength: pdf.length });
+    if (bundle) {
+      res.removeHeader('X-Content-SHA256');
+      return res.attachment('dossier-'+reportId+'.zip').send(bundle.zip);
+    }
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
     res.setHeader('Content-Length', String(pdf.length));
@@ -1243,7 +1252,8 @@ app.get('/api/cadastre/lots/:id/report.pdf', requireAuth, async (req, res, next)
     }
     const documentedMembers = await Promise.all(members.map(member => attachSourceDocuments(member, req.session.user.id)));
     const reportId = randomUUID();
-    const pdf = await buildLotPdf(lot, documentedMembers, { informeId: reportId });
+    const bundle = req.query.format === 'zip' ? await dossierZip(lot, documentedMembers, reportId) : null;
+    const pdf = bundle?.pdf ?? await buildLotPdf(lot, documentedMembers, { informeId: reportId });
     const fileName = `informe-lote-agrario-${safeDownloadName(lot.name, 'lote').replace(/\.pdf$/i, '')}.pdf`;
     const archivo = await archivarReporteDb(pool, { id: reportId, tipo: 'lot', entidad: lot.id,
       usuario: req.session.user.id, fileName, pdf, tipoSalida: 'dossier_sin_valor',
@@ -1251,6 +1261,10 @@ app.get('/api/cadastre/lots/:id/report.pdf', requireAuth, async (req, res, next)
       snapshot: { lot: { id: lot.id, data: publicAnalysisData(lot.data), geometry: lot.geometry_geojson }, members: documentedMembers.map(member => ({ id: member.id, data: publicAnalysisData(member.data), geometry: member.geometry_geojson })) } });
     res.setHeader('X-Content-SHA256', archivo.hashSha256);
     await audit(req, 'generate_pdf', 'cadastral_lot', lot.id, { reportId, fileName, byteLength: pdf.length, memberCount: members.length });
+    if (bundle) {
+      res.removeHeader('X-Content-SHA256');
+      return res.attachment('dossier-'+reportId+'.zip').send(bundle.zip);
+    }
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${safeDownloadName(fileName)}"`);
     res.setHeader('Content-Length', String(pdf.length));
@@ -1798,6 +1812,7 @@ app.use((error, _req, res, _next) => {
 });
 
 migrate().then(() => {
+  pruneHistory(pool);
   if(retireGuests) setInterval(() => purgeExpiredWorkspaces().catch(()=>console.error('Error al retirar sesiones temporales')),900000).unref();
   app.listen(PORT, '0.0.0.0', () => console.log('Tasaciones API escuchando en ' + PORT));
 }).catch(error => {
