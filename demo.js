@@ -1,3 +1,4 @@
+import {buildDossier} from './dossier.js';
 import {thunderbit} from './testigos/thunderbit.js';
 import {practice} from './practice.js';
 import {buildSigpacFeatureCollection} from './source-documents.js';
@@ -140,6 +141,11 @@ export function installDemo(app, services) {
         return res.json({...present(row),validation:{...services.validatePreTasacion(data),salida:services.buildSalidaPayload(data)}});
       }
       if(action==='report.pdf'&&req.method==='GET'){
+        if(req.query.format==='json'){
+          const members=group ? row.member_analysis_ids.map(i=>analyses.get(i)) : undefined;
+          if(members?.some(member=>!member)) return res.status(409).json({detail:'Faltan parcelas del lote.'});
+          return res.attachment('dossier-agrario.json').json({...buildDossier(row,members), generado:new Date().toISOString()});
+        }
         if(reports.size>=4) return res.status(429).json({detail:'Máximo de cuatro PDF por sesión pública.'});
         const rid=randomUUID(), opts={informeId:rid};
         const pdf=group?await services.buildLotPdf(row,row.member_analysis_ids.map(i=>analyses.get(i)),opts):await services.buildCadastralPdf(row,opts);

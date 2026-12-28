@@ -91,6 +91,14 @@ test('Demo temporal: sin privilegios, sin cruces de sesión, sin persistencia de
   assert.equal((await b(extract)).status,404);
   assert.deepEqual(await (await b('source-documents')).json(),[]);
   assert.equal((await (await a(extract)).json()).metadata.isOfficialOriginal,false);
+  const beforeJson=await (await a('reports')).json();
+  const jsonPath=path+'/report.pdf?format=json';
+  assert.equal((await b(jsonPath)).status,404);
+  const jsonReport=await a(jsonPath);
+  assert.match(jsonReport.headers.get('content-type'),/^application\/json/);
+  assert.match(jsonReport.headers.get('cache-control'),/no-store/);
+  assert.equal((await jsonReport.json()).parcelas[0].referencia,'30030A04400047');
+  assert.deepEqual(await (await a('reports')).json(),beforeJson);
   assert.equal((await a(path+'/report.pdf')).status,200);
   const [report]=await (await a('reports')).json();
   assert.deepEqual(await (await b('reports')).json(),[]);
