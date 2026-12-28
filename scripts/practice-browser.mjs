@@ -33,11 +33,13 @@ await page.click('#unified-process');
 await page.waitForSelector('#map-panel');
 await page.waitForSelector('#unified-process:enabled');
 await page.locator('a[href="/app/mercado-agrario.html"]').first().click();
+for(const [field,value] of Object.entries({provinceName:'Jaén',municipalityName:'Úbeda',cropGroup:'Olivar',sourceName:'Fuente de prueba',sourceReference:'123',transactionDate:'2025-01-01'})) await page.fill('#practice-market [name="'+field+'"]',value);
 await page.fill('[name="landAreaHa"]','2');
 await page.fill('[name="priceEur"]','10000');
 await page.click('#practice-market button');
 await page.waitForSelector('#market-transactions tr');
-await page.selectOption('#practice-market select','listings');
+await page.selectOption('#practice-market select[name="kind"]','listings');
+for(const [field,value] of Object.entries({provinceName:'Jaén',municipalityName:'Úbeda',cropGroup:'Olivar',sourceName:'Fuente de prueba',sourceReference:'123',transactionDate:'2025-01-01'})) await page.fill('#practice-market [name="'+field+'"]',value);
 await page.fill('[name="landAreaHa"]','3');
 await page.fill('[name="priceEur"]','15000');
 await page.click('#practice-market button');
@@ -54,11 +56,11 @@ await page.waitForSelector('#market-transaction-select option:nth-child(2)',{sta
 await page.click('#save-valuation');
 await page.getByText('Guardado correctamente.').waitFor();
 const [dl]=await Promise.all([page.waitForEvent('download'),page.click('#download-valuation-report')]);
-assert.equal(await dl.failure(),null);assert.match(dl.suggestedFilename(),/^simulacion-/);
+assert.equal(await dl.failure(),null);assert.match(dl.suggestedFilename(),/^valoracion-/);
 await page.click('a[href="/app/informes.html"]');
 await page.waitForSelector('a.report-download');
 const [dl2]=await Promise.all([page.waitForEvent('download'),page.click('a.report-download')]);
-assert.equal(await dl2.failure(),null);assert.match(dl2.suggestedFilename(),/^practica-/);console.log(width,'OK');
+assert.equal(await dl2.failure(),null);assert.match(dl2.suggestedFilename(),/^valoracion-/);console.log(width,'OK');
 await page.click('[data-logout-button]');
 await page.waitForURL('**/app/login.html*');
 }

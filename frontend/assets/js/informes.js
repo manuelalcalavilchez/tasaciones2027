@@ -87,9 +87,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const cadastral = report.reportType === 'cadastral';
       const isLot = report.reportType === 'lot';
       const outOfScope = report.outOfScope === true;
-      const label = report.practice ? 'Simulación sin validez' : outOfScope ? 'Historico fuera del ambito agrario' : cadastral ? 'Dossier agrario' : isLot ? 'Informe de lote agrario' : 'Hoja de tasacion agraria';
+      const label = report.publicSession ? 'Estimación rural' : outOfScope ? 'Historico fuera del ambito agrario' : cadastral ? 'Dossier agrario' : isLot ? 'Informe de lote agrario' : 'Hoja de tasacion agraria';
       const subtitle = outOfScope ? 'Solo consulta | no se regenera como informe agrario' : cadastral ? 'Analisis de finca rustica' : isLot ? 'Conjunto de parcelas / recintos' : 'Documentacion economica';
-      const download = (outOfScope || (report.reportType === 'valuation' && !report.practice)) ? '<span class="muted">No activado en despliegue dossier</span>' : '<a class="button small-button report-download" href="/api/reports/' + encodeURIComponent(report.id) + '/download">Descargar PDF</a>';
+      const download = (outOfScope || (report.reportType === 'valuation' && !report.publicSession)) ? '<span class="muted">No activado en despliegue dossier</span>' : '<a class="button small-button report-download" href="/api/reports/' + encodeURIComponent(report.id) + '/download">Descargar PDF</a>';
       return '<tr><td><strong>' + escapeHtml(label) + '</strong><small class="report-subtitle">' + escapeHtml(subtitle) + '</small><span class="report-filename">' + escapeHtml(report.fileName) + '</span></td>' +
         '<td>' + escapeHtml(report.referenceCatastral || '-') + '</td><td>' + escapeHtml(report.municipality || '-') + '</td>' +
         '<td>' + escapeHtml(formatDate(report.generatedAt)) + '</td><td>' + escapeHtml(formatBytes(report.byteLength)) + '</td><td>' + download + '</td></tr>';

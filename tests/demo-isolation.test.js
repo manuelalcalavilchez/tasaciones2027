@@ -50,8 +50,8 @@ test('Demo temporal: sin privilegios, sin cruces de sesión, sin persistencia de
   assert.equal((await b('thunderbit','POST',{id,preview:true})).status,404);
   for(const kind of ['transactions','listings']){
     const url='market/'+kind;
-    assert.equal((await a(url,'POST',{landAreaHa:2,priceEur:10000})).status,201);
-    assert.equal((await (await a(url)).json())[0].practice,true);
+    assert.equal((await a(url,'POST',{landAreaHa:2,priceEur:10000,provinceName:'Jaén',municipalityName:'Úbeda',cropGroup:'Olivar',sourceName:'Registro de prueba',sourceReference:'123',transactionDate:'2025-01-01'})).status,201);
+    assert.equal((await (await a(url)).json())[0].publicSession,true);
     assert.deepEqual(await (await b(url)).json(),[]);
   }
   assert.equal((await a('market/sources','POST',{})).status,403);
@@ -69,10 +69,16 @@ test('Demo temporal: sin privilegios, sin cruces de sesión, sin persistencia de
   const pdf=await a(sheet+'/report.pdf');
   assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
   const [simulation]=await (await a('reports')).json();
-  assert.equal(simulation.practice,true);
+  assert.equal(simulation.publicSession,true);
   assert.equal((await b('reports/'+simulation.id+'/download')).status,404);
   assert.equal((await a('reports/'+simulation.id+'/download')).status,200);
-  for(let i=0;i<18;i++) assert.equal((await a('market/listings','POST',{landAreaHa:2,priceEur:100})).status,201);
+  assert.equal((await a('market/listings','POST',{landAreaHa:2,priceEur:100})).status,422);
+  const [record]=await (await a('market/transactions')).json();
+  assert.equal(record.provinceName,'Jaén');
+  assert.equal(record.priceEurHa,5000);
+  assert.equal(record.transactionDate,'2025-01-01');
+  assert.equal((await a('market/transactions','POST',record)).status,409);
+  for(let i=0;i<18;i++) assert.equal((await a('market/listings','POST',{...record,sourceReference:'oferta-'+i})).status,201);
   assert.equal((await a('market/listings','POST',{landAreaHa:2,priceEur:100})).status,429);
 
   assert.equal((await a(path)).status,200);

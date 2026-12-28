@@ -30,14 +30,21 @@
 
     <button type="button" class="button" data-logout-button>Cerrar sesión</button>
     <form id="practice-market" hidden>
-      <h2>Añadir un ejercicio de mercado</h2>
-      <p>Escenario ficticio en Almería. Las compraventas simuladas se pueden incorporar a la hoja rural como ejercicios.</p>
+      <h2>Registrar una operación de mercado</h2>
+      <p>Separa el precio anunciado del precio de cierre. Solo las compraventas pasan a la hoja rural para revisión.</p>
       <div class="app-form-grid">
-        <label>Tipo<select name="kind"><option value="transactions">Compraventa simulada</option><option value="listings">Oferta simulada</option></select></label>
-        <label>Superficie (ha)<input name="landAreaHa" type="number" required min="0.0001" max="1000000" step="0.0001"></label>
+        <label>Tipo<select name="kind"><option value="transactions">Compraventa</option><option value="listings">Oferta</option></select></label>
+        <label>Provincia<input name="provinceName" required maxlength="100"></label>
+        <label>Municipio<input name="municipalityName" required maxlength="100"></label>
+        <label>Cultivo o uso<input name="cropGroup" required maxlength="100"></label>
+        <label>Riego<select name="irrigationType"><option value="unknown">Sin confirmar</option><option value="dryland">Secano</option><option value="irrigated">Regadío</option><option value="mixed">Mixto</option></select></label>
+        <label>Fuente<input name="sourceName" required maxlength="100"></label>
+        <label>Referencia o URL pública<input name="sourceReference" required maxlength="200"></label>
+        <label>Fecha de operación u oferta<input name="transactionDate" type="date" required></label>
+        <label>Superficie (ha)<input name="landAreaHa"  type="number" required min="0.0001" max="1000000" step="0.0001"></label>
         <label>Precio (€)<input name="priceEur" type="number" required min="0.01" max="1000000000000" step="0.01"></label>
       </div>
-      <button type="submit" class="button primary">Añadir ejercicio</button>
+      <button type="submit" class="button primary">Guardar en esta sesión</button>
       <output aria-live="polite"></output>
     </form>
     <div class="market-intro">
@@ -110,7 +117,7 @@
     </section>
   </main>
 </div>
-<script src="/assets/js/app.js?v=privado6-practice1"></script>
-<script src="/assets/js/mercado-agrario.js?v=market-3"></script>
+<script src="/assets/js/app.js?v=privado6-sesion2"></script>
+<script src="/assets/js/mercado-agrario.js?v=sesion2-market-3"></script>
 </body>
 </html>

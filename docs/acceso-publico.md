@@ -1,12 +1,12 @@
-# Acceso público de práctica
+# Acceso público temporal
 
 Permanece desactivado salvo que TASACIONES_DEMO valga 1 al iniciar la API. Para apagarlo, retirar la variable o ponerla a 0 y reiniciar la API. El reinicio pierde los espacios en memoria. La portada consulta el estado y la API comprueba cada petición. No habilitar PUBLIC_ACCESS. La sesión normal solo conserva el identificador opaco del espacio de práctica.
 
 ## Qué puede hacer un invitado
 
 - Consultar fincas, lotes y mapas mediante las consultas públicas existentes. Abrir sus consultas temporales, descargar sus dosieres y el extracto técnico GeoJSON de SIGPAC cuando esté disponible. El relieve público depende de la malla disponible.
-- Introducir cifras ficticias para ofertas y compraventas en un escenario de Almería. Incorporar una operación a una clase de tierra para practicar. No se importan precios, anuncios, fuentes privadas ni compraventas documentadas. Los filtros estadísticos privados no se ofrecen.
-- Crear una hoja de ejercicio ligada a su análisis, editarla, guardar y recalcular con el motor rural. La hoja puede partir de un dossier sin valor porque solo genera una simulación. Marcar una casilla de verificación es una hipótesis del ejercicio. El resumen PDF señala expresamente la simulación y no es un informe profesional. Se descarga desde la hoja o desde Informes.
+- Registrar ofertas y compraventas por separado, con ubicación, fuente, referencia, cultivo, fecha, superficie e importe. Solo se ofrecen las operaciones propias de la sesión. La incorporación a la hoja queda pendiente de verificación.
+- Calcular la valoración rural sobre los datos del análisis y los aportados por el visitante. Descargar el resumen de métodos, fuentes y limitaciones en PDF desde la hoja o Informes. La estimación no sustituye una tasación profesional.
 
 ## Límites y condiciones
 

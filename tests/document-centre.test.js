@@ -222,7 +222,7 @@ test('document library labels historical out-of-scope records as read-only and h
   assert.match(server, /AS "outOfScope"/);
   assert.match(script, /report\.outOfScope === true/);
   assert.match(script, /Solo consulta | no se regenera como informe agrario/);
-  assert.match(script, /const download = \(outOfScope \|\| \(report\.reportType === 'valuation' && !report\.practice\)\) \? '<span class=/);
+  assert.match(script, /const download = \(outOfScope \|\| \(report\.reportType === 'valuation' && !report\.publicSession\)\) \? '<span class=/);
 });
 
 

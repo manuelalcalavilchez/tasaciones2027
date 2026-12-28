@@ -61,6 +61,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(!c.agrarianIncome && cropBudgets.length) cards.push(`<article><span>Presupuestos agrarios pendientes</span><strong>Sin calcular</strong><small>${cropBudgets.length} líneas no verificadas o incompletas; no intervienen en el valor.</small></article>`);
     if(c.agrarianIncome) cards.push(`<article><span>Renta neta agraria complementaria · ${c.agrarianIncome.cropCount} cultivos verificados · ${c.agrarianIncome.campaignCount} campañas</span><strong>${money(c.agrarianIncome.indicatedValueEur)}</strong><small>${money(c.agrarianIncome.netAnnualIncomeEur)} netos/año · ${Number(c.agrarianIncome.areaHa).toLocaleString('es-ES')} ha · ${c.agrarianIncome.capitalizationRatePct==null?'sin capitalizar':`tasa ${c.agrarianIncome.capitalizationRatePct}%`}</small>${(c.agrarianIncome.warnings||[]).map(w=>`<small>${esc(w)}</small>`).join('')}</article>`);
     if(c.cost) cards.push(`<article><span>Indicador de coste complementario · no integrado en artículo 49</span><strong>${money(c.cost.indicatedValueEur)}</strong><small>Costes declarados menos depreciación ${c.cost.depreciationPct}%</small></article>`);
+    if(c.comparisonNotice) cards.push('<article>'+esc(c.comparisonNotice)+'</article>');
     const rural=c.ruralArticle49;
     if(rural) cards.push(`<article class="rural-result-card"><span>Artículo 49 · ${rural.status==='incomplete'?'Incompleto':'Pendiente de revisión profesional'}</span><strong>${money(rural.article49.totalValueEur)}</strong><small>Tierra: menor entre comparación y actualización · Componentes 49.b y 49.c separados</small></article>`);
     $('#valuation-results').innerHTML=cards.length?cards.join(''):'<p class="muted">No hay datos suficientes para calcular un método.</p>';
@@ -211,7 +212,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = (current.practice?'simulacion-':'') + `valoracion-agraria-${String(current.referenceCatastral || current.id).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+      link.download = `valoracion-agraria-${String(current.referenceCatastral || current.id).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
       document.body.append(link);
       link.click();
       link.remove();

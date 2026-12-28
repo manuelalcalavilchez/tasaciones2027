@@ -121,7 +121,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const rows = await api('/api/market/transactions?' + queryString(filters));
       if (request !== latestTransactionsRequest) return;
       table.innerHTML = rows.map(row => `<tr><td>${esc(row.transactionDate || '—')}</td><td>${esc([row.municipalityName, row.provinceName].filter(Boolean).join(', ') || '—')}</td><td>${esc(row.cropGroup || '—')}</td><td>${money(row.landAreaHa, 3)}</td><td>${money(row.priceEur, 2)}</td><td>${euroHa(row.priceEurHa)}</td><td>${esc(row.sourceName)} · ${esc(row.sourceReference || row.id)}</td></tr>`).join('');
-      status.textContent = rows.length ? `${rows.length} compraventas documentadas` : 'Sin compraventas documentadas para estos filtros.';
+      status.textContent = rows.length ? `${rows.length} compraventas registradas` : 'Sin compraventas para estos filtros.';
     } catch (error) {
       if (request === latestTransactionsRequest) status.textContent = error.message;
     }
@@ -138,15 +138,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (options.status==='rejected') notices.push('Filtros provinciales incompletos.');
     $('#market-notices').textContent=notices.join(' ');
     const provinces = [...new Map(provinceStats.filter(r=>r.provinceCode).map(r=>[r.provinceCode,r.provinceName])).entries()];
-    const provinceOptions = provinces.length ? provinces : [['04','Almería']];
+    const guest = document.querySelector('#practice-market')?.hidden===false || (await api('/api/auth/me').catch(()=>({}))).role==='demo';
+    const own=guest?(await Promise.allSettled([api('/api/market/listings'),api('/api/market/transactions')])).flatMap(r=>r.value||[]):[];
+    const provinceOptions = guest ? [...new Map(own.map(r=>[r.provinceCode,r.provinceName]))] : provinces.length ? provinces : [['04','Almería']];
     for (const id of ['market-province','listing-province']) {
       const select = $('#' + id);
       const first = '<option value="">Todas</option>';
       select.innerHTML = first + provinceOptions.map(([code,name])=>'<option value="' + esc(code) + '">' + esc(name) + '</option>').join('');
-      if (provinceOptions.some(([code])=>code==='04')) select.value='04';
+      if (!guest && provinceOptions.some(([code])=>code==='04')) select.value='04';
     }
     populateOptions(provinceStats, $('#market-crop'), 'cropGroup', 'cropName');
-    populateOptions(provinceStats, $('#listing-crop'), 'cropGroup', 'cropName');
+    if(guest) populateOptions(own.map(r=>({...r,cropName:r.cropGroup})), $('#listing-crop'), 'cropGroup', 'cropName');
+    else populateOptions(provinceStats, $('#listing-crop'), 'cropGroup', 'cropName');
     await Promise.all([loadStats(),loadListings(),loadTransactions()]);
   }
   $('#market-province').addEventListener('change', loadStats);

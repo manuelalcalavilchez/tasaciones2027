@@ -86,7 +86,7 @@ export function installDemo(app, services) {
       if(room.busy||active>=3||room.budget<1) return res.sendStatus(429);
       room.busy=true; active++; room.budget--;
       try{return await practice(req,res,room,route);}
-      catch{return res.status(422).json({detail:'No se pudo completar el ejercicio.'});}
+      catch{return res.status(422).json({detail:'No se pudo procesar los datos.'});}
       finally{room.busy=false;active--;}
     }
     if(!(match||validation||batch||create||lot)) return res.sendStatus(403);

@@ -111,16 +111,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const notice=document.createElement('section');
         notice.className='panel';
         const until=new Date(user.expiresAt).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
-        notice.textContent='Práctica hasta las '+until+'. Solo esta sesión. Mercado y valoración son simulaciones sin validez. No introduzcas datos personales ni confidenciales. ';
+        notice.textContent='Sesión temporal hasta las '+until+'. Descarga tus informes antes de salir. Los datos se eliminan al terminar la sesión. Evita datos personales. ';
         const link=document.createElement('a');
         link.href='/app/valoracion-rural.html';
         link.textContent='Valoración rural';
         notice.append(link);
         main?.prepend(notice);
         const loadTransactions=document.querySelector('#load-market-transactions');
-        if(loadTransactions) loadTransactions.textContent='Buscar compraventas simuladas';
+        if(loadTransactions) loadTransactions.textContent='Buscar mis compraventas';
         const download=document.querySelector('#download-valuation-report');
-        if(download) download.textContent='Descargar simulación PDF';
+        if(download) download.textContent='Descargar valoración PDF';
         setTimeout(()=>location.replace('/app/login.html'),Math.max(0,user.expiresAt-Date.now()));
         window.addEventListener('pageshow',e=>{if(e.persisted) location.reload();});
         if(!['/app/analisis-catastral.html','/app/informes.html','/app/mercado-agrario.html','/app/valoracion-rural.html'].includes(location.pathname))
@@ -131,9 +131,9 @@ document.addEventListener('DOMContentLoaded', () => {
           document.querySelector('.market-intro')?.remove();
           document.querySelector('.market-panel')?.setAttribute('hidden','');
           document.querySelector('.market-live-status')?.setAttribute('hidden','');
-          document.querySelector('#market-transactions-heading').textContent='Compraventas simuladas';
-          document.querySelector('.market-page h1').textContent='Mercado · ejercicios ficticios';
-          document.querySelector('.market-page h1 + p').textContent='Sin estadísticas privadas ni operaciones reales. Usa cifras inventadas para practicar.';
+          document.querySelector('#market-transactions-heading').textContent='Compraventas aportadas';
+          document.querySelector('.market-page h1').textContent='Mercado agrario';
+          document.querySelector('.market-page h1 + p').textContent='Registra tus fuentes y revisa los precios antes de utilizarlos en una valoración.';
           form.addEventListener('submit',async e=>{
             e.preventDefault();
             const btn=form.querySelector('button');
@@ -141,10 +141,16 @@ document.addEventListener('DOMContentLoaded', () => {
             const {kind,...data}=Object.fromEntries(new FormData(form));
             try {
               const r=await fetch('/api/market/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-              if(!r.ok) throw Error('No se pudo añadir. Revisa los valores y el límite de 20 ejercicios.');
+              if(!r.ok) throw Error((await r.json().catch(()=>null))?.detail || 'No se pudo registrar la operación.');
+              for(const [id,field] of [['listing-province','provinceName'],['listing-crop','cropGroup']]){
+                const select=document.getElementById(id);
+                const value=data[field].trim();
+                if(!Array.from(select.options).some(o=>o.value===value)) select.add(new Option(value,value));
+                select.value='';
+              }
               form.reset();
               document.querySelector('#listing-search').click();
-              form.querySelector('output').textContent='Ejercicio añadido. Revisa los filtros para verlo.';
+              form.querySelector('output').textContent='Operación registrada. Revisa los filtros para verlo.';
             }catch(err){form.querySelector('output').textContent=err.message;}
             finally{btn.disabled=false;}
           });
