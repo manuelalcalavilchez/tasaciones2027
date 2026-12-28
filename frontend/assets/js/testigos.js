@@ -1,4 +1,5 @@
 import { muestra } from './muestra.js';
+import { montarCaptura } from './testigos-captura.js?v=1';
 const boton = document.querySelector('#buscar-testigos');
 const proceso = document.querySelector('#unified-process');
 const sincronizar = () => {
@@ -112,6 +113,7 @@ function pintar(p, i = 0, orden = 'similitud') {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     });
+  let capturaMapa;
   if (window.L && u.centro) {
     const el = nodo(salida, 'div', '');
     el.style.cssText = 'height:240px;background:#edf3ee;margin:12px 0';
@@ -128,9 +130,12 @@ function pintar(p, i = 0, orden = 'similitud') {
             c.id + ' · ' + (c.revision?.accion || 'Pendiente') + ' · ' + Math.round(c.metros) + ' m',
           ).textContent,
         );
-    mapa.fitBounds(grupo.getBounds(), { padding: [15, 15], maxZoom: 17 });
+    if (grupo.getBounds().isValid()) mapa.fitBounds(grupo.getBounds(), { padding: [15, 15], maxZoom: 17 });
+    else mapa.setView([u.centro[1], u.centro[0]], 14);
     L.control.scale({ imperial: false }).addTo(mapa);
+    capturaMapa = L.layerGroup().addTo(mapa);
   }
+  montarCaptura(salida, p, u, capturaMapa);
   if (!lista.length) {
     nodo(
       salida,

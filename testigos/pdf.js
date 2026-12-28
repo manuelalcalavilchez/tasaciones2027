@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { muestra } from '../frontend/assets/js/muestra.js';
+import { resumen } from './captura.js';
 
 function mapa(doc, p, u) {
   const formas = p.parcelas.flatMap((x) => {
@@ -106,6 +107,19 @@ export async function anexo(p, h) {
           ? [c.revision.accion, c.revision.motivo, c.revision.autor, c.revision.fecha].join(' · ')
           : 'Pendiente',
       );
+    }
+    const captura = (p.captura_asistida || []).filter(c => c.id_uhv === u.id_uhv);
+    if (captura.length) {
+      if (doc.y > 490) doc.addPage();
+      titulo('Anuncios de oferta seleccionados');
+      linea(resumen(captura).alertas.join(' '));
+      for (const c of captura) {
+        if (doc.y > 500) doc.addPage();
+        linea(`Anuncio de oferta · ${c.portal} · Consulta ${c.consulta}\n${c.url}`);
+        linea(`${c.precio} EUR · ${c.m2} m² · ${c.precio_eur_ha} EUR/ha · Distancia ${c.distancia_km == null ? 'sin comprobar' : c.distancia_km + ' km'}`);
+        if (c.hash_sha256) linea('SHA-256 de la evidencia: ' + c.hash_sha256);
+        linea(c.alertas.join(' ') + '\nMotivo de inclusión: ' + c.motivo + ' · Revisor ' + c.revisor + ' · ' + c.revisado);
+      }
     }
   }
   doc.end();
