@@ -11,6 +11,8 @@ COPY --chown=node:node database/migrations/20261225_informes_emitidos.sql ./
 COPY --chown=node:node market-data ./market-data
 COPY --chown=node:node valuation-engine ./valuation-engine
 RUN mkdir -p /app/data/source-documents /documents && chown -R node:node /app/data /documents
+COPY --chown=node:node testigos ./testigos
+COPY --chown=node:node frontend/assets/js/muestra.js ./frontend/assets/js/
 USER node
 EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=5 CMD node -e "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
