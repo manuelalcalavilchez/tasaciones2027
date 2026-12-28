@@ -24,3 +24,17 @@ test('Solo consulta perfiles propios, filtra enlaces y no devuelve la clave',asy
  await thunderbit(req,res,rows,async()=>new Response(null,{status:401}));
  assert.equal(res.code,422);
 });
+test('Autorización externa: conserva diagnóstico y descarta datos sensibles',async()=>{
+ const key='tb_'+'a'.repeat(32);
+ const req={body:{key,query:queries(rows).options[0]}};
+ const res={status(n){assert.equal(n,422);return this},json(x){return x}};
+ for (const [status,error,expected] of [[401,{code:'API_KEY_NOT_FOUND'},'API_KEY_NOT_FOUND'],[401,{status:'API_KEY_REVOKED'},'API_KEY_REVOKED'],[403,{code:key},'THUNDERBIT_AUTH'],[401,null,'THUNDERBIT_AUTH']]) {
+   const result=await thunderbit(req,res,rows,async(url,o)=>{
+     assert.equal(o.headers.Authorization,'Bearer '+key);
+     return error?Response.json({error:{...error,message:key}},{status}):new Response(null,{status});
+   });
+   assert.equal(result.code,expected);
+   assert.equal(result.providerStatus,status);
+   assert.ok(!JSON.stringify(result).includes(key));
+ }
+});

@@ -43,6 +43,7 @@ export function installDemo(app, services) {
       return req.session.destroy(()=>res.sendStatus(204));
     }
     if(!enabled || !room || room.until<=Date.now()) return res.sendStatus(401);
+    if(route==='GET /testigos') return res.json({activo:false});
     if(route==='GET /auth/verify') return res.sendStatus(204);
     if(route==='GET /auth/me') return res.json({role:'demo',practiceContext:room.context,expiresAt:room.until,marketEnabled:true,dossierOnly:false,email:'Acceso público · 30 min'});
     if(route==='GET /map-config') return res.json({demo:true,baseUrl:services.CESIUM_BASE_URL,configured:false,message:'Vista 3D sin elevación. Consulta el análisis del relieve en los resultados.'});

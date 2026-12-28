@@ -42,6 +42,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!response.ok || !data) throw new Error(data?.detail || 'Consulta no disponible. Comprueba tu sesión o vuelve a intentarlo más tarde.');
       return data;
     };
+    key.oninput = () => {
+      key.value=key.value.trim().replace(/^Bearer\s+/i,'');
+      key.setCustomValidity(!key.value || /^tb_[a-fA-F0-9]{32}$/.test(key.value) ? '' : 'Comprueba la clave completa, sin comillas ni texto adicional.');
+    };
+    key.setCustomValidity('');
     dialog.onclose = () => { controller.abort(); key.value=''; results.replaceChildren(); form.onsubmit=null; };
     el('close').onclick = () => dialog.close();
     select.disabled=false; select.replaceChildren(); results.replaceChildren(); el('note').textContent='';

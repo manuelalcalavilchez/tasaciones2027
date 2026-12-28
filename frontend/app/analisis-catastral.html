@@ -131,8 +131,8 @@
 <label for="tb-query">Consulta que se enviará a Thunderbit</label>
 <select id="tb-query" style="display:block;width:100%;margin:8px 0 16px" required></select>
 <label for="tb-key">Clave API de Thunderbit</label>
-<input id="tb-key" style="display:block;width:100%;margin:8px 0" type="password" placeholder="tb_…" autocomplete="off" required maxlength="35" pattern="tb_[a-fA-F0-9]{32}" title="tb_ seguido de 32 caracteres hexadecimales">
-<p class="muted">Solo para esta búsqueda. La aplicación no guarda la clave. <a href="https://app.thunderbit.com/console" target="_blank" rel="noopener noreferrer">Obtener clave</a></p>
+<input id="tb-key" style="display:block;width:100%;margin:8px 0" type="password" placeholder="tb_…" autocomplete="off" required pattern="tb_[a-fA-F0-9]{32}" title="tb_ seguido de 32 caracteres hexadecimales">
+<p class="muted">Pega la clave completa de la consola API (tb_ y 32 caracteres hexadecimales). Solo para esta búsqueda. La aplicación no guarda la clave. <a href="https://app.thunderbit.com/console" target="_blank" rel="noopener noreferrer">Obtener clave</a></p>
 <button class="button primary" disabled id="tb-go">Buscar hasta 10 resultados</button>
 </form>
 <p id="tb-note"></p><p role="status" id="tb-status"></p>
@@ -183,7 +183,7 @@
 <script src="/assets/vendor/leaflet/leaflet.js"></script>
 <script src="/assets/js/finalidad-sesion.js"></script><script src="/assets/js/app.js?v=privado6-sesion2"></script>
 <script src="/assets/js/kml-export.js?v=kml-parcelas-v1"></script>
-<script src="/assets/js/coverage-registry.js?v=cobertura-espana-v1"></script><script src="/assets/js/parcel-plots.js"></script><script src="/assets/js/cadastre.js?v=fincas5-sigpac2"></script>
+<script src="/assets/js/coverage-registry.js?v=cobertura-espana-v1"></script><script src="/assets/js/parcel-plots.js"></script><script src="/assets/js/cadastre.js?v=fincas5-tbauth"></script>
 <script type="module" src="/assets/js/testigos.js?v=captura-1"></script>
 <script src="/assets/js/relieve3d.js?v=fincas5"></script>
 </body>

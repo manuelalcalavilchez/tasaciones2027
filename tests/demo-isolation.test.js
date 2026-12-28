@@ -45,6 +45,8 @@ test('Demo temporal: sin privilegios, sin cruces de sesión, sin persistencia de
   assert.deepEqual(await (await b('cadastre/analyses?mine=1')).json(),[]);
   for(const path of ['market/listings/foreign/history','admin/users','testigos/config'])
     assert.equal((await b(path)).status,403);
+  assert.deepEqual(await (await a('testigos')).json(),{activo:false});
+  assert.equal((await a('testigos','POST',{})).status,403);
   const path='cadastre/analyses/'+id;
   assert.equal((await a('thunderbit','POST',{id,preview:true})).status,200);
   assert.equal((await b('thunderbit','POST',{id,preview:true})).status,404);
