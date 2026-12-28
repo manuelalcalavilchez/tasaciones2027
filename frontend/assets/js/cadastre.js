@@ -1060,11 +1060,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const error = await response.json().catch(() => ({}));
         throw new Error(error.detail || 'No se pudo generar el informe PDF.');
       }
+      const expected = format === 'json' ? 'application/json' : 'application/pdf';
+      if (response.headers.get('content-type')?.split(';')[0].trim() !== expected) {
+        throw new Error('El servidor no ha devuelto un '+format.toUpperCase()+' válido. Actualiza la página y comprueba la sesión.');
+      }
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       const title = isLot
-        ? document.querySelector('#lot-result-name')?.textContent || 'lote-agrario'
+        ? entityId
         : document.querySelector('#result-reference')?.textContent || 'finca-rustica';
       const prefix = isLot ? 'informe-lote-agrario' : 'informe-agrario';
       link.href = url;
