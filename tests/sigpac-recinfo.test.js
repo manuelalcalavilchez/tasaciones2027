@@ -40,6 +40,8 @@ test('enriquecimiento recinfo únicamente de recintos realmente intersectados; e
   assert.equal(r.cultivo_declarado,null);
   assert.equal(r.campana,null);
   assert.equal(updated.estado,'parcial');
+  assert.match(updated.avisos.join(' '),/sin año de campaña del recinto/);
+  assert.doesNotMatch(updated.avisos.join(' '),/sin uso|sin superficie/);
   assert.equal(r.atributos_recinfo.url,requests[0]);
   assert.equal(sup.sources[0].status,'ok');
   assert.equal(principal.recinfo,undefined);

@@ -636,7 +636,10 @@ export function analyzeSigpacFeatures(recintoFeatures = [], cropFeatures = [], p
   };
   const campana = principal?.campana ?? null;
   const incompletos = recintos.filter(r => r.estado_atributos !== 'correcto');
-  if (incompletos.length) avisos.push(`${incompletos.length} de ${recintos.length} recintos sin uso, superficie o campaña confirmados.`);
+  for (const [field,label] of [['uso_sigpac','uso'],['superficie_recinto','superficie'],['campana','año de campaña del recinto']]) {
+    const count = incompletos.filter(r => r.atributos_estado[field] !== 'correcto').length;
+    if (count) avisos.push(`${count} de ${recintos.length} recintos sin ${label} disponible en SIGPAC.`);
+  }
   const estado = noCalculables.length || sumaSupera || incompletos.length || (principal && principal.estado_atributos !== 'correcto') ? 'parcial' : 'correcto';
   return {
     estado,
@@ -743,11 +746,11 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
   if (truncated) warnings.push('La consulta SIGPAC ha alcanzado el límite de páginas o elementos; los resultados pueden estar incompletos.');
   if (recintoResult?.numberMatched !== null && recintoResult?.numberMatched !== undefined && recintoResult.numberMatched > recintoResult.features.length) warnings.push('La colección de recintos contiene más candidatos que los recuperados.');
   if (cropResult?.numberMatched !== null && cropResult?.numberMatched !== undefined && cropResult.numberMatched > cropResult.features.length) warnings.push('La colección de cultivos declarados contiene más candidatos que los recuperados.');
-  if (analisis.recinto_principal && analisis.recinto_principal.estado_atributos !== 'correcto') {
-    warnings.push('El recinto SIGPAC principal tiene atributos esenciales no disponibles en el servicio consultado (uso, superficie o campaña); estado parcial por atributo en atributos_estado.');
-  }
+  const campaignOnly = parcial && warnings.length === 1 && analisis.recintos.some(r=>!r.campana_recinto) &&
+    analisis.recintos.every(r=>r.uso_sigpac && r.superficie_recinto_oficial_m2>0);
   return {
     status,
+    campaignOnly,
     estado: parcial ? 'parcial' : 'correcto',
     queriedAt: accessedAt,
     fecha_consulta: accessedAt,

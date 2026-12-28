@@ -1171,7 +1171,7 @@ document.addEventListener('DOMContentLoaded', () => {
     li.dataset.state = st;
     const live=$('#map-progress');
     if(live && st==='running') live.textContent=li.children[1].textContent+'… '+msg;
-    li.querySelector('.step-state').textContent = st === 'done' ? '✓' : st === 'error' ? '✗' : st === 'running' ? '…' : '○';
+    li.querySelector('.step-state').textContent = st === 'done' ? '✓' : st === 'warning' ? '⚠' : st === 'error' ? '✗' : st === 'running' ? '…' : '○';
     li.querySelector('.step-message').textContent = msg ? `— ${msg}` : '';
   }
   function resetSteps() { ['catastro', 'mapa', 'relieve', 'sigpac', 'guardado'].forEach((s) => setStep(s, 'pending')); state.failed = []; const r = $('#process-retry'); if (r) r.hidden = true; }
@@ -1196,6 +1196,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if(step==='relieve' && result?.terrain?.preview)
       document.dispatchEvent(new CustomEvent('tasaciones:mdt',{detail:result.terrain.preview}));
     if(!result) return failStep(step,$(statusId).textContent || 'Sin respuesta');
+    if(step==='sigpac' && result.campaignOnly) return setStep(step,'warning',result.recintos.length+' recintos con uso y superficie oficial. '+result.warnings[0]);
     const notes=[result,result.terrain,result.protectedAreas].filter(x=>x && /error|unavailable|failed|partial|no_disponible/i.test(x.status)).map(x=>x.warning || x.warnings?.[0] || x.message || (x.status==='partial'?'Datos parciales. Revisa las fuentes.':'Fuente no disponible'));
     if(notes.length) return failStep(step,notes.join(' · '));
     setStep(step,'done',step==='sigpac' ? (result.recintos?.length ?? 0)+' recintos' : 'Consulta finalizada');
@@ -1205,7 +1206,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const ids = [...new Set(memberIds || [])];
     if (!ids.length) { failStep('sigpac', 'no comprobada: no se localizaron los análisis miembro'); return false; }
     setStep('sigpac', 'running', `0/${ids.length} parcelas`);
-    const failures = []; let done = 0; let skipped = 0;
+    let campaignMissing=0, total=0; const failures = []; let done = 0; let skipped = 0;
     for (const id of ids) { // secuencial: sin carreras que pisen datos; un fallo no detiene al resto
       try {
         const existing = await origFetch(`/api/cadastre/analyses/${id}`, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -1220,12 +1221,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const line=document.createElement('p');
         line.textContent=(existing?.referenceCatastral||id)+' · '+(info.recintos?.length||0)+' recintos · '+(info.status==='ok'?'Consulta completa':info.warnings?.[0]||'Datos incompletos');
         $('#lot-members-summary').append(line);
-        if(info.status!=='ok') failures.push(line.textContent);
+        total+=info.recintos?.length||0;
+        if(info.campaignOnly) campaignMissing+=info.recintos.filter(r=>!r.campana_recinto).length;
+        else if(info.status!=='ok') failures.push(line.textContent);
         done++;
       } catch (e) { failures.push(`${id}: ${e.message}`); }
       setStep('sigpac', 'running', `${done}/${ids.length} parcelas${failures.length ? ` · fallos: ${failures.length}` : ''}`);
     }
     if (failures.length) { failStep('sigpac', `comprobada en ${done}/${ids.length}; incidencias (${failures.join('; ')})`); return false; }
+    if(campaignMissing) {
+      setStep('sigpac','warning',`${done}/${ids.length} parcelas · ${total} recintos · año de campaña sin confirmar en ${campaignMissing}. Consulta el detalle por parcela.`);
+      return true;
+    }
     setStep('sigpac', 'done', `${done}/${ids.length} parcelas${skipped ? ` (${skipped} ya estaban)` : ''}`); return true;
   }
   function showReportButtons(isLot) { const a = $('#generate-analysis-report'); const l = $('#generate-lot-report'); if (a) a.hidden = !!isLot; if (l) l.hidden = !isLot; }
@@ -1271,7 +1278,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showReportButtons(lot);
     } catch(error) { state.failed.push({}); status.textContent=error.message; }
     finally {
-      if(status.textContent==='Analizando…') status.textContent=state.failed.length?'Análisis incompleto. Revisa los avisos.':'Análisis finalizado.';
+      if(status.textContent==='Analizando…') status.textContent=state.failed.length?'Análisis incompleto. Revisa los avisos.':document.querySelector('#process-steps [data-state=warning]')?'Análisis finalizado con avisos.':'Análisis finalizado.';
       $('#map-progress').textContent=status.textContent;
       document.body.classList.remove('analysing'); state.busy=false; entry.removeAttribute('aria-busy'); entry.querySelectorAll('input,textarea').forEach(el=>el.disabled=false); $('#unified-process').disabled=false;
       refreshMap();
