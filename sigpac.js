@@ -635,7 +635,9 @@ export function analyzeSigpacFeatures(recintoFeatures = [], cropFeatures = [], p
     metodo: 'solape_m2 = área geodésica (parcela INSPIRE ∩ recinto SIGPAC); solape_pct = 100 × solape_m2 / superficie geométrica de la parcela.',
   };
   const campana = principal?.campana ?? null;
-  const estado = noCalculables.length || sumaSupera || (principal && principal.estado_atributos !== 'correcto') ? 'parcial' : 'correcto';
+  const incompletos = recintos.filter(r => r.estado_atributos !== 'correcto');
+  if (incompletos.length) avisos.push(`${incompletos.length} de ${recintos.length} recintos sin uso, superficie o campaña confirmados.`);
+  const estado = noCalculables.length || sumaSupera || incompletos.length || (principal && principal.estado_atributos !== 'correcto') ? 'parcial' : 'correcto';
   return {
     estado,
     fecha_consulta: fechaConsulta,
@@ -731,7 +733,7 @@ export async function fetchSigpacAnalysis(parcelGeometry) {
     analisis = analyzeSigpacFeatures(supplement.features, cropFeatures, parcelGeometry, { fechaConsulta: accessedAt });
   }
   const truncated = Boolean(recintoResult?.truncated || cropResult?.truncated);
-  const parcial = !recintoResult || !cropResult || truncated || analisis.estado !== 'correcto';
+  const parcial = Boolean(supplement.skipped) || supplement.sources.some(s => s.status !== 'ok') || !recintoResult || !cropResult || truncated || analisis.estado !== 'correcto';
   const status = parcial ? 'partial' : 'ok';
   const warnings = [...analisis.avisos];
   if (supplement.skipped) warnings.push('Tiempo de consulta de atributos recinfo agotado; algunos recintos conservan atributos parciales.');
