@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {createHash} from 'node:crypto';
 import {unzipSync} from 'fflate';
+import {XMLParser, XMLValidator} from 'fast-xml-parser';
+import {gisExports} from '../gis-export.js';
 import {accessLogger,historyHandler,historyQuery} from '../access-history.js';
 import {dossierZip} from '../dossier-zip.js';
 import {verificarPdf} from '../pdf-texto.js';
@@ -45,6 +47,14 @@ test('ZIP multiparcela conserva PDF y geometrías aunque falle PNOA',async()=>{
   assert.equal(manifest.ortofoto.motivo,'WMS inaccesible');
   assert.ok(files['imagenes/plano.svg'] && !files['imagenes/pnoa.png']);
   assert.equal(JSON.parse(Buffer.from(files['gis/parcelas.geojson'])).features.length,2);
+  for(const layer of ['parcelas','solapes-sigpac','afecciones','ambito']) {
+    for(const format of ['gml','kml']) {
+      const name='gis/'+layer+'.'+format;
+      assert.ok(files[name],name);
+      assert.equal(XMLValidator.validate(Buffer.from(files[name]).toString()),true);
+      assert.ok(manifest.archivos.some(e=>e.nombre===name));
+    }
+  }
   for(const entry of manifest.archivos) assert.equal(createHash('sha256').update(files[entry.nombre]).digest('hex'),entry.sha256);
 });
 
@@ -61,4 +71,50 @@ test('ZIP individual solicita un mapa cuadrado una vez y conserva imagen, PGW y 
   assert.ok(png.equals(files['imagenes/pnoa.png']));
   assert.equal(Buffer.from(files['imagenes/pnoa.pgw']).toString().trim().split('\n').length,6);
   assert.equal(JSON.parse(Buffer.from(files['dossier.json'])).informeId,'single');
+});
+
+test('GML y KML conservan multipolígonos, huecos, líneas, atributos y los ejes correctos',()=>{
+  const inner=[[-2.9998,40.0002],[-2.9992,40.0002],[-2.9992,40.001],[-2.9998,40.001],[-2.9998,40.0002]];
+  const features=[
+    {geometry:{type:'MultiPolygon',coordinates:[[geometry.coordinates[0],inner],geometry.coordinates]},properties:{referencia:'A<&>"'}},
+    {geometry:{type:'MultiLineString',coordinates:[[[-3,40],[-2,41]],[[-4,39],[-5,38]]]},properties:{metros:20}},
+    {geometry:{type:'Point',coordinates:[-3,40]},properties:{nombre:'P'}}
+  ];
+  const exports=gisExports('prueba',features);
+  const parser=new XMLParser({ignoreAttributes:false,parseTagValue:false});
+  for(const file of Object.values(exports)) assert.equal(XMLValidator.validate(file.toString()),true);
+  const k=parser.parse(exports.kml.toString()).kml.Document.Placemark;
+  assert.equal(k.length,3);
+  assert.equal(k[0].name,'A<&>"');
+  assert.equal(k[0].MultiGeometry.Polygon.length,2);
+  assert.ok(k[0].MultiGeometry.Polygon[0].innerBoundaryIs);
+  assert.equal(k[1].MultiGeometry.LineString[0].coordinates,'-3,40 -2,41');
+  assert.equal(k[2].Point.coordinates,'-3,40');
+  const g=parser.parse(exports.gml.toString())['ta:FeatureCollection']['gml:featureMember'];
+  const first=g[0]['ta:elemento']['ta:geometry']['gml:MultiSurface'];
+  assert.equal(first['gml:surfaceMember'].length,2);
+  assert.ok(first['gml:surfaceMember'][0]['gml:Polygon']['gml:interior']);
+  const line=g[1]['ta:elemento']['ta:geometry']['gml:MultiCurve']['gml:curveMember'][0]['gml:LineString'];
+  assert.equal(line['@_srsName'],'urn:ogc:def:crs:EPSG::4326');
+  assert.equal(line['gml:posList']['#text'],'40 -3 41 -2');
+  assert.throws(()=>gisExports('bad',[{geometry:{type:'Point',coordinates:[999,0]}}]),/WGS84/);
+});
+
+test('ZIP incluye imágenes individuales de afecciones con leyenda y norte',async()=>{
+  const data={...row.data,territorial:{protectedAreas:{status:'ok',intersections:[
+    {category:'Vía pecuaria & segura',name:'A',longitud_m:15,intersectionGeometry:{type:'LineString',coordinates:[[-3,40],[-2.999,40.002]]}},
+    {category:'Zona inundable · T=10 años',name:'B',solape_m2:20,intersectionGeometry:geometry}
+  ]}}};
+  const {zip}=await dossierZip({...row,data},undefined,'effects',async()=>{throw Error('Sin ortofoto')});
+  const files=unzipSync(zip);
+  const individual=Object.keys(files).filter(name=>name.startsWith('imagenes/afecciones/'));
+  assert.equal(individual.length,2);
+  for(const name of ['imagenes/plano.svg','imagenes/afecciones.svg',...individual]){
+    const svg=Buffer.from(files[name]).toString();
+    assert.equal(XMLValidator.validate(svg),true);
+    assert.match(svg,/perímetro catastral/);
+    assert.match(svg,/Norte arriba/);
+  }
+  assert.match(Buffer.from(files[individual[0]]).toString(),/Vía pecuaria &amp; segura/);
+  assert.match(Buffer.from(files[individual[1]]).toString(),/Zona inundable/);
 });
