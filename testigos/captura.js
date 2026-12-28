@@ -164,6 +164,7 @@ async function contexto(db, user, input) {
 
 const where = 'c.autor=$1 AND c.modo=$2 AND c.id_analisis=$3 AND c.id_uhv=$4 AND c.expira>now()';
 const fields = `c.id AS id_candidato,c.id_uhv,c.portal,c.url,c.consulta,c.precio,c.m2,c.unidad,c.tipo_dato,c.ficha,
+  c.es_oferta_firme_acreditada,c.es_compraventa_cerrada,c.agua_efectiva_acreditada,
   c.distancia_km,c.puntuacion,c.desglose,c.alertas,c.es_duplicado,c.duplicado_de,c.estado,c.motivo,c.revisor,c.revisado,c.expira,
   ST_X(c.punto::geometry) AS lon,ST_Y(c.punto::geometry) AS lat,
   round(c.m2/10000,4) AS superficie_ha,round(c.precio*10000/c.m2,2) AS precio_eur_ha,e.hash_sha256`;
@@ -244,6 +245,7 @@ export function instalarCaptura(app, db, requireAuth, habilitado) {
     const anuncio = normalizarAnuncio(body);
     const result = await guardar(db, await contexto(db, user, body), anuncio, evidencia);
     res.status(201).json({ ...result, estado_revision: result.estado, puntuacion_similitud_prototipo: result.puntuacion,
+      distancia_uhv_km: result.distancia_km == null ? null : Number(result.distancia_km),
       normalizacion: { superficie_ha: Number(result.superficie_ha), precio_eur_ha: Number(result.precio_eur_ha) } });
   });
   mount('patch', '/candidatos/:id/revision', async (req, res, user) => {
