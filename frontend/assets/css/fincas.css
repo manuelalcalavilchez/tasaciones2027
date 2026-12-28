@@ -1,4 +1,4 @@
-[hidden],#history-details,#process-retry,#batch-results button,.analysing #map-panel [id^=generate-],
+[hidden],#process-retry,#batch-results button,.analysing #map-panel [id^=generate-],
 #export-kml,#export-geojson,#download-ortofoto-png,#map-panel>small{display:none!important}
 .app-shell{grid-template-columns:208px minmax(0,1fr)}
 .app-main{padding:clamp(14px,3vw,42px);width:100%;max-width:1550px;margin:auto;align-self:start;margin-block:0;overflow-wrap:anywhere}
@@ -51,3 +51,11 @@
 #map-panel .map-actions{margin-top:0}
 #map-panel .leaflet-control-layers-expanded{max-width:70vw}
 #map-panel .leaflet-control-layers-list{max-height:20dvh;overflow:auto}
+
+#history-details{width:min(95vw,68rem);max-height:85dvh;overflow:auto;border:0;border-radius:1rem;padding:clamp(.8rem,3vw,2rem);color:inherit}
+#history-details::backdrop{background:#102e39aa}
+#history-details form[method=dialog]{position:sticky;top:0;text-align:right;z-index:2;pointer-events:none}
+#history-details form button{pointer-events:auto;background:white}
+#history-details .table-scroll{max-width:100%;overflow:auto}
+body:has(#history-details[open]){overflow:hidden}
+.analysing #open-history{display:none}

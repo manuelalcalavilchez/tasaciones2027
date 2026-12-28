@@ -206,12 +206,19 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
     pnoa.addTo(mapInstance);
-    const plots=L.featureGroup();
-    overlays['Recintos SIGPAC consultados']=plots;
+    const plots=L.featureGroup().addTo(mapInstance), originals=L.featureGroup();
+    const clippedSeen=new Set(), originalSeen=new Set();
+    overlays['Recintos SIGPAC dentro de la finca']=plots;
+    overlays['Recintos SIGPAC originales (sin recortar)']=originals;
     fincaTasks.addPlots = sigpac => {
       for (const item of sigpac?.recintos || []) {
-        if(item.geometry) L.geoJSON(item.geometry,{style:{color:'#005ea6',weight:2,fillOpacity:.08}})
-          .bindTooltip(esc(item.sigpacReference||'Recinto SIGPAC')).addTo(plots);
+        const draw=(geometry,seen,layer,color)=>{
+          for(const polygon of parcelPlots(geometry,seen))
+            L.geoJSON(polygon,{style:{color,weight:2,fillOpacity:.08,smoothFactor:0}})
+              .bindTooltip(esc(item.sigpacReference||'Recinto SIGPAC')).addTo(layer);
+        };
+        if(item.clasificacion==='interseccion' && item.solape_m2>0) draw(item.interseccion_geometria,clippedSeen,plots,'#005ea6');
+        draw(item.geometry,originalSeen,originals,'#785200');
       }
     };
     L.control.layers(baseLayers, overlays, { collapsed: true, position: 'topright' }).addTo(mapInstance);
@@ -647,6 +654,8 @@ document.addEventListener('DOMContentLoaded', () => {
     createMap(data.geometry, reference, area, place, primary.province);
     renderTerritorial(data.territorial || null);
     renderSigpac(data.sigpac || null);
+    fincaTasks.addPlots?.(data.sigpac);
+    document.querySelector("#generate-lot-report").hidden=true;
     document.querySelector('#map-panel').scrollIntoView({block:'start'});
   }
 
@@ -658,10 +667,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (button) button.disabled = count < 2;
   }
 
+  const archive=document.querySelector('#history-details');
+  const archiveError=document.querySelector('#archive-error');
+  document.querySelector('#open-history').addEventListener('click',()=>{
+    archiveError.textContent='';
+    archive.showModal();
+    loadRecent();
+    loadLots();
+  });
   async function loadRecent() {
     const body = document.querySelector('#recent-analyses');
     try {
-      const response = await fetch('/api/cadastre/analyses', { credentials: 'same-origin' });
+      const response = await fetch('/api/cadastre/analyses?mine=1', { credentials: 'same-origin' });
       if (!response.ok) throw new Error('No se pudo cargar el historial.');
       const rows = await response.json();
       rows.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
@@ -885,15 +902,33 @@ document.addEventListener('DOMContentLoaded', () => {
     const body = document.querySelector('#saved-lots');
     if (!body) return;
     try {
-      const response = await fetch('/api/cadastre/lots', { credentials: 'same-origin' });
+      const response = await fetch('/api/cadastre/lots?mine=1', { credentials: 'same-origin' });
       if (!response.ok) throw new Error('No se pudieron cargar los lotes.');
       const lots = await response.json();
       body.innerHTML = lots.length ? lots.map(lot => `<tr><td><strong>${esc(lot.name)}</strong></td><td>${lot.type === 'sigpac' ? 'SIGPAC' : 'Catastral'}</td><td>${number(lot.memberCount)}</td><td>${lot.areaM2 == null ? '—' : `${number(lot.areaM2)} m²`}</td><td>${new Date(lot.createdAt).toLocaleString('es-ES')}</td><td><button class="button small-button" type="button" data-open-lot="${esc(lot.id)}">Abrir</button></td></tr>`).join('') : '<tr><td colspan="6">Todavía no hay lotes creados.</td></tr>';
     } catch (error) { body.innerHTML = `<tr><td colspan="6">${esc(error.message)}</td></tr>`; }
   }
 
+  async function openSavedLot(data) {
+      archive.close();
+      renderLot(data);
+      const add=fincaTasks.addPlots;
+      for(const id of currentMemberAnalysisIds){
+        if(add!==fincaTasks.addPlots) break;
+        try {
+          const r=await fetch('/api/cadastre/analyses/'+encodeURIComponent(id)+'?mine=1');
+          if(!r.ok) throw Error();
+          const info=(await r.json()).data?.sigpac;
+          if(add===fincaTasks.addPlots) add?.(info);
+        } catch {
+          if(add===fincaTasks.addPlots) document.querySelector('#lot-members-summary').append(' No se pudo leer un miembro del lote.');
+        }
+      }
+  }
+
   function renderLot(lot) {
     currentLotId = lot.id;
+    document.querySelector("#generate-lot-report").hidden=false;
     document.querySelector('#analysis-result').classList.add('lot-map-only');
     document.querySelector('#generate-analysis-report').hidden = true;
     currentGeometry = lot.geometry || null;
@@ -1005,8 +1040,8 @@ document.addEventListener('DOMContentLoaded', () => {
       selectedAnalysisIds.clear();
       await loadRecent();
       await loadLots();
-      renderLot(data);
-    } catch (error) { status.textContent = error.message; status.className = 'analysis-status error'; }
+      await openSavedLot(data);
+    } catch (error) { if(archive.open) archiveError.textContent=error.message; status.textContent = error.message; status.className = 'analysis-status error'; }
     finally { button.disabled = selectedAnalysisIds.size < 2; }
   });
 
@@ -1015,10 +1050,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!button) return;
     button.disabled = true;
     try {
-      const response = await fetch(`/api/cadastre/lots/${encodeURIComponent(button.dataset.openLot)}`, { credentials: 'same-origin' });
+      const response = await fetch(`/api/cadastre/lots/${encodeURIComponent(button.dataset.openLot)}?mine=1`, { credentials: 'same-origin' });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'No se pudo abrir el lote.');
-      renderLot(data);
+      await openSavedLot(data);
     } catch (error) { document.querySelector('#lot-status').textContent = error.message; }
     finally { button.disabled = false; }
   });
@@ -1050,11 +1085,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!button) return;
     button.disabled = true;
     try {
-      const response = await fetch(`/api/cadastre/analyses/${encodeURIComponent(button.dataset.openAnalysis)}`, { credentials: 'same-origin' });
+      const response = await fetch(`/api/cadastre/analyses/${encodeURIComponent(button.dataset.openAnalysis)}?mine=1`, { credentials: 'same-origin' });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'No se pudo abrir el análisis.');
+      archive.close();
       renderAnalysis({ id: data.id, referenceCatastral: data.referenceCatastral, data: data.data });
-    } catch (error) { status.textContent = error.message; status.className = 'analysis-status error'; }
+    } catch (error) { if(archive.open) archiveError.textContent=error.message; status.textContent = error.message; status.className = 'analysis-status error'; }
     finally { button.disabled = false; }
   });
 
