@@ -211,7 +211,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `valoracion-agraria-${String(current.referenceCatastral || current.id).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+      link.download = (current.practice?'simulacion-':'') + `valoracion-agraria-${String(current.referenceCatastral || current.id).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
       document.body.append(link);
       link.click();
       link.remove();

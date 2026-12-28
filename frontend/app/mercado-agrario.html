@@ -28,6 +28,18 @@
       <span id="market-notices" role="status"></span><span class="market-live-status" id="market-status" role="status" aria-live="polite">Conectando con el mercado…</span>
     </div>
 
+    <button type="button" class="button" data-logout-button>Cerrar sesión</button>
+    <form id="practice-market" hidden>
+      <h2>Añadir un ejercicio de mercado</h2>
+      <p>Escenario ficticio en Almería. Las compraventas simuladas se pueden incorporar a la hoja rural como ejercicios.</p>
+      <div class="app-form-grid">
+        <label>Tipo<select name="kind"><option value="transactions">Compraventa simulada</option><option value="listings">Oferta simulada</option></select></label>
+        <label>Superficie (ha)<input name="landAreaHa" type="number" required min="0.0001" max="1000000" step="0.0001"></label>
+        <label>Precio (€)<input name="priceEur" type="number" required min="0.01" max="1000000000000" step="0.01"></label>
+      </div>
+      <button type="submit" class="button primary">Añadir ejercicio</button>
+      <output aria-live="polite"></output>
+    </form>
     <div class="market-intro">
       <div><span class="market-kicker">01 / ESTADÍSTICA OFICIAL</span><strong>Precios medios por hectárea</strong><p>Valores agregados publicados por organismos oficiales. Orientan el contexto territorial; no son tasaciones ni comparables individuales.</p></div>
       <div><span class="market-kicker">02 / OFERTA PUBLICADA</span><strong>Anuncios de parcelas</strong><p>Precios solicitados, sujetos a negociación. No equivalen al precio de cierre ni acreditan una compraventa.</p></div>
@@ -98,7 +110,7 @@
     </section>
   </main>
 </div>
-<script src="/assets/js/app.js?v=privado6"></script>
+<script src="/assets/js/app.js?v=privado6-practice1"></script>
 <script src="/assets/js/mercado-agrario.js?v=market-3"></script>
 </body>
 </html>

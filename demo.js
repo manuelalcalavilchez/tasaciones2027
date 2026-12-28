@@ -1,3 +1,4 @@
+import {practice} from './practice.js';
 import {buildSigpacFeatureCollection} from './source-documents.js';
 import {createHash} from 'node:crypto';
 import {randomUUID} from 'node:crypto';
@@ -6,6 +7,7 @@ import {randomUUID} from 'node:crypto';
 export function installDemo(app, services) {
   const enabled = process.env.TASACIONES_DEMO === '1';
   const rooms = new Map();
+  let pending = 0;
   let starts = 0, reset = 0, active = 0;
   setInterval(() => {
     for (const [id, room] of rooms) if (room.until <= Date.now()) rooms.delete(id);
@@ -15,28 +17,33 @@ export function installDemo(app, services) {
     if (!enabled) return res.sendStatus(404);
     if (req.get('X-Demo') !== 'start' || req.session.user || (req.session.demo && rooms.get(req.session.demo)?.until>Date.now())) return res.sendStatus(403);
     if (Date.now() >= reset) { starts=0; reset=Date.now()+3600000; }
-    if (++starts>24 || rooms.size>=8) return res.sendStatus(429);
+    if (++starts>24 || rooms.size+pending>=8) return res.sendStatus(429);
+    pending++;
     req.session.regenerate(err=>{
+      pending--;
       if(err) return next(err);
       const id=randomUUID();
       req.session.demo=id;
       req.session.cookie.maxAge=1800000;
-      rooms.set(id,{until:Date.now()+1800000, analyses:new Map(),lots:new Map(),reports:new Map(),budget:80});
+      rooms.set(id,{context:randomUUID(),cases:new Map(),market:[],until:Date.now()+1800000, analyses:new Map(),lots:new Map(),reports:new Map(),budget:80});
       res.sendStatus(204);
     });
   });
   app.use('/api', async (req,res,next)=>{
     const key=req.session?.demo;
-    if(!key) return next();
+    const context=req.get('X-Practice-Context');
+    if(!key) return context ? res.sendStatus(401) : next();
     const room=rooms.get(key);
     const route=req.method+' '+req.path;
+    res.set('Cache-Control','private, no-store');
+    if(context && room?.context!==context) return res.sendStatus(401);
     if(route==='POST /auth/logout'){
       rooms.delete(key);
       return req.session.destroy(()=>res.sendStatus(204));
     }
     if(!enabled || !room || room.until<=Date.now()) return res.sendStatus(401);
     if(route==='GET /auth/verify') return res.sendStatus(204);
-    if(route==='GET /auth/me') return res.json({role:'demo',email:'Acceso público · 30 min'});
+    if(route==='GET /auth/me') return res.json({role:'demo',practiceContext:room.context,expiresAt:room.until,marketEnabled:true,dossierOnly:false,email:'Acceso público · 30 min'});
     if(route==='GET /map-config') return res.json({demo:true,baseUrl:services.CESIUM_BASE_URL,configured:false,message:'Vista 3D sin elevación. Consulta el análisis del relieve en los resultados.'});
     if(route==='GET /source-documents/resources') return res.json(services.OFFICIAL_SOURCE_RESOURCES);
     if(route==='GET /reports') return res.json([...room.reports.values()].reverse().map(r=>r.meta));
@@ -63,6 +70,15 @@ export function installDemo(app, services) {
     const batch=route==='POST /cadastre/batch';
     const create=route==='POST /cadastre/analyses';
     const lot=route==='POST /cadastre/lots';
+    const exercise=/^\/(market|valuations)(\/|$)/.test(req.path);
+    if(exercise){
+      if(req.method!=='GET' && !req.is('application/json')) return res.sendStatus(415);
+      if(room.busy||active>=3||room.budget<1) return res.sendStatus(429);
+      room.busy=true; active++; room.budget--;
+      try{return await practice(req,res,room,route);}
+      catch{return res.status(422).json({detail:'No se pudo completar el ejercicio.'});}
+      finally{room.busy=false;active--;}
+    }
     if(!(match||validation||batch||create||lot)) return res.sendStatus(403);
     const refs=batch?req.body.references:create?[req.body.referenceCatastral]:[];
     if(!Array.isArray(refs)||refs.length>20||(batch&&!refs.length)) return res.sendStatus(422);
