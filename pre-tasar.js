@@ -34,12 +34,13 @@ export function normalizeTasacionInputs(body = {}) {
   };
 }
 
-export function validatePreTasacion(data = {}) {
+export function validatePreTasacion(data = {}, tipoSalida = data.initialAssumptions?.tipoSalida) {
   const storedType = String(data.tipo_tasacion || 'rural').trim().toLowerCase();
   const tipo = storedType;
   const assumptions = data.initialAssumptions && typeof data.initialAssumptions === 'object'
     ? data.initialAssumptions : {};
-  const finalidad = VALID_PURPOSES.has(assumptions.finalidad) ? assumptions.finalidad : 'hipotecaria';
+  const esDossier = tipoSalida === 'dossier_sin_valor';
+  const finalidad = esDossier ? null : (VALID_PURPOSES.has(assumptions.finalidad) ? assumptions.finalidad : 'hipotecaria');
   const estadoConstruccion = VALID_CONSTRUCTION_STATES.has(assumptions.estadoConstruccion)
     ? assumptions.estadoConstruccion : 'desconocido';
   const estadoCee = VALID_CEE_STATES.has(assumptions.estadoCee) ? assumptions.estadoCee : 'no_aportado';
@@ -109,17 +110,19 @@ export function validatePreTasacion(data = {}) {
     blocked,
     cee: {
       required: ceeRequired,
-      status: estadoCee,
-      registeredAt: ceeFechaRegistro || null,
-      ratingEnergy: ceeCalificacionEnergia || null,
-      ratingEmissions: ceeCalificacionEmisiones || null,
+      status: esDossier ? 'no_aplica' : estadoCee,
+      registeredAt: esDossier ? null : ceeFechaRegistro || null,
+      ratingEnergy: esDossier ? null : ceeCalificacionEnergia || null,
+      ratingEmissions: esDossier ? null : ceeCalificacionEmisiones || null,
       validUntil: ceeValidUntil,
-      verification: estadoCee === 'registrado' || estadoCee === 'solicitud'
+      verification: !esDossier && (estadoCee === 'registrado' || estadoCee === 'solicitud')
         ? 'Estado declarado por el usuario; la plataforma todavía no verifica el documento ni su asiento registral.'
         : null,
     },
     message: blocked.length
       ? 'La preparación de la tasación está bloqueada hasta completar la documentación obligatoria indicada.'
-      : 'No se han detectado bloqueos documentales con los datos declarados. Revisa las advertencias antes de valorar.',
+      : esDossier
+        ? 'Dossier territorial sin valor. Revisa las advertencias antes de generar el informe.'
+        : 'No se han detectado bloqueos documentales con los datos declarados. Revisa las advertencias antes de valorar.',
   };
 }

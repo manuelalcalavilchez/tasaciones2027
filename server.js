@@ -20,7 +20,7 @@ import { analyzeTerritorialContext } from './territorial.js';
 import { fetchSigpacAnalysis } from './sigpac.js';
 import { mergePolygonGeometries, selectSigpacLotRecintos } from './lots.js';
 import { collectLotSourceRecords, publicAnalysisData } from './source-metadata.js';
-import { normalizeTasacionInputs, validatePreTasacion } from './pre-tasar.js';
+import { normalizeTasacionInputs, validatePreTasacion as validateDocumentacion } from './pre-tasar.js';
 import { buildSigpacGraphicalPdfUrl, persistOfficialCadastralGml, OFFICIAL_SOURCE_RESOURCES, persistSigpacExtractDocument, persistOfficialSigpacMunicipalityOriginal, restoreMissingDerivedSourceDocument, resolveSourceDocumentPath } from './source-documents.js';
 import { CESIUM_BASE_URL, cesiumConfigStatus, decryptCesiumToken, mergePublicConfig, sanitizePublicConfig, storedCesiumConfig, withCesiumToken, withoutCesiumToken } from './map-config.js';
 
@@ -257,6 +257,10 @@ function derivarTipoSalida(assumptions = {}, dossierOnly = DOSSIER_ONLY) {
   if (dossierOnly) return 'dossier_sin_valor';
   if (TIPOS_SALIDA.has(assumptions.tipoSalida)) return assumptions.tipoSalida;
   return FINALIDADES_T10.has(assumptions.finalidad) ? 'informe_valoracion' : 'dossier_sin_valor';
+}
+
+function validatePreTasacion(data) {
+  return validateDocumentacion(data, derivarTipoSalida(data.initialAssumptions || {}));
 }
 
 function error422(message) { const error = new Error(message); error.status = 422; return error; }

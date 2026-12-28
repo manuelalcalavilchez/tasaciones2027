@@ -152,3 +152,28 @@ test('legacy analyses explicitly marked urban are preserved but blocked from agr
   assert.equal(result.tipo_tasacion, 'urbano');
   assert.match(result.blocked.join(' '), /fuera del ámbito agrario/);
 });
+
+test('dossier con edificio no hereda finalidad hipotecaria ni bloquea por el CEE', () => {
+  const dossier = builtProperty({
+    initialAssumptions: {
+      tipoSalida: 'dossier_sin_valor', finalidad: null, estadoConstruccion: 'terminado',
+      estadoCee: 'registrado', ceeFechaRegistro: '2024-12-01',
+    },
+  });
+  const result = validatePreTasacion(dossier);
+  assert.equal(result.ok, true);
+  assert.equal(result.finalidad, null);
+  assert.deepEqual(result.blocked, []);
+  assert.equal(result.cee.required, false);
+  assert.equal(result.cee.status, 'no_aplica');
+  assert.equal(result.cee.registeredAt, null);
+  assert.equal(result.cee.verification, null);
+});
+
+test('la salida efectiva de solo dossier prevalece sobre la finalidad hipotecaria histórica', () => {
+  const result = validatePreTasacion(builtProperty(), 'dossier_sin_valor');
+  assert.equal(result.ok, true);
+  assert.equal(result.finalidad, null);
+  assert.equal(result.cee.required, false);
+  assert.equal(validatePreTasacion(builtProperty(), 'informe_valoracion').ok, false);
+});
