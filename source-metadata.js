@@ -1,3 +1,4 @@
+import { productos, usos } from './catalogos-agrarios.js';
 const SOURCE_FIELDS = ['license','licenseStatus','licenseUrl','attribution','coverage','datasetDate'];
 const licensePriority = status => ({ verified: 3, conditions: 2, 'not-stated': 1 })[status] || 0;
 const normalizeSourceUrl = value => {
@@ -224,12 +225,8 @@ export function territoryFor({ province = null, reference = null } = {}) {
 
 export const CODE_GLOSSARY = {
   nature: { RU: 'Rústico', UR: 'Urbano' },
-  sigpacUse: {
-    MB: 'Monte bajo', TA: 'Tierras arables', OL: 'Olivar', PS: 'Pastizal',
-    PA: 'Pasto con arbolado', PR: 'Pasto arbustivo', FO: 'Forestal',
-    IM: 'Improductivo', ED: 'Edificaciones', AG: 'Corrientes y superficies de agua',
-    ZU: 'Zona urbana', CA: 'Viales', VI: 'Viñedo', FY: 'Frutales',
-  },
+  sigpacUse: { ...usos, MB: 'Monte bajo', OL: 'Olivar' },
+  producto: productos,
   layer: {
     DPH: 'Dominio público hidráulico',
     ZFP: 'Zona de flujo preferente',

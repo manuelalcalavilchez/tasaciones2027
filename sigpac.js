@@ -1,3 +1,4 @@
+import { productos, usos } from './catalogos-agrarios.js';
 import { geometryBbox, geometriesIntersect, relacionGeometrica, geometryAreaM2 } from './territorial.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -284,6 +285,7 @@ function normalizeRecinto(feature) {
     // rellena uno con el otro. El cultivo se añade al unir declaraciones.
     useCode,
     uso_sigpac: useCode,
+    useDescription: usos[useCode] ? usos[useCode]+" ("+useCode+")" : null,
     atributos_recinfo: recinfo ? { url: recinfo.url, fecha_consulta: recinfo.fecha_consulta,
       superficie_ha: recinfo.superficie_ha, uso_sigpac: recinfo.uso_sigpac,
       campana: recinfo.campana, metodo: 'Consulta oficial por identidad completa de recinto' } : null,
@@ -321,6 +323,7 @@ function normalizeCrop(feature) {
     declaredAreaM2: declaredArea === null ? null : Number((declaredArea * 100).toFixed(2)),
     exploitationSystem: firstValue(p, ['parc_sistexp']),
     productCode: firstValue(p, ['parc_producto']),
+    cropDescription: productos[p.parc_producto] ?? null,
     cultivo_declarado: firstValue(p, ['parc_producto']),
     secondaryProductCode: firstValue(p, ['cultsecun_producto']),
     cropOrUseIndicator: firstValue(p, ['parc_indcultapro']),
@@ -594,8 +597,8 @@ export function analyzeSigpacFeatures(recintoFeatures = [], cropFeatures = [], p
   });
   const intersectados = evaluados
     .filter(r => r.clasificacion === 'interseccion')
-    .sort((a, b) => b.solape_m2 - a.solape_m2);
-  const residuales = evaluados.filter(r => r.clasificacion === 'residual_tolerancia').sort((a, b) => b.solape_m2 - a.solape_m2);
+    .sort((a,b)=>b.solape_m2-a.solape_m2 || String(a.sigpacReference).localeCompare(String(b.sigpacReference),'es',{numeric:true}));
+  const residuales = evaluados.filter(r => r.clasificacion === 'residual_tolerancia').sort((a,b)=>b.solape_m2-a.solape_m2 || String(a.sigpacReference).localeCompare(String(b.sigpacReference),'es',{numeric:true}));
   const tocantes = evaluados.filter(r => r.clasificacion === 'tocante_borde');
   const descartados = evaluados.filter(r => ['candidato_sin_contacto', 'proximo'].includes(r.clasificacion));
   const noCalculables = evaluados.filter(r => r.clasificacion === 'no_calculable');

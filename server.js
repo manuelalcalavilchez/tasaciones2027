@@ -1,3 +1,4 @@
+import { buildDossier } from './dossier.js';
 import {thunderbit} from './testigos/thunderbit.js';
 import {normalizeListing,normalizeStatisticsRow} from './market-data/normalization.js';
 import {normalizeRuralValuationInputs} from './valuation-engine/rural-valuation.js';
@@ -1061,6 +1062,10 @@ app.get('/api/cadastre/analyses/:id/report.pdf', requireAuth, async (req, res, n
     if (!result.rowCount) return res.status(404).json({ detail: 'Análisis no encontrado.' });
     const row = result.rows[0];
     if (!isAgrarianAnalysisData(row.data)) return res.status(409).json({ detail: OUT_OF_SCOPE_ANALYSIS_MESSAGE });
+    if (req.query.format === 'json') {
+      res.set('Cache-Control','private, no-store');
+      return res.attachment('dossier-agrario.json').json({...buildDossier(row), generado:new Date().toISOString()});
+    }
     const documentedAnalysis = await attachSourceDocuments(row, req.session.user.id);
     const reportId = randomUUID();
     const pdf = await buildCadastralPdf(documentedAnalysis, { informeId: reportId });
@@ -1232,6 +1237,10 @@ app.get('/api/cadastre/lots/:id/report.pdf', requireAuth, async (req, res, next)
     const lot = result.rows[0];
     const members = await getLotRows(req, lot.member_analysis_ids);
     if (members.some(member => !isAgrarianAnalysisData(member.data))) return res.status(409).json({ detail: 'Este lote contiene análisis históricos fuera del ámbito agrario; se conserva solo para consulta.' });
+    if (req.query.format === 'json') {
+      res.set('Cache-Control','private, no-store');
+      return res.attachment('dossier-agrario.json').json({...buildDossier(lot, members), generado:new Date().toISOString()});
+    }
     const documentedMembers = await Promise.all(members.map(member => attachSourceDocuments(member, req.session.user.id)));
     const reportId = randomUUID();
     const pdf = await buildLotPdf(lot, documentedMembers, { informeId: reportId });

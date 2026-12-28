@@ -288,6 +288,31 @@ export function terrainPreview(grid) {
     dx:grid.cellsizeX*stride,dy:grid.cellsizeY*stride};
 }
 
+export function unidadMDT(xml, id) {
+  const coverage = xml.match(/<(?:\w+:)?CoverageId\b[^>]*>\s*([^<]+?)\s*</)?.[1];
+  const fields = [...xml.matchAll(/<(?:\w+:)?uom\b[^>]*\bcode=["']([^"']+)["']/g)];
+  const code = coverage === id && fields.length === 1 ? fields[0][1] : null;
+  const verified = ['m','metre','meter','urn:ogc:def:uom:EPSG::9001'].includes(code);
+  return {
+    cobertura: id, unidad_publicada: code, unidad_verificada: verified ? 'm' : null,
+    estado_altitud: verified ? 'correcto' : 'parcial',
+    limitacion_altitud: verified ? null : code
+      ? 'DescribeCoverage devuelve '+code+'. Unidad incompatible con elevación. Verificar cotas y pendientes.'
+      : 'DescribeCoverage sin unidad inequívoca para '+id+'. Verificar cotas y pendientes.',
+  };
+}
+
+async function consultarUnidad(id) {
+  const url = new URL(MDT_WCS);
+  url.search = new URLSearchParams({service:'WCS', version:'2.0.1', request:'DescribeCoverage', coverageId:id});
+  try {
+    const {data} = await getBytes(url, 512000, 8000);
+    return unidadMDT(data.toString(), id);
+  } catch (error) {
+    return {...unidadMDT('',id), motivo_consulta:error.message};
+  }
+}
+
 export async function fetchTerrainAnalysis(geometry, preview=false) {
   const bbox=geometryBbox(geometry);
   const resolution=chooseResolution(bbox);
@@ -301,11 +326,11 @@ export async function fetchTerrainAnalysis(geometry, preview=false) {
   for(const [key,value] of Object.entries({service:'WCS',version:'2.0.1',request:'GetCoverage',coverageId:`Elevacion4258_${resolution}`,format:'application/asc'}))url.searchParams.set(key,value);
   url.searchParams.append('subset',`Lat(${minLat.toFixed(8)},${maxLat.toFixed(8)})`);
   url.searchParams.append('subset',`Long(${minLon.toFixed(8)},${maxLon.toFixed(8)})`);
-  const {data,contentType}=await getBytes(url.toString(),24*1024*1024,45000);
+  const [{data,contentType}, unidad] = await Promise.all([getBytes(url.toString(),24*1024*1024,45000), consultarUnidad(url.searchParams.get("coverageId"))]);
   const grid=parseArcGrid(arcGridPayload(data,contentType));
   const result=analyzeTerrainGrid(grid,geometry);
   if(preview && result.status==='ok') result.preview=terrainPreview(grid);
-  return {...result,source:{name:'IGN / CNIG — Modelo Digital del Terreno de España',service:`WCS 2.0.1 · Elevacion4258_${resolution} · ASCII Grid`,url:MDT_WCS,accessedAt:new Date().toISOString(),license:'Creative Commons Reconocimiento 4.0 Internacional (CC BY 4.0).',licenseStatus:'verified',licenseUrl:'https://centrodedescargas.cnig.es/CentroDescargas/',attribution:'© Instituto Geográfico Nacional (IGN) / Centro Nacional de Información Geográfica (CNIG)',coverage:`España; resolución seleccionada ${resolution} m según extensión de la parcela.`,datasetDate:'MDT05 primera cobertura; la fecha de adquisición varía por hoja y no se expone en la respuesta WCS.',verticalReference:'Alturas ortométricas según ficha del producto MDT05',metadataWarning:'Limitación: la descripción WCS no confirma la unidad del rango; la altitud se interpreta en metros según la ficha del MDT05 y consta como parcial (estado_altitud).',status:'ok'}};
+  return {...result,...(result.status==='ok' ? unidad : {}),source:{name:'IGN / CNIG — Modelo Digital del Terreno de España',service:`WCS 2.0.1 · Elevacion4258_${resolution} · ASCII Grid`,url:MDT_WCS,accessedAt:new Date().toISOString(),license:'Creative Commons Reconocimiento 4.0 Internacional (CC BY 4.0).',licenseStatus:'verified',licenseUrl:'https://centrodedescargas.cnig.es/CentroDescargas/',attribution:'© Instituto Geográfico Nacional (IGN) / Centro Nacional de Información Geográfica (CNIG)',coverage:`España; resolución seleccionada ${resolution} m según extensión de la parcela.`,datasetDate:'Fecha de adquisición no expuesta en la rejilla.',metadataWarning:unidad.limitacion_altitud,status:'ok'}};
 }
 
 function wfsUrl(base,workspace,layer,bbox,count=100) {
@@ -495,12 +520,14 @@ export function intersectionDetails(parcelGeometry, sourceGeometry) {
 }
 
 // ---------- Contraste de superficies (T09) ----------
-export function contrasteSuperficies({ catastralM2 = null, geometricaInspireM2 = null, sigpacPrincipalM2 = null, sigpacSolapeM2 = null, fechaConsulta = null, umbralPct = 2, umbralM2 = 50 } = {}) {
+export function contrasteSuperficies({ catastralM2 = null, geometricaInspireM2 = null, sigpacPrincipalM2 = null, sigpacSolapeM2 = null, sigpacTotalM2 = null, fechaConsulta = null, umbralPct = 2, umbralM2 = 50 } = {}) {
   const definiciones = [
     { clave: 'catastral', nombre: 'Superficie catastral', valor: catastralM2, fuente: 'Dirección General del Catastro (Consulta_DNPRC / INSPIRE)', metodo: 'Atributo oficial de superficie de la parcela.' },
     { clave: 'geometrica_inspire', nombre: 'Superficie geométrica INSPIRE', valor: geometricaInspireM2, fuente: 'Geometría INSPIRE de parcela (Catastro WFS GetParcel)', metodo: 'Área geodésica calculada (@turf/area, WGS84) sobre el contorno INSPIRE.' },
     { clave: 'sigpac_principal', nombre: 'Superficie del recinto SIGPAC principal', valor: sigpacPrincipalM2, fuente: 'SIGPAC (FEGA), recinto de mayor solape', metodo: 'Atributo oficial del recinto o, si falta, área calculada desde su geometría (etiquetada en el bloque SIGPAC).' },
     { clave: 'sigpac_solape', nombre: 'Solape SIGPAC principal ∩ parcela', valor: sigpacSolapeM2, fuente: 'Cálculo propio sobre geometrías INSPIRE y SIGPAC', metodo: 'Área geodésica de la intersección geométrica parcela ∩ recinto principal.' },
+    ...(sigpacTotalM2 == null ? [] : [{clave:'sigpac_total', nombre:'Suma de solapes SIGPAC', valor:sigpacTotalM2,
+      fuente:'Cálculo propio', metodo:'Suma de intersecciones de todos los recintos, incluidos residuales.'}]),
   ];
   const superficies = definiciones.map(def => {
     // Sin redondeo intermedio a 0,1 m²: 1.639,49 -> 1.639,5 -> 1.640 al
@@ -508,7 +535,8 @@ export function contrasteSuperficies({ catastralM2 = null, geometricaInspireM2 =
     // a 1.639. Se conserva el valor calculado (2 decimales) y la
     // presentación hace un único redondeo a 1 m² en todas las secciones.
     const valor = Number.isFinite(Number(def.valor)) && def.valor != null ? Number(Number(def.valor).toFixed(2)) : null;
-    const diferencia = valor != null && catastralM2 ? Number((valor - catastralM2).toFixed(2)) : null;
+    const comparable = sigpacTotalM2 == null || !['sigpac_principal','sigpac_solape'].includes(def.clave);
+    const diferencia = comparable && valor != null && catastralM2 ? Number((valor - catastralM2).toFixed(2)) : null;
     const diferenciaPct = diferencia != null && catastralM2 ? Number((100 * diferencia / catastralM2).toFixed(2)) : null;
     const aviso = def.clave !== 'catastral' && diferencia != null && (Math.abs(diferenciaPct) > umbralPct || Math.abs(diferencia) > umbralM2);
     return {
@@ -566,11 +594,17 @@ export function buildAfeccionCapa({ nombre, fuente, estadoServicio = 'ok', eleme
   else resultado = 'sin_interseccion_en_capa_comprobada';
   const solape = [...intersectados, ...residuales].reduce((s, e) => s + (e.solape_m2 || 0), 0);
   const longitud = intersectados.reduce((s, e) => s + (e.longitud_m || 0), 0);
+  const lineas = intersectados.filter(e => e.longitud_m > 0);
+  const lineal = elementos.length > 0 && elementos.every(e => e.intersectionMeasure === 'linear' || e.longitud_m != null && e.solape_m2 == null);
+  const total = lineas.length && lineas.every(e => e.longitud_fuente_m > 0)
+    ? lineas.reduce((sum,e) => sum + e.longitud_fuente_m, 0) : null;
   const distancias = elementos.map(e => e.distancia_min_m).filter(v => v != null);
   return {
     nombre, fuente, estado, resultado,
-    solape_m2: estado === 'no_disponible' ? null : Number(solape.toFixed(2)),
-    solape_pct: estado === 'no_disponible' || !areaParcelaM2 ? null : Number((100 * solape / areaParcelaM2).toFixed(2)),
+    solape_m2: lineal || estado === 'no_disponible' ? null : Number(solape.toFixed(2)),
+    solape_pct: lineal || estado === 'no_disponible' || !areaParcelaM2 ? null : Number((100 * solape / areaParcelaM2).toFixed(2)),
+    longitud_fuente_m: total,
+    longitud_pct: total ? Number((100 * longitud / total).toFixed(2)) : null,
     longitud_m: estado === 'no_disponible' ? null : Number(longitud.toFixed(1)),
     distancia_min_m: estado === 'no_disponible' ? null : (intersectados.length || tocantes.length || residuales.length ? 0 : distancias.length ? Math.min(...distancias) : null),
     distancia_nota: estado !== 'no_disponible' && !elementos.length ? 'Sin candidatos en el bbox consultado; la distancia al elemento más próximo de la capa no se ha calculado.' : 'Distancia mínima sobre la geometría real del elemento al borde de la parcela.',
@@ -602,6 +636,19 @@ export function resumenAfecciones(afecciones = []) {
   return { resumen_alcance: resumen, no_comprobado: [...AFECCIONES_NO_COMPROBADAS], glosario: GLOSARIO_AFECCIONES };
 }
 
+export function longitudFuenteM(parcel, geometry) {
+  const project = proyectorLocal(parcel);
+  let length = 0;
+  for (const line of lineParts(geometry)) {
+    for (let i=1; i<line.length; i++) {
+      const [x,y] = project(line[i-1]);
+      const [u,v] = project(line[i]);
+      length += Math.hypot(u-x,v-y);
+    }
+  }
+  return length || null;
+}
+
 function protectedFeature(feature,category,parcelGeometry) {
   const sourceGeometry=feature.geometry;
   const relacion=relacionGeometrica(parcelGeometry,sourceGeometry);
@@ -627,6 +674,7 @@ function protectedFeature(feature,category,parcelGeometry) {
     solape_m2:relacion.solape_m2,
     solape_pct:relacion.solape_pct,
     longitud_m:relacion.longitud_m,
+    longitud_fuente_m:longitudFuenteM(parcelGeometry,sourceGeometry),
     distancia_min_m:relacion.distancia_min_m,
     toca_borde:relacion.toca_borde,
     detalle:relacion.detalle,
@@ -691,7 +739,7 @@ export async function fetchProtectedAreaAnalysis(geometry) {
   await Promise.all(Array.from({length:4},worker));
   const parcelAreaM2=geometryAreaM2(geometry);
   const intersections=results.flatMap(r=>r.intersections).map(item=>({...item,intersectionPercent:item.intersectionAreaM2==null||!parcelAreaM2?null:Number((item.intersectionAreaM2/parcelAreaM2*100).toFixed(3))}));
-  const afecciones=results.map(({nombre,fuente,estado,resultado,solape_m2,solape_pct,longitud_m,distancia_min_m,distancia_nota,version_capa,fecha_consulta,candidatos_count,intersectados_count,tocantes_count,proximos_count,residuales_count,error,aviso})=>({nombre,fuente,estado,resultado,solape_m2,solape_pct,longitud_m,distancia_min_m,distancia_nota,version_capa,fecha_consulta,candidatos_count,intersectados_count,tocantes_count,proximos_count,residuales_count,error,aviso}));
+  const afecciones=results.map(({nombre,fuente,estado,resultado,solape_m2,solape_pct,longitud_m,longitud_fuente_m,longitud_pct,distancia_min_m,distancia_nota,version_capa,fecha_consulta,candidatos_count,intersectados_count,tocantes_count,proximos_count,residuales_count,error,aviso})=>({nombre,fuente,estado,resultado,solape_m2,solape_pct,longitud_m,longitud_fuente_m,longitud_pct,distancia_min_m,distancia_nota,version_capa,fecha_consulta,candidatos_count,intersectados_count,tocantes_count,proximos_count,residuales_count,error,aviso}));
   const resumen=resumenAfecciones(afecciones);
   const status=results.every(r=>r.status==='ok')?'ok':'partial';
   return {status,estado:status==='ok'?'correcto':'parcial',intersections,layers:results,afecciones,...resumen,queriedBbox:bbox,parcelAreaM2,fecha_consulta:new Date().toISOString()};
